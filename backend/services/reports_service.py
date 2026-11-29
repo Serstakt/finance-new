@@ -153,6 +153,38 @@ _GROUP_HEADER_RE = re.compile(
     r"|капитал|акционер|доля неконтрол",
     re.IGNORECASE,
 )
+# Заголовок страницы-оглавления: отдельная строка, а не слово в тексте
+# («Расходы на содержание персонала» — статья ОПиУ, не оглавление).
+_TOC_TITLE_RE = re.compile(
+    r"^\s*(?:содержание|оглавление|table of contents)\W*$", re.IGNORECASE,
+)
+# Подпись периода над строкой единиц («За три месяца, закончившихся
+# 31 марта») — общая для всех колонок, даже если геометрически стоит
+# над одной из них. Части заголовка («закончившихся», «30 сентября»,
+# «июня») кластеризуются вместе, поэтому в шаблон входят и стемы
+# месяцев. Даты и годы колонок («31 марта», «2026 года») без слов
+# «за / закончившихся» остаются привязанными к своим колонкам.
+_SUBTITLE_PERIOD_RE = re.compile(
+    r"\bза\b.{0,40}?\b(?:мес|квартал|полугод|год)\w*"
+    r"|закончивш\w*|завершивш\w*|истекш\w*"
+    r"|\b(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр"
+    r"|октябр|ноябр|декабр)\w*",
+    re.IGNORECASE,
+)
+# Свой период в названии колонки: месяц/дата, «N месяцев», квартал,
+# полугодие или «закончившихся». Голое «2026 года» периодом не считается —
+# это только год, тип периода колонке добавляет общий префикс шапки.
+_PERIOD_INFO_RE = re.compile(
+    r"\b(?:январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр"
+    r"|ноябр|декабр)\w*"
+    r"|\b(?:3|6|9|12)\s*мес\b|\bмесяц\w*|квартал|полугод"
+    r"|закончивш\w*|завершивш\w*|истекш\w*",
+    re.IGNORECASE,
+)
+# Отдельный год в шапке («2026», «2026 года», «2026 г.», «2025 года*»
+# со сноской) — запасное название колонки, когда подписи периода
+# не распознались.
+_YEAR_LABEL_RE = re.compile(r"^\(?\s*(?:19|20)\d{2}\s*(?:год\w*|г\.)?[\W]*$")
 
 
 @dataclass
@@ -329,9 +361,15 @@ def _is_footer(text: str) -> bool:
     return bool(_FOOTER_RE.match(text.strip()))
 
 
-def _is_toc_page(text: str) -> bool:
-    low = text.lower()
-    return "содержание" in low or "оглавление" in low or "table of contents" in low
+def _is_toc_page(lines: list[Line]) -> bool:
+    """Страница-оглавление: заголовок «СОДЕРЖАНИЕ» отдельной строкой.
+
+    Поиск слова подстрокой по всей странице отбрасывал настоящие таблицы:
+    статья «Расходы на содержание персонала и административные расходы»
+    (Сбербанк) содержит «содержание», и страницы ОПиУ и ДДС выпадали
+    из разбора целиком.
+    """
+    return any(_TOC_TITLE_RE.match(line.text) for line in lines)
 
 
 def _find_heading(lines: list[Line], pattern: re.Pattern) -> Optional[int]:
@@ -344,7 +382,7 @@ def _find_heading(lines: list[Line], pattern: re.Pattern) -> Optional[int]:
     а не упоминание в сноске).
     """
     text, spans = _page_text(lines)
-    if not text or _is_toc_page(text):
+    if not text or _is_toc_page(lines):
         return None
     # Оглавление без слова «Содержание»: несколько строк с точками-выносками.
     if sum(1 for line in lines if _DOT_LEADER_RE.search(line.text)) >= 3:
@@ -586,6 +624,7 @@ def _header_names(
     columns: list[Column],
     fallback_years: dict[int, str],
     ocr: bool = False,
+    subtitle_lines: Optional[list[Line]] = None,
 ) -> tuple[str, list[str]]:
     """Названия колонок из шапки таблицы.
 
@@ -597,7 +636,13 @@ def _header_names(
       * остальные подписи накапливаются по своим колонкам сверху вниз —
         так «Капитал, относящийся» + «к акционерам» + «ПАО «НОВАТЭК»»
         складываются в целое название.
+
+    subtitle_lines — строки-подзаголовки НАД строкой единиц измерения
+    (Сбербанк ставит туда «За три месяца, закончившихся 31 марта» и даты
+    колонок): подписи периода становятся общим префиксом, даты и годы
+    привязываются к своим колонкам геометрически.
     """
+    subtitle_lines = subtitle_lines or []
     left_parts: list[str] = []
     shared: list[str] = []
     per_column: list[list[str]] = [[] for _ in columns]
@@ -609,7 +654,10 @@ def _header_names(
         text = group["text"].rstrip(':').strip()
         if not text:
             return
-        if (group["x1"] - group["x0"]) > table_width * 0.75:
+        if (
+            group.get("_shared")
+            or (group["x1"] - group["x0"]) > table_width * 0.75
+        ):
             if text not in shared:
                 shared.append(text)
             return
@@ -639,35 +687,96 @@ def _header_names(
         if text not in per_column[index]:
             per_column[index].append(text)
 
-    for line in header_lines:
-        if _UNITS_RE.search(line.text):
-            continue
-        if all(_is_number(t.text) for t in line.tokens):
-            continue
+    # Группы-подписи: подзаголовки над единицами идут первыми (сверху
+    # вниз), затем шапка под строкой единиц — порядок накопления названий.
+    raw_groups: list[tuple[str, dict]] = []
+    for origin, lines_in in (("subtitle", subtitle_lines), ("header", header_lines)):
+        for line in lines_in:
+            if _UNITS_RE.search(line.text):
+                continue
+            if all(_is_number(t.text) for t in line.tokens):
+                continue
 
-        # OCR отдаёт подпись по словам («30», «июня», «2026», «г.»). Склеиваем
-        # слова подписи в группу по небольшим пробелам — иначе «30» уезжает
-        # в соседнюю колонку примечаний, а «31» — в предыдущую. В текстовом
-        # слое склеивать нельзя: там пробел между словами разделяет колонки.
-        groups: list[dict] = []
-        for token in line.tokens:
-            if groups and ocr:
-                previous = groups[-1]
-                gap = token.x0 - previous["x1"]
-                if gap <= max(2.0, token.size * 1.2):
-                    previous["text"] += " " + token.text
-                    previous["x1"] = max(previous["x1"], token.x1)
-                    previous["y0"] = min(previous["y0"], token.y0)
-                    previous["y1"] = max(previous["y1"], token.y1)
-                    continue
-            groups.append({
-                "text": token.text,
-                "x0": token.x0, "x1": token.x1,
-                "y0": token.y0, "y1": token.y1,
-                "size": token.size,
+            # OCR отдаёт подпись по словам («30», «июня», «2026», «г.»).
+            # Склеиваем слова подписи в группу по небольшим пробелам —
+            # иначе «30» уезжает в соседнюю колонку примечаний, а «31» —
+            # в предыдущую. В текстовом слое склеивать нельзя: там пробел
+            # между словами разделяет колонки.
+            groups: list[dict] = []
+            for token in line.tokens:
+                if groups and ocr:
+                    previous = groups[-1]
+                    gap = token.x0 - previous["x1"]
+                    if gap <= max(2.0, token.size * 1.2):
+                        previous["text"] += " " + token.text
+                        previous["x1"] = max(previous["x1"], token.x1)
+                        previous["y0"] = min(previous["y0"], token.y0)
+                        previous["y1"] = max(previous["y1"], token.y1)
+                        continue
+                groups.append({
+                    "text": token.text,
+                    "x0": token.x0, "x1": token.x1,
+                    "y0": token.y0, "y1": token.y1,
+                    "size": token.size,
+                })
+            for group in groups:
+                raw_groups.append((origin, group))
+
+    # Периодные подписи подзаголовка кластеризуем по перекрытию по X:
+    # слова одного заголовка («За шесть месяцев,» + «закончившихся
+    # 30 июня») образуют группу над своей парой колонок. Один такой
+    # заголовок на таблицу — общий префикс всех колонок (Сбербанк 3м2026:
+    # «За три месяца, …» прижата к правой колонке); несколько заголовков —
+    # каждый над своей парой (6м/9м: «За три месяца» и «За шесть месяцев»,
+    # причём «За три месяца,» геометрически накрывает только правую
+    # колонку пары, а весь заголовок — обе).
+    clusters: list[dict] = []
+    for origin, group in raw_groups:
+        if origin != "subtitle" or not _SUBTITLE_PERIOD_RE.search(group["text"]):
+            continue
+        best: Optional[tuple[float, dict]] = None
+        for cluster in clusters:
+            overlap = (
+                min(cluster["x1"], group["x1"]) - max(cluster["x0"], group["x0"])
+            )
+            if overlap > -3.0 and (best is None or overlap > best[0]):
+                best = (overlap, cluster)
+        if best is None:
+            clusters.append({
+                "x0": group["x0"], "x1": group["x1"], "groups": [group],
             })
-        for group in groups:
-            add_group(group)
+        else:
+            cluster = best[1]
+            cluster["x0"] = min(cluster["x0"], group["x0"])
+            cluster["x1"] = max(cluster["x1"], group["x1"])
+            cluster["groups"].append(group)
+    for cluster in clusters:
+        if len(clusters) == 1:
+            for group in cluster["groups"]:
+                group["_shared"] = True
+            continue
+        text = " ".join(g["text"] for g in cluster["groups"]).strip()
+        overlapped = [
+            i for i, column in enumerate(columns)
+            # Допуск справа: заголовок выровнен по правому краю своей пары
+            # колонок, и его самое левое слово может начинаться на доли
+            # пункта правее правого края левой колонки пары (Сбербанк
+            # 9м2026: 502.2 против 502.1).
+            if column.left < cluster["x1"] and column.right > cluster["x0"] - 6.0
+        ]
+        if overlapped:
+            for index in overlapped:
+                if text not in per_column[index]:
+                    per_column[index].append(text)
+            for group in cluster["groups"]:
+                group["_done"] = True
+        # Заголовок не перекрывает ни одной колонки — add_group сам решит
+        # (правый край с допуском или левая колонка).
+
+    for _origin, group in raw_groups:
+        if group.get("_done"):
+            continue
+        add_group(group)
 
     prefix = " ".join(shared).strip()
     names: list[str] = []
@@ -676,9 +785,18 @@ def _header_names(
         # Общий префикс шапки («за девятимесячный период, завершившийся
         # 30 сентября 2026 г.») нужен колонкам без своего года — иначе
         # он перебивает тип и год самой колонки («за три месяца … 2025»).
+        # Префикс без года («За три месяца, закончившихся 31 марта»)
+        # дополняет и колонку с годом, если в её названии нет своего
+        # периода: год колонки сохраняется, тип периода добавляет префикс.
         if (
             prefix and prefix not in name
-            and not re.search(r"\b(?:19|20)\d{2}\b", name)
+            and (
+                not re.search(r"\b(?:19|20)\d{2}\b", name)
+                or (
+                    not re.search(r"\b(?:19|20)\d{2}\b", prefix)
+                    and not _PERIOD_INFO_RE.search(name)
+                )
+            )
         ):
             name = f"{prefix} {name}".strip()
         if not name:
@@ -861,6 +979,30 @@ def _parse_table(
     if not zone:
         return None
 
+    # Название таблицы переносится на несколько строк, а шаблон названия
+    # заканчивается в его середине («…отчет о прибылях и убытках и прочем /
+    # совокупном доходе за три и шесть месяцев, закончившихся 30 июня…»,
+    # Т-Банк). Строки-продолжения начинаются со строчной буквы и не содержат
+    # чисел — забираем их в заголовок, иначе хвост с «за три и шесть
+    # месяцев» попадает в шапку колонок и склеивает квартал с полугодием.
+    heading_parts = [heading_line]
+    while (
+        zone
+        and len(heading_parts) < 4
+        and (tail_text := zone[0].text.strip())
+        and tail_text[:1].islower()
+        and not any(_is_number(t.text) for t in zone[0].tokens)
+        and not _UNITS_RE.search(tail_text)
+        and not heading_parts[-1].text.rstrip().endswith((".", ":", "!", "?"))
+    ):
+        heading_parts.append(zone.pop(0))
+    if len(heading_parts) > 1:
+        heading_line = Line(
+            tokens=[t for part in heading_parts for t in part.tokens],
+            y=heading_parts[0].y,
+            page_width=heading_parts[0].page_width,
+        )
+
     columns = _build_columns(zone, heading_line.page_width)
     if not columns:
         return None
@@ -915,17 +1057,29 @@ def _parse_table(
                 units = line.text
                 break
 
-    # Годы из строки «2026 2025» — запасные названия, если подписи не нашлись.
-    fallback_years: dict[int, str] = {}
-    for line in header_lines:
-        if line.tokens and all(_is_number(t.text) for t in line.tokens):
-            for token in line.tokens:
-                if _is_year(token.text):
-                    index = _header_column(columns, token)
-                    if index is not None:
-                        fallback_years.setdefault(index, token.text)
+    # Сбербанк и часть других банков ставят подписи периодов НАД строкой
+    # единиц («За три месяца, закончившихся 31 марта», даты и годы колонок),
+    # а годы — прямо на строке единиц. В шапку ниже единиц такие строки
+    # не попадают, поэтому передаём их в названия колонок отдельно.
+    subtitle_lines = zone[:units_index] if units_index is not None else []
 
-    left_name, column_names = _header_names(header_lines, columns, fallback_years, ocr=ocr)
+    # Годы в шапке («2026 2025», «2026 года 2025 года» — в том числе на
+    # строке единиц) — запасные названия колонок, если подписи не нашлись.
+    fallback_years: dict[int, str] = {}
+    for line in subtitle_lines + header_lines + (
+        [zone[units_index]] if units_index is not None else []
+    ):
+        for token in line.tokens:
+            if not _YEAR_LABEL_RE.match(token.text):
+                continue
+            index = _header_column(columns, token)
+            if index is not None:
+                fallback_years.setdefault(index, token.text)
+
+    left_name, column_names = _header_names(
+        header_lines, columns, fallback_years, ocr=ocr,
+        subtitle_lines=subtitle_lines,
+    )
 
     rows = _parse_rows(row_lines, columns)
 
@@ -963,8 +1117,7 @@ def _scan_pages(pages: list[list[Line]]) -> list[int]:
 def _toc_entries(pages: list[list[Line]]) -> dict[int, str]:
     """Страница -> название раздела по оглавлению (если оно есть в PDF)."""
     for lines in pages[:8]:
-        text = " ".join(line.text for line in lines)
-        if not _is_toc_page(text):
+        if not _is_toc_page(lines):
             continue
         mapping: dict[int, str] = {}
         for line in lines:
