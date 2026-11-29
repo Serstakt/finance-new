@@ -16,6 +16,7 @@ import zipfile
 
 import pymupdf
 
+from backend.services import report_metrics_service
 from backend.services import reports_service as svc
 
 # Шрифт с кириллицей: на Windows — Arial, на Linux — DejaVu.
@@ -98,6 +99,228 @@ def build_pdf(regular, bold, regular_path, bold_path) -> bytes:
     return data
 
 
+def build_sber_pdf(regular, bold, regular_path, bold_path) -> bytes:
+    """PDF с шапкой Сбербанка: подписи периодов НАД строкой единиц.
+
+    У Сбера (3м2026) «За три месяца, закончившихся 31 марта» и даты
+    колонок стоят над строкой «в миллиардах российских рублей», а годы
+    («2026 года» / «2025 года») — прямо на этой строке. Раньше шапка
+    собиралась только ниже строки единиц, колонки оставались
+    «Значение 1/2», и загрузка падала с ошибкой «периоды не найдены».
+    В ОПиУ есть статья «Расходы на содержание персонала…»: слово
+    «содержание» не должно помечать страницу оглавлением.
+    """
+    doc = pymupdf.open()
+
+    def put(x, y, text, is_bold=False, size=9):
+        page.insert_text(
+            (x, y), text,
+            fontname="f-bold" if is_bold else "f-reg",
+            fontfile=bold_path if is_bold else regular_path,
+            fontsize=size,
+        )
+
+    def right(x_right, y, text, is_bold=False, size=9):
+        font = bold if is_bold else regular
+        put(x_right - font.text_length(text, size), y, text, is_bold, size)
+
+    # Страница 1: ОПиУ — годы на строке единиц, подзаголовок периода выше.
+    page = doc.new_page(width=595, height=842)
+    put(60, 70, "Промежуточный консолидированный отчет о прибылях и убытках")
+    right(550, 90, "За три месяца,")
+    right(550, 100, "закончившихся 31 марта")
+    put(60, 110, "(неаудированные данные)")
+    put(60, 120, "в миллиардах российских рублей")
+    right(470, 120, "2026 года")
+    right(550, 120, "2025 года")
+
+    y = 140
+    put(60, y, "Расходы на содержание персонала и административные расходы")
+    right(470, y, "303,5")
+    right(550, y, "262,1")
+    y += 16
+    put(60, y, "Прибыль за период", is_bold=True)
+    right(470, y, "507,9", is_bold=True)
+    right(550, y, "436,1", is_bold=True)
+    y += 16
+    put(70, y, "Прибыль за период, приходящаяся на:", is_bold=True)
+    y += 16
+    put(80, y, "- акционеров Банка")
+    right(470, y, "508,5")
+    right(550, y, "436,0")
+    y += 16
+    put(80, y, "- неконтрольную долю участия")
+    right(470, y, "(0,6)")
+    right(550, y, "0,1")
+
+    # Страница 2: баланс — даты и годы колонок над строкой единиц.
+    page = doc.new_page(width=595, height=842)
+    put(60, 70, "Промежуточный консолидированный отчет о финансовом положении")
+    right(470, 90, "31 марта")
+    right(470, 100, "2026 года")
+    right(550, 90, "31 декабря")
+    right(550, 100, "2025 года")
+    put(60, 110, "в миллиардах российских рублей")
+
+    y = 130
+    put(60, y, "Денежные средства и их эквиваленты")
+    right(470, y, "2 812,3")
+    right(550, y, "3 938,0")
+    y += 16
+    put(60, y, "Средства физических лиц")
+    right(470, y, "33 941,3")
+    right(550, y, "33 465,6")
+    y += 16
+    put(60, y, "Средства корпоративных клиентов")
+    right(470, y, "15 905,0")
+    right(550, y, "15 907,9")
+    y += 16
+    put(60, y, "ИТОГО АКТИВОВ", is_bold=True)
+    right(470, y, "69 034,7", is_bold=True)
+    right(550, y, "68 814,5", is_bold=True)
+    y += 16
+    put(60, y, "Итого собственных средств", is_bold=True)
+    right(470, y, "8 871,4", is_bold=True)
+    right(550, y, "8 351,6", is_bold=True)
+
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def build_sber_halfyear_pdf(regular, bold, regular_path, bold_path) -> bytes:
+    """ОПиУ Сбербанка за 6 месяцев: четыре колонки на одной шапке.
+
+    Над строкой единиц стоят ДВА заголовка периода на одной строке:
+    «За шесть месяцев,» над парой полугодий и «За три месяца,» над парой
+    кварталов, причем «За три месяца,» выровнена по правому краю и сама
+    по себе накрывает только правую колонку пары. Раньше оба заголовка
+    становились общим префиксом всех колонок, квартал сливался с
+    полугодием («2026 1п»), и квартальные колонки не распознавались.
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+
+    def put(x, y, text, is_bold=False, size=9):
+        page.insert_text(
+            (x, y), text,
+            fontname="f-bold" if is_bold else "f-reg",
+            fontfile=bold_path if is_bold else regular_path,
+            fontsize=size,
+        )
+
+    def right(x_right, y, text, is_bold=False, size=9):
+        font = bold if is_bold else regular
+        put(x_right - font.text_length(text, size), y, text, is_bold, size)
+
+    put(60, 70, "Промежуточный консолидированный отчет о прибылях и убытках")
+    right(455, 90, "За шесть месяцев,")
+    right(549, 90, "За три месяца,")
+    right(455, 100, "закончившихся 30")
+    right(549, 100, "закончившихся 30")
+    right(455, 110, "июня")
+    right(549, 110, "июня")
+    put(60, 120, "(неаудированные данные)")
+    put(60, 130, "в миллиардах российских рублей")
+    right(408, 130, "2026 года")
+    right(455, 130, "2025 года")
+    right(502, 130, "2026 года")
+    right(549, 130, "2025 года")
+
+    y = 150
+    put(60, y, "Чистые процентные доходы")
+    right(408, y, "2 051,1")
+    right(455, y, "1 674,2")
+    right(502, y, "1 066,8")
+    right(549, y, "841,8")
+    y += 16
+    put(60, y, "Операционные доходы", is_bold=True)
+    right(408, y, "3 412,7")
+    right(455, y, "2 894,5")
+    right(502, y, "1 706,4")
+    right(549, y, "1 447,2")
+    y += 16
+    put(60, y, "Прибыль за период", is_bold=True)
+    right(408, y, "1 247,7", is_bold=True)
+    right(455, y, "1 043,8", is_bold=True)
+    right(502, y, "684,7", is_bold=True)
+    right(549, y, "436,1", is_bold=True)
+
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+def build_tbank_halfyear_pdf(regular, bold, regular_path, bold_path) -> bytes:
+    """ОПиУ Т-Банка за 6 месяцев: заголовок переносится, шапки — по словам.
+
+    Название таблицы занимает две строки, и шаблон названия заканчивается
+    в его середине («…отчет о прибылях и убытках и прочем / совокупном
+    доходе за три и шесть месяцев…»). Раньше хвост заголовка попадал
+    в шапку колонок, склеивался с «30 июня» в один кластер, и квартал
+    сливался с полугодием. Подписи колонок стоят столбиком по словам
+    («За шесть» / «месяцев,» / «закончив-» / «шихся» / «30 июня»), годы
+    на строке единиц — со сноской («2025 года*»).
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+
+    def put(x, y, text, is_bold=False, size=9):
+        page.insert_text(
+            (x, y), text,
+            fontname="f-bold" if is_bold else "f-reg",
+            fontfile=bold_path if is_bold else regular_path,
+            fontsize=size,
+        )
+
+    def right(x_right, y, text, is_bold=False, size=9):
+        font = bold if is_bold else regular
+        put(x_right - font.text_length(text, size), y, text, is_bold, size)
+
+    # Колонки: 6м 2026 (370), 3м 2026 (427), 6м 2025 (491), 3м 2025 (553).
+    put(60, 70, "Консолидированный сокращенный промежуточный отчет о "
+                "прибылях и убытках и прочем")
+    put(60, 82, "совокупном доходе за три и шесть месяцев, закончившихся "
+                "30 июня 2026 года")
+    put(300, 94, "Не аудировано")
+    for x_right, words in ((370, ("За шесть", "месяцев,")),
+                           (427, ("За три", "месяца,")),
+                           (491, ("За шесть", "месяцев,")),
+                           (553, ("За три", "месяца,"))):
+        right(x_right, 106, words[0])
+        right(x_right, 116, words[1])
+        right(x_right, 126, "закончившихся")
+        right(x_right, 136, "30 июня")
+    put(60, 146, "В млрд руб.")
+    right(370, 146, "2026 года")
+    right(427, 146, "2026 года")
+    right(491, 146, "2025 года*")
+    right(553, 146, "2025 года*")
+
+    y = 165
+    put(60, y, "Процентная выручка")
+    right(370, y, "558,7")
+    right(427, y, "282,6")
+    right(491, y, "515,1")
+    right(553, y, "261,2")
+    y += 16
+    put(60, y, "Процентные расходы")
+    right(370, y, "(247,4)")
+    right(427, y, "(120,4)")
+    right(491, y, "(243,6)")
+    right(553, y, "(130,5)")
+    y += 16
+    put(60, y, "Прибыль за период", is_bold=True)
+    right(370, y, "74,5", is_bold=True)
+    right(427, y, "39,5", is_bold=True)
+    right(491, y, "80,2", is_bold=True)
+    right(553, y, "46,7", is_bold=True)
+
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 fonts = find_fonts()
 if fonts is None:
     print("SKIP: не найден шрифт с кириллицей (Arial/DejaVu/Liberation)")
@@ -159,6 +382,115 @@ check(
     not any("2026" == cell for row in rows for cell in row["cells"]),
     "строка годов не попала в данные",
 )
+
+# =============================================================================
+# 2б. Шапка Сбербанка: подписи периодов над строкой единиц
+# =============================================================================
+check(
+    not svc._is_toc_page([
+        svc.Line(
+            tokens=[svc.Token(text="Расходы на содержание персонала", x0=60,
+                              x1=200, y0=0, y1=10, size=9, bold=False)],
+            y=5, page_width=595,
+        ),
+    ]),
+    "строка «на содержание персонала» — не оглавление",
+)
+
+sber_parsed = svc.parse_pdf(build_sber_pdf(*fonts), "sber.pdf")
+sber_tables = {t["key"]: t for t in sber_parsed["tables"]}
+check(
+    "income" in sber_tables and "balance" in sber_tables,
+    "Сбер: ОПиУ и баланс найдены (слово «содержание» в статье — не оглавление)",
+)
+income_sber = sber_tables.get("income") or {}
+income_names = [str(name) for name in income_sber.get("columns") or []]
+check(
+    len(income_names) == 3
+    and "За три месяца, закончившихся 31 марта" in income_names[1]
+    and income_names[1].endswith("2026 года")
+    and income_names[2].endswith("2025 года"),
+    "Сбер: подзаголовок периода и годы со строки единиц — в названиях колонок",
+)
+balance_sber = sber_tables.get("balance") or {}
+check(
+    balance_sber.get("columns") == [
+        "Показатель", "31 марта 2026 года", "31 декабря 2025 года",
+    ],
+    "Сбер: даты и годы над строкой единиц — названия колонок баланса",
+)
+
+sber_columns = report_metrics_service.build_columns(sber_parsed["tables"])
+check(
+    [c["label"] for c in sber_columns] == ["2025Q1", "2025", "2026Q1"],
+    "Сбер: периоды — кварталы 2026/2025 и отдельный балансовый 2025 год",
+)
+sber_values = {c["label"]: c["values"] for c in sber_columns}
+q1 = sber_values.get("2026Q1") or {}
+check(q1.get("net_profit_total") == {"v": 507.9, "u": "bn"},
+      "Сбер: «Прибыль за период» — чистая прибыль за квартал")
+check(q1.get("total_assets") == {"v": 69034.7, "u": "bn"},
+      "Сбер: «ИТОГО АКТИВОВ» приклеен к кварталу")
+check(q1.get("equity") == {"v": 8871.4, "u": "bn"},
+      "Сбер: «Итого собственных средств» — капитал")
+check(q1.get("deposits") == {"v": 49846.3, "u": "bn"},
+      "Сбер: депозиты = физлица + корпоративные клиенты")
+check(q1.get("roe") == {"v": 22.9276, "u": "pct"},
+      "Сбер: ROE годовые = прибыль акционерам / капитал × 4")
+
+# Полугодовой отчет Сбербанка: два заголовка периода над строкой единиц,
+# квартальные колонки не должны сливаться с колонками нарастающего итога.
+half_parsed = svc.parse_pdf(build_sber_halfyear_pdf(*fonts), "sber_6m.pdf")
+half_tables = {t["key"]: t for t in half_parsed["tables"]}
+half_income = half_tables.get("income") or {}
+check(
+    half_income.get("columns") == [
+        "Показатель",
+        "За шесть месяцев, закончившихся 30 июня 2026 года",
+        "За шесть месяцев, закончившихся 30 июня 2025 года",
+        "За три месяца, закончившихся 30 июня 2026 года",
+        "За три месяца, закончившихся 30 июня 2025 года",
+    ],
+    "Сбер 6м: квартальные и полугодовые колонки получили свои заголовки",
+)
+half_columns = report_metrics_service.build_columns(half_parsed["tables"])
+check(
+    [c["label"] for c in half_columns] ==
+    ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
+    "Сбер 6м: квартал и полугодие — отдельные колонки",
+)
+half_values = {c["label"]: c["values"] for c in half_columns}
+check(half_values.get("2026Q2", {}).get("net_interest_income") ==
+      {"v": 1066.8, "u": "bn"},
+      "Сбер 6м: ЧПД квартала из своей колонки, а не из полугодия")
+check(half_values.get("2026 1п", {}).get("net_interest_income") ==
+      {"v": 2051.1, "u": "bn"},
+      "Сбер 6м: ЧПД полугодия не перебивается квартальным")
+
+# Полугодовой отчет Т-Банка: заголовок переносится на вторую строку
+# («…и прочем / совокупном доходе за три и шесть месяцев…»), подписи
+# колонок стоят столбиком, годы — со сноской («2025 года*»).
+tbank_parsed = svc.parse_pdf(build_tbank_halfyear_pdf(*fonts), "tbank_6m.pdf")
+tbank_income = next(
+    (t for t in tbank_parsed["tables"] if t["key"] == "income"), {},
+)
+check(
+    "совокупном доходе" in str(tbank_income.get("raw_title", "")).lower(),
+    "Т-Банк: хвост перенесенного заголовка остался в названии таблицы",
+)
+tbank_columns = report_metrics_service.build_columns(tbank_parsed["tables"])
+check(
+    [c["label"] for c in tbank_columns] ==
+    ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
+    "Т-Банк: квартал и полугодие — отдельные колонки",
+)
+tbank_values = {c["label"]: c["values"] for c in tbank_columns}
+check(tbank_values.get("2026Q2", {}).get("net_interest_income") ==
+      {"v": 162.2, "u": "bn"},
+      "Т-Банк: ЧПД квартала из колонки «За три месяца»")
+check(tbank_values.get("2026Q2", {}).get("net_profit_total") ==
+      {"v": 39.5, "u": "bn"},
+      "Т-Банк: прибыль квартала не смешалась с полугодием")
 
 # =============================================================================
 # 3. ZIP и валидация файла
