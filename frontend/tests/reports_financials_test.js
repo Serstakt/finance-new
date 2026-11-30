@@ -211,8 +211,8 @@ sandbox.window.fetchWithTimeout = async (url, options = {}) => {
       columns: [{ key: 'k', label: '2026Q3', kind: 'quarter', values: {} }],
       metrics: [], has_columns: true,
       documents: [
-        { id: 101, filename: 'a-1q.pdf', period_labels: ['2026Q1'], column_count: 1, pages: 5, uploaded_at: '' },
-        { id: 102, filename: 'b-2q.pdf', period_labels: ['2026Q2'], column_count: 1, pages: 6, uploaded_at: '' },
+        { id: 101, filename: 'a-1q.pdf', period_labels: ['2026Q1'], column_count: 1, pages: 5, uploaded_at: '', has_file: true },
+        { id: 102, filename: 'b-2q.pdf', period_labels: ['2026Q2'], column_count: 1, pages: 6, uploaded_at: '', has_file: true },
         { id: 103, filename: 'c-3q.pdf', period_labels: ['2026Q3'], column_count: 1, pages: 7, uploaded_at: '' },
       ],
     }) };
@@ -223,6 +223,22 @@ sandbox.window.fetchWithTimeout = async (url, options = {}) => {
       return { ok: false, status: 404, json: async () => ({ detail: 'Отчёт не найден' }) };
     }
     return { ok: true, json: async () => ({ ok: true }) };
+  }
+  if (url.endsWith('/api/reports/delete-batch') && options.method === 'POST') {
+    const ids = JSON.parse(options.body).ids;
+    // id 103 сервер не удаляет — помечает как отсутствующий.
+    const missing = ids.filter((id) => Number(id) === 103);
+    return {
+      ok: true,
+      json: async () => ({ deleted: ids.length - missing.length, missing }),
+    };
+  }
+  if (url.endsWith('/api/reports/101/file') || url.endsWith('/api/reports/102/file')) {
+    return {
+      ok: true,
+      headers: { get: () => "attachment; filename=\"a.pdf\"; filename*=UTF-8''a.pdf" },
+      blob: async () => new Blob(['%PDF-1.4']),
+    };
   }
   if (url.includes('/api/prices/')) {
     return { ok: true, json: async () => ({}) };
@@ -262,8 +278,10 @@ const mkFile = (name) => new File(['%PDF-1.4 test'], name, { type: 'application/
     'выбор файлов сброшен после загрузки');
   assert(elements['reports-add-column'].textContent === 'Загрузить файлы',
     'после пачки подпись кнопки восстановлена');
-  assert(companyFetches.length >= 3,
-    'таблица обновилась после каждого успешного файла и в конце');
+  // Загрузка страницы дала один запрос company; пачка из двух успешных
+  // файлов — ровно ещё один (обновление в конце пачки, а не после файла).
+  assert(companyFetches.length === 2,
+    `таблица обновилась один раз в конце пачки (company-запросов: ${companyFetches.length})`);
 
   const summary = toasts.find(([message]) => message.startsWith('Загружено файлов'));
   assert(summary && summary[0].startsWith('Загружено файлов: 2'),
@@ -309,24 +327,23 @@ const mkFile = (name) => new File(['%PDF-1.4 test'], name, { type: 'application/
   let deleteCalls = 0;
   const prevFetch = sandbox.window.fetchWithTimeout;
   sandbox.window.fetchWithTimeout = async (url, options = {}) => {
-    if (options.method === 'DELETE') {
+    if (url.endsWith('/api/reports/delete-batch')) {
       deleteCalls += 1;
-      return prevFetch(url, options);
     }
     return prevFetch(url, options);
   };
   await S.remove([101, 102]);
-  assert(deleteCalls === 2, 'пачка удаляет по одному запросу на документ');
+  assert(deleteCalls === 1, 'пачка удаляется одним batch-запросом');
   assert(S.selected().length === 0, 'выделение сброшено после удаления');
   const summaryToast = toasts.find(([m]) => m.startsWith('Удалено загрузок'));
   assert(summaryToast && summaryToast[0] === 'Удалено загрузок: 2',
     `тост об успешной пачке (${summaryToast && summaryToast[0]})`);
 
-  // Частичный провал: 103 сервер не удаляет (404).
+  // Частичный провал: 103 сервер не находит (missing в ответе batch).
   toasts.length = 0;
   await S.remove([103]);
   const partialToast = toasts.find(([, type]) => type === 'error');
-  assert(partialToast && partialToast[0].includes('Отчёт не найден'),
+  assert(partialToast && partialToast[0].includes('не найден'),
     `провал удаления доходит до тоста (${partialToast && partialToast[0]})`);
   assert(S.selected().length === 0, 'выделение сброшено даже при провале');
 

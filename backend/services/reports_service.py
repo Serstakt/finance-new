@@ -16,8 +16,10 @@
 Страницы-сканы без текстового слоя (обычно баланс) честно помечаются
 в notes — для них нужен OCR, выдумывать данные нельзя.
 
-Хранение: сам PDF после разбора не нужен и не сохраняется (файлы бывают
-по несколько мегабайт); в БД лежит JSON уже распознанных таблиц.
+Хранение: распознанные таблицы лежат в БД как JSON. Исходный файл
+(PDF/ZIP) сохраняется рядом в колонке file_data, чтобы раздел мог отдать
+его на скачивание (GET /api/reports/{id}/file); повторный разбор при
+этом не нужен — таблицы уже в tables_json.
 """
 from __future__ import annotations
 
@@ -69,6 +71,16 @@ def _ensure_schema() -> None:
             connection.exec_driver_sql(
                 "ALTER TABLE report_documents ADD COLUMN columns_json "
                 "TEXT NOT NULL DEFAULT '[]'"
+            )
+        # Исходный файл и его тип — для скачивания из раздела (у записей,
+        # загруженных до появления этой колонки, файла нет: NULL).
+        if "file_data" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE report_documents ADD COLUMN file_data BLOB"
+            )
+        if "file_kind" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE report_documents ADD COLUMN file_kind VARCHAR"
             )
         connection.exec_driver_sql(
             "CREATE INDEX IF NOT EXISTS ix_report_documents_ticker "
@@ -1780,6 +1792,9 @@ def _document_to_dict(row: ReportDocument) -> dict:
         "tables": tables,
         "columns": columns,
         "notes": notes,
+        # Исходник сохранился не у всех записей: файлы до появления
+        # колонки file_data не хранились — кнопке скачивания не быть.
+        "has_file": bool(row.file_data),
         "uploaded_at": (row.uploaded_at.isoformat() + "Z") if row.uploaded_at else "",
     }
 
@@ -1865,12 +1880,54 @@ def ingest_upload(filename: str, data: bytes,
             tables_json=json.dumps(tables, ensure_ascii=False),
             columns_json=json.dumps(columns, ensure_ascii=False),
             notes_json=json.dumps(notes, ensure_ascii=False),
+            file_data=data,
+            file_kind=_file_kind(filename),
             uploaded_at=datetime.utcnow(),
         )
         db.add(record)
         db.commit()
         db.refresh(record)
         return _document_to_dict(record)
+
+
+def _file_kind(filename: str) -> str:
+    """Тип исходного файла по расширению: pdf или zip."""
+    name = (filename or "").lower()
+    return "zip" if name.endswith(".zip") else "pdf"
+
+
+def get_document_file(report_id: int) -> Optional[dict]:
+    """Исходный файл загрузки: {filename, data, content_type} или None."""
+    with get_session() as db:
+        row = db.query(ReportDocument).filter(ReportDocument.id == report_id).first()
+        if not row or not row.file_data:
+            return None
+        content_type = "application/zip" if row.file_kind == "zip" else "application/pdf"
+        return {
+            "filename": row.filename,
+            "data": bytes(row.file_data),
+            "content_type": content_type,
+        }
+
+
+def delete_documents(ids: list[int]) -> dict:
+    """Пачка удалений одним вызовом: сколько удалено и каких id не было.
+
+    Один запрос вместо последовательных DELETE с фронтенда; отсутствие
+    части документов не отменяет удаление остальных.
+    """
+    wanted = sorted({int(i) for i in ids if i is not None})
+    if not wanted:
+        return {"deleted": 0, "missing": []}
+    with get_session() as db:
+        found = db.query(ReportDocument).filter(
+            ReportDocument.id.in_(wanted)
+        ).all()
+        missing = sorted(set(wanted) - {row.id for row in found})
+        for row in found:
+            db.delete(row)
+        db.commit()
+        return {"deleted": len(found), "missing": missing}
 
 
 def list_documents() -> list[dict]:

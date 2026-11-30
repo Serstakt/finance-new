@@ -323,13 +323,11 @@
       const columns = Array.isArray(data.columns) ? data.columns : [];
       state.filter = columns.some((column) => column.kind === 'quarter')
         ? 'quarter' : 'year';
-      setUpdated(data);
       loadMarketCap();
     } catch (err) {
       if (sequence !== state.detailSeq) return;
       state.companyError = err.message;
       state.detail = null;
-      setUpdated(null);
     } finally {
       if (sequence === state.detailSeq) {
         state.loadingDetail = false;
@@ -340,9 +338,9 @@
 
   // Текущая капитализация выбранной бумаги: /api/prices возвращает
   // ISSUECAPITALIZATION (рубли) и ISSUECAPITALIZATION_UPDATETIME.
-  // Вызывается при выборе бумаги и на каждом real-time-тике (интервал —
-  // как у watchlist, AUTO_REFRESH_INTERVAL): пока открыт раздел «Отчетность»,
-  // капитализация в шапке и мультипликаторы в таблице остаются живыми.
+  // Вызывается только при выборе бумаги (loadCompany) и при обновлении
+  // раздела (refreshAll — кнопка «Обновить» или повторный вход), без
+  // фонового опроса по таймеру.
   async function loadMarketCap() {
     const ticker = state.selected;
     if (!ticker || ticker === '__orphans__') return;
@@ -399,14 +397,6 @@
       renderCompanySelect();
       renderMain();
     }
-  }
-
-  function setUpdated(detail) {
-    const box = byId('reports-updated');
-    if (!box) return;
-    const docs = detail && Array.isArray(detail.documents) ? detail.documents : [];
-    const latest = docs.find((doc) => doc.uploaded_at);
-    box.textContent = latest ? `Обновлено ${formatDate(latest.uploaded_at)}` : '';
   }
 
   // --- Рендер списка бумаг (дропдаун) ---------------------------------------
@@ -547,9 +537,18 @@
       if (changeMode) return '<td class="reports-file-cell empty">—</td>';
       const doc = docByColumn[index];
       if (doc) {
+        const download = doc.has_file
+          ? `<button class="reports-file-dl" type="button" data-file-download="${doc.id}"
+                   title="${escapeHtml(doc.filename)}: скачать исходный файл" aria-label="Скачать ${escapeHtml(doc.filename)}">
+              <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+             </button>`
+          : '';
         return `<td class="reports-file-cell">
-          <button class="reports-file-btn" type="button" data-doc-toggle="${doc.id}"
-                  title="${escapeHtml(doc.filename)}: показать распознанные таблицы">Файл</button>
+          <span class="reports-file-actions">
+            <button class="reports-file-btn" type="button" data-doc-toggle="${doc.id}"
+                    title="${escapeHtml(doc.filename)}: показать распознанные таблицы">Файл</button>
+            ${download}
+          </span>
         </td>`;
       }
       return `<td class="reports-file-cell">
@@ -625,6 +624,12 @@
     const open = state.openDoc && state.openDoc.id === doc.id;
     const selected = state.selectedDocs.includes(doc.id);
     const label = open ? 'Скрыть таблицы' : 'Таблицы';
+    const download = doc.has_file
+      ? `<button class="reports-doc-download" type="button" data-doc-download="${doc.id}"
+                title="Скачать исходный файл" aria-label="Скачать ${escapeHtml(doc.filename)}">
+           <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/><path d="M12 15V3"/></svg>
+         </button>`
+      : '';
     return `
       <div class="reports-doc${selected ? ' selected' : ''}" data-doc-id="${doc.id}">
         <label class="reports-doc-check" title="Выбрать документ для удаления">
@@ -637,6 +642,7 @@
         </div>
         <div class="reports-doc-actions">
           <button class="reports-doc-btn" type="button" data-doc-toggle="${doc.id}">${label}</button>
+          ${download}
           <button class="reports-doc-delete" type="button" data-doc-delete="${doc.id}"
                   title="Удалить загрузку" aria-label="Удалить ${escapeHtml(doc.filename)}">
             <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
@@ -945,7 +951,8 @@
   // компанию. Файлы отправляются по одному — каждый запрос сам разбирает
   // PDF и на сканах может занять минуту, зато у каждого файла свой
   // результат: один битый файл не топит остальных. По итогам — один
-  // тост-резюме; таблица обновляется после каждого успешного файла.
+  // тост-резюме и одно обновление таблицы в конце пачки (а не после
+  // каждого файла: refreshAll — это два запроса и полная перерисовка).
   async function uploadFiles(files) {
     if (state.uploading) return;
     const list = Array.isArray(files)
@@ -987,7 +994,6 @@
           uploaded += 1;
           const count = Array.isArray(report && report.columns) ? report.columns.length : 0;
           if (!count) noPeriods.push(file.name || 'файл');
-          await refreshAll();
         } catch (err) {
           failures.push(`${file.name || 'файл'}: ${err.message}`);
         }
@@ -998,6 +1004,11 @@
       updateAddButton();
       const input = byId('reports-file-input');
       if (input) input.value = '';
+      // Одно обновление на всю пачку: бумага не менялась во время
+      // загрузки (тикер фиксировался до очереди), колонки и счётчики
+      // уже все посчитаны на бэкенде.
+      if (uploaded && ticker === state.selected) await refreshAll();
+      else renderMain();
     }
 
     if (uploaded) {
@@ -1030,10 +1041,10 @@
     }
   }
 
-  // Удаление пачки отмеченных документов: один confirm на всю пачку,
-  // запросы по одному (эндпоинт — DELETE /api/reports/{id}), обновление
-  // списка — одно на всех. Единичное удаление работает как раньше —
-  // кнопкой корзины в строке.
+  // Удаление пачки отмеченных документов: один confirm на всю пачку и
+  // один batch-запрос на бэкенд (POST /api/reports/delete-batch) — без
+  // цикла одиночных DELETE и «половинных» отказов. Единичное удаление
+  // работает как раньше — кнопкой корзины в строке.
   async function deleteDocuments(ids) {
     const list = (Array.isArray(ids) ? ids : [ids])
       .map((id) => Number(id)).filter((id) => Number.isFinite(id));
@@ -1041,28 +1052,39 @@
     if (!window.confirm(`Удалить загрузок: ${list.length}? Периоды этих файлов исчезнут из таблицы показателей.`)) {
       return;
     }
-    let deleted = 0;
-    const failures = [];
-    for (const id of list) {
-      try {
-        await requestJson(`${API}/api/reports/${id}`, { method: 'DELETE' }, 15000);
-        deleted += 1;
-        if (state.openDoc && state.openDoc.id === id) state.openDoc = null;
-      } catch (err) {
-        failures.push(err.message);
-      }
+    let result = null;
+    try {
+      result = await requestJson(
+        `${API}/api/reports/delete-batch`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ids: list }),
+        },
+        60000,
+      );
+    } catch (err) {
+      window.showToast && window.showToast(
+        'Не удалось удалить загрузки: ' + err.message, 'error', 9000,
+      );
+      renderMain();
+      return;
     }
+    const deleted = result && Number.isFinite(result.deleted) ? result.deleted : 0;
+    const missing = result && Array.isArray(result.missing) ? result.missing : [];
+    if (state.openDoc && missing.includes(state.openDoc.id)) state.openDoc = null;
     state.selectedDocs = [];
-    if (!failures.length) {
+    if (deleted && !missing.length) {
       window.showToast && window.showToast(`Удалено загрузок: ${deleted}`, 'success');
     } else if (deleted) {
       window.showToast && window.showToast(
-        `Удалено: ${deleted}, не удалось: ${failures.length}. ${failures[0]}`,
-        'error', 9000,
+        `Удалено: ${deleted}, не найдено: ${missing.length}`, 'error', 9000,
       );
     } else {
+      const idList = missing.slice(0, 5).join(', ') + (missing.length > 5 ? '…' : '');
       window.showToast && window.showToast(
-        'Не удалось удалить загрузки: ' + failures[0], 'error', 9000,
+        `Не удалось удалить: отчёт не найден${idList ? ` (id: ${idList})` : ''}`,
+        'error', 9000,
       );
     }
     if (deleted) await refreshAll();
@@ -1091,22 +1113,59 @@
     }
   }
 
+  // Скачивание исходного файла загрузки (GET /api/reports/{id}/file).
+  // Через fetch+blob, а не прямой <a href>: у записей, загруженных до
+  // появления хранения файла, бэкенд вернёт 404 с JSON — такой ответ
+  // хочется показать тостом, а не открыть в браузере как файл.
+  // Имя берём из Content-Disposition (filename* по RFC 5987, с фолбэком).
+  function fileNameFromDisposition(header) {
+    if (!header) return '';
+    const utf8 = header.match(/filename\*=UTF-8''([^;]+)/i);
+    if (utf8) {
+      try {
+        return decodeURIComponent(utf8[1].trim());
+      } catch (e) { /* битая кодировка — пробуем простой вариант */ }
+    }
+    const plain = header.match(/filename="?([^";]+)"?/i);
+    return plain ? plain[1].trim() : '';
+  }
+
+  async function downloadDocument(id) {
+    try {
+      const response = await window.fetchWithTimeout(
+        `${API}/api/reports/${id}/file`, {}, 60000,
+      );
+      if (!response.ok) {
+        let detail = `HTTP ${response.status}`;
+        try {
+          const payload = await response.json();
+          if (payload && payload.detail) detail = payload.detail;
+        } catch (e) { /* тело не JSON — оставляем HTTP-код */ }
+        throw new Error(detail);
+      }
+      const blob = await response.blob();
+      const name = fileNameFromDisposition(response.headers.get('content-disposition'))
+        || `report-${id}.pdf`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = name;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) {
+      window.showToast && window.showToast(
+        'Не удалось скачать файл: ' + err.message, 'error',
+      );
+    }
+  }
+
   // --- События --------------------------------------------------------------
 
   function bindHandlers() {
     if (state.bound) return;
     state.bound = true;
-
-    // Real-time капитализация: пока открыт раздел «Отчетность», тянем
-    // /api/prices выбранной бумаги на том же цикле, что и watchlist
-    // (AUTO_REFRESH_INTERVAL из js/state.js, fallback 15 c).
-    const refreshMs = (typeof window.AUTO_REFRESH_INTERVAL === 'number')
-      ? window.AUTO_REFRESH_INTERVAL : 15000;
-    setInterval(() => {
-      if (sessionStorage.getItem('activePage') !== 'reports') return;
-      if (!state.selected || state.selected === '__orphans__') return;
-      loadMarketCap();
-    }, refreshMs);
 
     const select = byId('reports-company-select');
     const input = byId('reports-file-input');
@@ -1180,6 +1239,16 @@
         }
         if (event.target.closest('[data-file-add]')) {
           if (input && !input.disabled) input.click();
+          return;
+        }
+        const fileDownload = event.target.closest('[data-file-download]');
+        if (fileDownload) {
+          downloadDocument(Number(fileDownload.getAttribute('data-file-download')));
+          return;
+        }
+        const docDownload = event.target.closest('[data-doc-download]');
+        if (docDownload) {
+          downloadDocument(Number(docDownload.getAttribute('data-doc-download')));
           return;
         }
         const docTab = event.target.closest('[data-doc-table]');
@@ -1303,6 +1372,8 @@
   // Для отладки/автотестов — та же функция, что у кнопки загрузки:
   // принимает FileList, массив или один файл.
   window.uploadReportFile = uploadFiles;
+  // Скачивание исходного файла загрузки — для автотестов/отладки.
+  window.reportsDownloadFile = downloadDocument;
   // Выделение документов и пачка удаления — для автотестов.
   window.reportsDocSelection = {
     selected: () => [...state.selectedDocs],

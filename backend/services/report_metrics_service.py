@@ -2200,6 +2200,9 @@ def _document_public(row: ReportDocument, columns: list[dict]) -> dict:
         "ticker": row.ticker or "",
         "column_count": len(columns),
         "period_labels": [str(column.get("label") or "") for column in columns],
+        # Исходник сохранился не у всех записей (файлы до появления
+        # хранения не сохранялись) — без него кнопка скачивания не нужна.
+        "has_file": bool(row.file_data),
         "uploaded_at": (row.uploaded_at.isoformat() + "Z") if row.uploaded_at else "",
     }
 

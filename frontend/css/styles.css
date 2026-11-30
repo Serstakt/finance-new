@@ -3571,32 +3571,10 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 
 .reports-header {
   display: flex;
-  justify-content: space-between;
+  justify-content: flex-end;
   align-items: flex-start;
   gap: 16px;
   flex-wrap: wrap;
-}
-
-.reports-title {
-  font-size: 24px;
-  font-weight: 700;
-  color: #d1d4dc;
-  line-height: 1.15;
-}
-
-.reports-title-sub {
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 1.4px;
-  text-transform: uppercase;
-  color: #787b86;
-  margin-left: 6px;
-}
-
-.reports-subtitle {
-  margin-top: 5px;
-  font-size: 12.5px;
-  color: #787b86;
 }
 
 .reports-header-right {
@@ -3607,20 +3585,14 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   flex-wrap: wrap;
 }
 
-.reports-updated {
-  font-size: 12px;
-  color: #787b86;
-  white-space: nowrap;
-}
-
 .reports-refresh,
 .reports-upload-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   border-radius: 6px;
-  padding: 7px 12px;
-  font-size: 12px;
+  padding: 8px 14px;
+  font-size: 13.5px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s, border-color 0.2s, opacity 0.2s;
@@ -3646,150 +3618,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 
 @keyframes reports-spin { to { transform: rotate(360deg); } }
 
-/* --- Зона загрузки ------------------------------------------------------- */
-.reports-dropzone {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  padding: 16px 20px;
-  background: #1a1e29;
-  border: 1.5px dashed #363a45;
-  border-radius: 10px;
-  cursor: pointer;
-  transition: border-color 0.2s, background 0.2s;
-}
-.reports-dropzone:hover,
-.reports-dropzone.drag-over {
-  border-color: #2962ff;
-  background: #1c2436;
-}
-.reports-dropzone.uploading {
-  cursor: progress;
-  border-style: solid;
-  border-color: #2962ff;
-  background: #1c2436;
-}
-.reports-dropzone.uploading .reports-drop-icon { animation: reports-spin 1.2s linear infinite; }
-.reports-drop-icon {
-  flex: none;
-  display: inline-flex;
-  color: #787b86;
-}
-.reports-dropzone:hover .reports-drop-icon,
-.reports-dropzone.drag-over .reports-drop-icon { color: #2962ff; }
-.reports-drop-icon svg { width: 26px; height: 26px; }
-
-.reports-drop-title {
-  font-size: 13.5px;
-  font-weight: 600;
-  color: #d1d4dc;
-}
-.reports-drop-hint {
-  margin-top: 3px;
-  font-size: 11.5px;
-  color: #787b86;
-}
-
-/* --- Раскладка: одна колонка, таблица на всю ширину ---------------------- */
-
-.reports-history {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  max-height: calc(100vh - 340px);
-  overflow-y: auto;
-}
-
-.reports-history-empty {
-  padding: 14px 6px;
-  font-size: 12px;
-  color: #5f6471;
-}
-
-.reports-history-item {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  padding: 8px 8px 8px 10px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background 0.15s, border-color 0.15s;
-  min-width: 0;
-}
-.reports-history-item:hover { background: #232836; }
-.reports-history-item.active {
-  background: #20293e;
-  border-color: #2962ff;
-}
-
-.reports-history-main { flex: 1; min-width: 0; }
-
-.reports-history-name {
-  font-size: 12.5px;
-  font-weight: 600;
-  color: #d1d4dc;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.reports-history-meta {
-  margin-top: 3px;
-  font-size: 11px;
-  line-height: 1.4;
-  color: #787b86;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.reports-history-delete {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  background: transparent;
-  border: none;
-  border-radius: 4px;
-  color: #5f6471;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity 0.15s, color 0.15s, background 0.15s;
-}
-.reports-history-item:hover .reports-history-delete,
-.reports-history-item.active .reports-history-delete { opacity: 1; }
-.reports-history-delete:hover { color: #ef5350; background: #2a2e39; }
-.reports-history-delete svg { width: 13px; height: 13px; }
-
-/* --- Просмотр отчёта ----------------------------------------------------- */
-.reports-view { min-width: 0; }
-
-.reports-doc-head {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  flex-wrap: wrap;
-  margin-bottom: 10px;
-}
-
-.reports-doc-name {
-  font-size: 14px;
-  font-weight: 600;
-  color: #d1d4dc;
-  word-break: break-word;
-}
-
-.reports-doc-meta {
-  font-size: 11.5px;
-  color: #787b86;
-}
-
+/* --- Просмотр распознанных таблиц документа ------------------------------ */
 .reports-tabs {
   display: flex;
   gap: 4px;
@@ -3808,7 +3637,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   color: #787b86;
   padding: 7px 13px;
   border-radius: 4px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
   cursor: pointer;
@@ -3835,14 +3664,14 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 }
 
 .reports-raw-title {
-  font-size: 12.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #b2b5be;
   line-height: 1.4;
 }
 
 .reports-panel-meta {
-  font-size: 11.5px;
+  font-size: 12.5px;
   color: #787b86;
   white-space: nowrap;
 }
@@ -3856,7 +3685,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 .reports-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12.5px;
+  font-size: 14px;
 }
 
 .reports-table th {
@@ -3865,7 +3694,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   z-index: 1;
   background: #232836;
   color: #b2b5be;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   text-align: left;
   padding: 9px 12px;
@@ -3876,7 +3705,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 .reports-table th.reports-col-label { min-width: 220px; }
 
 .reports-table td {
-  padding: 7px 12px;
+  padding: 8px 12px;
   border-bottom: 1px solid #23262f;
   color: #d1d4dc;
   vertical-align: top;
@@ -3885,14 +3714,16 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 
 .reports-table tr:last-child td { border-bottom: none; }
 
-.reports-row:hover td { background: #23283666; }
+/* Подсветка всей строки при наведении — сплошным цветом, чтобы было
+   видно, где курсор. */
+.reports-table tr.reports-row:hover td { background: #2a3040; }
 
 .reports-row-bold td { font-weight: 700; color: #e6e8ee; }
 
 .reports-row-section td {
   background: #1a1e29;
   font-weight: 700;
-  font-size: 12px;
+  font-size: 13px;
   color: #e6e8ee;
   padding-top: 9px;
   padding-bottom: 9px;
@@ -3929,11 +3760,11 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 .reports-empty-icon { color: #5f6471; opacity: 0.8; }
 .reports-empty-icon svg { width: 42px; height: 42px; }
 
-.reports-empty-title { font-size: 14px; font-weight: 600; color: #d1d4dc; }
+.reports-empty-title { font-size: 15.5px; font-weight: 600; color: #d1d4dc; }
 .reports-empty-hint {
-  font-size: 12px;
+  font-size: 13.5px;
   color: #787b86;
-  max-width: 420px;
+  max-width: 460px;
   line-height: 1.5;
 }
 .reports-empty.error { border-color: rgba(239, 83, 80, 0.45); }
@@ -3945,7 +3776,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   justify-content: center;
   gap: 10px;
   padding: 48px 20px;
-  font-size: 12.5px;
+  font-size: 14px;
   color: #787b86;
   background: #1e222d;
   border: 1px solid #2a2e39;
@@ -3970,7 +3801,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 }
 
 .reports-notes-title {
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   color: #ffca28;
 }
@@ -3983,7 +3814,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 }
 
 .reports-notes li {
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1.5;
   color: #b2b5be;
 }
@@ -3991,7 +3822,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 .reports-notes li strong { color: #d1d4dc; }
 
 .reports-note-page {
-  font-size: 11px;
+  font-size: 12px;
   color: #787b86;
   white-space: nowrap;
 }
@@ -4005,7 +3836,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   background: rgba(255, 202, 40, 0.16);
   border: 1px solid rgba(255, 202, 40, 0.4);
   color: #ffca28;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.4px;
   vertical-align: 1px;
@@ -4020,9 +3851,9 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 }
 
 .reports-company-select {
-  min-width: 220px;
-  max-width: 320px;
-  height: 34px;
+  min-width: 240px;
+  max-width: 340px;
+  height: 38px;
   padding: 0 30px 0 12px;
   background: #1e222d
     url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23787b86' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
@@ -4030,7 +3861,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   border: 1px solid #2a2e39;
   border-radius: 6px;
   color: #d1d4dc;
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 600;
   cursor: pointer;
   appearance: none;
@@ -4069,23 +3900,22 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   display: flex;
   align-items: baseline;
   gap: 8px;
-  font-size: 19px;
+  font-size: 22px;
   font-weight: 700;
   color: #e6e8ee;
   line-height: 1.2;
 }
 .reports-company-title code {
-  font-size: 11px;
+  font-size: 12.5px;
   font-weight: 600;
   color: #787b86;
   letter-spacing: 0.4px;
 }
 .reports-company-subtitle {
   margin-top: 4px;
-  font-size: 11.5px;
+  font-size: 13px;
   color: #787b86;
 }
-.reports-company-actions { display: flex; align-items: center; gap: 8px; }
 
 .reports-toolbar {
   display: flex;
@@ -4108,9 +3938,9 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   background: transparent;
   border: none;
   color: #787b86;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
@@ -4131,9 +3961,9 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   background: transparent;
   border: none;
   color: #787b86;
-  padding: 6px 10px;
+  padding: 7px 12px;
   border-radius: 4px;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -4153,11 +3983,11 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
-  font-size: 12.5px;
+  font-size: 14.5px;
 }
 .reports-fin-table th,
 .reports-fin-table td {
-  padding: 7px 12px;
+  padding: 8px 14px;
   border-bottom: 1px solid #23262f;
   text-align: right;
   white-space: nowrap;
@@ -4169,7 +3999,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   background: #232836;
   border-bottom: 1px solid #363a45;
   color: #b2b5be;
-  font-size: 11.5px;
+  font-size: 13px;
   font-weight: 600;
   vertical-align: bottom;
 }
@@ -4177,7 +4007,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   left: 0;
   z-index: 3;
   text-align: left;
-  min-width: 230px;
+  min-width: 260px;
 }
 .reports-fin-table tbody td:first-child {
   position: sticky;
@@ -4186,21 +4016,23 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   background: #1e222d;
   text-align: left;
   white-space: normal;
-  min-width: 230px;
-  max-width: 360px;
+  min-width: 260px;
+  max-width: 400px;
 }
-.reports-fin-table tbody tr:hover td { background: #23283666; }
-.reports-fin-table tbody tr:hover td:first-child { background: #232836; }
+/* Подсветка всей строки при наведении: сплошной фон, включая липкую
+   первую колонку, чтобы было видно, где курсор. */
+.reports-fin-table tbody tr:hover td,
+.reports-fin-table tbody tr:hover td:first-child { background: #2a3040; }
 .reports-fin-table tbody tr.reports-fin-group:hover td { background: #1a1e29; }
 
 .reports-fin-table .reports-period-label {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 700;
   color: #d1d4dc;
 }
 .reports-fin-table .reports-period-kind {
   margin-top: 1px;
-  font-size: 9.5px;
+  font-size: 11px;
   font-weight: 500;
   color: #787b86;
   text-transform: lowercase;
@@ -4209,26 +4041,27 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 .reports-fin-table tr.reports-fin-group td {
   background: #1a1e29;
   color: #787b86;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: 0.5px;
   text-transform: uppercase;
   text-align: left;
-  padding-top: 9px;
-  padding-bottom: 5px;
+  padding-top: 10px;
+  padding-bottom: 6px;
   border-bottom: 1px solid #2a2e39;
 }
 
-/* Строка «Фин. отчетность»: у каждого периода кнопка к файлу-источнику. */
+/* Строка «Фин. отчетность» НЕ прилипает: при вертикальной прокрутке
+   наверху остаётся только шапка с периодами. */
 .reports-fin-table tr.reports-fin-files th {
-  top: 37px;
+  position: static;
   padding-top: 4px;
   padding-bottom: 6px;
   background: #20242f;
   border-bottom: 1px solid #363a45;
 }
 .reports-fin-table th.reports-fin-files-label {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   color: #787b86;
   text-align: left;
@@ -4236,6 +4069,8 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 }
 .reports-file-cell { background: #20242f; }
 .reports-file-cell.empty { color: #5f6471; }
+/* «Файл» + кнопка скачивания исходника у одного периода. */
+.reports-file-actions { display: inline-flex; align-items: center; gap: 4px; }
 .reports-file-btn {
   display: inline-block;
   padding: 3px 10px;
@@ -4243,7 +4078,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   border: 1px solid #363a45;
   border-radius: 4px;
   color: #b2b5be;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
@@ -4259,6 +4094,26 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   color: #5f6471;
 }
 .reports-file-btn.muted:hover { color: #b2b5be; }
+.reports-file-dl {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  background: #262b38;
+  border: 1px solid #363a45;
+  border-radius: 4px;
+  color: #b2b5be;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+.reports-file-dl:hover {
+  background: #1c2436;
+  border-color: #2962ff;
+  color: #d1d4dc;
+}
+.reports-file-dl svg { width: 13px; height: 13px; }
 
 .reports-fin-metric-label { color: #d1d4dc; line-height: 1.3; }
 .reports-fin-table tr.reports-fin-key .reports-fin-metric-label {
@@ -4266,17 +4121,17 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   color: #e6e8ee;
 }
 .reports-fin-unit {
-  margin-left: 5px;
-  font-size: 10px;
+  margin-left: 6px;
+  font-size: 11.5px;
   font-weight: 500;
   color: #787b86;
   white-space: nowrap;
 }
 .reports-fin-hint {
   display: inline-block;
-  margin-left: 4px;
+  margin-left: 5px;
   color: #5f6471;
-  font-size: 10px;
+  font-size: 12px;
   cursor: help;
 }
 .reports-fin-value { color: #d1d4dc; font-variant-numeric: tabular-nums; }
@@ -4294,9 +4149,9 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 9px 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid #2a2e39;
-  font-size: 11.5px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #b2b5be;
 }
@@ -4306,29 +4161,29 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 9px 14px;
+  padding: 10px 14px;
   border-bottom: 1px solid #23262f;
 }
 .reports-doc:last-child { border-bottom: none; }
-.reports-doc:hover { background: #23283666; }
+.reports-doc:hover { background: #2a3040; }
 .reports-doc-main { flex: 1; min-width: 0; }
 .reports-doc-name {
-  font-size: 12px;
+  font-size: 13.5px;
   font-weight: 600;
   color: #d1d4dc;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.reports-doc-meta { margin-top: 2px; font-size: 10.5px; color: #787b86; }
+.reports-doc-meta { margin-top: 2px; font-size: 12px; color: #787b86; }
 .reports-doc-actions { display: flex; align-items: center; gap: 4px; flex: none; }
 .reports-doc-btn {
   background: #232836;
   border: 1px solid #2a2e39;
   color: #b2b5be;
   border-radius: 5px;
-  padding: 4px 8px;
-  font-size: 10.5px;
+  padding: 5px 10px;
+  font-size: 12px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -4347,6 +4202,22 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 }
 .reports-doc-delete:hover { color: #ef5350; background: #2a2e39; }
 .reports-doc-delete svg { width: 13px; height: 13px; }
+/* Кнопка скачивания исходного файла в строке документа. */
+.reports-doc-download {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  background: transparent;
+  border: none;
+  border-radius: 5px;
+  color: #787b86;
+  cursor: pointer;
+  transition: color 0.15s, background 0.15s;
+}
+.reports-doc-download:hover { color: #2962ff; background: #2a2e39; }
+.reports-doc-download svg { width: 13px; height: 13px; }
 
 /* Выделение документов для пачки удаления: галочка в строке, «Все» в
    шапке списка, панель действий над списком при отмеченных. */
@@ -4367,7 +4238,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 500;
   color: #787b86;
   cursor: pointer;
@@ -4379,10 +4250,10 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 7px 14px;
+  padding: 8px 14px;
   border-bottom: 1px solid #2a2e39;
   background: #1e2330;
-  font-size: 11px;
+  font-size: 12.5px;
   color: #b2b5be;
 }
 .reports-docs-bulk span { font-weight: 600; }
@@ -4408,28 +4279,23 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   gap: 10px;
   margin-bottom: 8px;
 }
-.reports-doc-view-title { font-size: 11.5px; font-weight: 600; color: #b2b5be; }
+.reports-doc-view-title { font-size: 13px; font-weight: 600; color: #b2b5be; }
 
 .reports-empty-inline {
   padding: 28px 18px;
   text-align: center;
   color: #787b86;
-  font-size: 12.5px;
+  font-size: 14px;
   line-height: 1.6;
 }
 .reports-empty-inline strong { color: #d1d4dc; }
 
 @media (max-width: 900px) {
   #reports-page { padding: 12px; }
-  .reports-layout { grid-template-columns: 1fr; }
-  .reports-history { max-height: 190px; }
-  .reports-company-list { max-height: 220px; }
   .reports-table-wrap { max-height: none; }
   .reports-fin-wrap { max-height: 70vh; }
   .reports-header-right { width: 100%; }
   .reports-upload-btn { flex: 1; justify-content: center; }
-  .reports-dropzone { padding: 14px; }
-  .reports-title { font-size: 20px; }
   .reports-cell-label { max-width: none; }
 }
 
