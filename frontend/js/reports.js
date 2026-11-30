@@ -774,6 +774,7 @@
     const subtitleParts = [];
     if (detail.sector === 'bank') subtitleParts.push('банковский сектор');
     if (detail.sector === 'exchange') subtitleParts.push('биржа');
+    if (detail.sector === 'energy') subtitleParts.push('Энергетика');
     if (docs.length) subtitleParts.push(`документов: ${docs.length}`);
     if (columns.length) subtitleParts.push(`периодов: ${columns.length}`);
     if (!detail.ticker || detail.ticker === '__orphans__') {
