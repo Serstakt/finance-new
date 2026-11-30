@@ -333,6 +333,57 @@ async def get_report(report_id: int):
     return report
 
 
+@app.get("/api/reports/{report_id}/file")
+async def download_report_file(report_id: int):
+    """Скачивание исходного файла загрузки (PDF или ZIP).
+
+    Файл сохраняется при загрузке; для записей, сделанных до появления
+    этой возможности, отдаётся 404 с пояснением. filename с кириллицей
+    уходит и в ASCII-фолбэке, и в filename* (RFC 5987).
+    """
+    try:
+        report_file = await run_in_threadpool(
+            reports_service.get_document_file, report_id,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    if not report_file:
+        raise HTTPException(
+            status_code=404,
+            detail="Исходный файл не сохранён (загрузка сделана до появления "
+                   "скачивания) или отчёт не найден",
+        )
+    from urllib.parse import quote as _urlquote  # локально: только для этой выдачи
+    name = report_file["filename"] or f"report.{report_file.get('content_type')}"
+    ascii_name = name.encode("ascii", "ignore").decode("ascii").strip() or "report"
+    disposition = (
+        f"attachment; filename=\"{ascii_name}\"; "
+        f"filename*=UTF-8''{_urlquote(name)}"
+    )
+    return Response(
+        content=report_file["data"],
+        media_type=report_file["content_type"],
+        headers={"Content-Disposition": disposition},
+    )
+
+
+@app.post("/api/reports/delete-batch")
+async def delete_reports_batch(payload: schemas.ReportsDeleteBatch):
+    """Пачка удалений загрузок: один запрос вместо цикла DELETE.
+
+    Отсутствующие id не мешают удалять остальные: в ответе — сколько
+    удалено и каких id не нашлось.
+    """
+    if not payload.ids:
+        raise HTTPException(status_code=400, detail="Список ids пуст")
+    try:
+        return await run_in_threadpool(
+            reports_service.delete_documents, payload.ids,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.delete("/api/reports/{report_id}")
 async def delete_report(report_id: int):
     """Удаление загрузки из истории (вместе с распознанными таблицами)."""

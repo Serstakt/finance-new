@@ -216,3 +216,8 @@ class NotificationTest(BaseModel):
     """Необязательное тело для POST /api/notifications/test — свой текст."""
     text: Optional[str] = None
 
+
+
+class ReportsDeleteBatch(BaseModel):
+    """Тело POST /api/reports/delete-batch — id загрузок к удалению."""
+    ids: List[int]

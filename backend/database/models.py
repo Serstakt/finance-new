@@ -1,5 +1,5 @@
 from sqlalchemy import (Boolean, Column, ForeignKey, String, Integer, Float,
-                        DateTime, Text, UniqueConstraint)
+                        DateTime, Text, LargeBinary, UniqueConstraint)
 from datetime import datetime
 from .database import Base
 
@@ -171,10 +171,11 @@ class ReportDocument(Base):
 
     Пользователь загружает PDF (или ZIP с PDF) прямо в разделе «Отчетность»;
     сервис reports_service вытаскивает таблицы и складывает их JSON в
-    tables_json. Сам PDF не храним: после разбора он не нужен, а файлы
-    бывают по несколько мегабайт. notes_json — пояснения по нераспознанным
-    таблицам (например, баланс на странице-скане без текстового слоя),
-    period — подписи колонок для списка загрузок.
+    tables_json. Исходный файл сохраняется рядом (file_data/file_kind),
+    чтобы раздел мог отдать его на скачивание; разбор на JSON это не
+    повторяет — таблицы остаются в tables_json. notes_json — пояснения
+    по нераспознанным таблицам (например, баланс на странице-скане без
+    текстового слоя), period — подписи колонок для списка загрузок.
 
     ticker — бумага, к которой отнесена загрузка (MOEX:SBER). По ней
     раздел «Отчетность» строит таблицу показателей (как на smart-lab):
@@ -193,4 +194,6 @@ class ReportDocument(Base):
     tables_json = Column(Text, nullable=False, default="[]")
     columns_json = Column(Text, nullable=False, default="[]")
     notes_json = Column(Text, nullable=False, default="[]")
+    file_data = Column(LargeBinary, nullable=True)
+    file_kind = Column(String, nullable=True)
     uploaded_at = Column(DateTime, default=datetime.utcnow)
