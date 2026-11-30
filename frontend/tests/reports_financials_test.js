@@ -28,9 +28,14 @@ const sandbox = {
   Array,
   Object,
   JSON,
+  Promise,
+  File,
+  FormData,
+  Blob,
   isFinite,
   setTimeout,
   clearTimeout,
+  setInterval: () => 0,
   sessionStorage: {
     getItem: () => null,
     setItem: () => {},
@@ -148,9 +153,199 @@ R.reportsSetMarketCap(null, '');
 assert(R.reportsCellForMetric('market_cap', col2026) === null,
   'нет живой капитализации — прочерк, число не выдумывается');
 
-console.log();
-if (failures) {
-  console.error(`❌ Провалено проверок: ${failures}`);
-  process.exit(1);
+// === 5. Множественная загрузка файлов (uploadFiles) ===
+// Фейковый document: кнопки и поля ввода раздела — плоские объекты.
+const elements = {};
+function fakeElement(id) {
+  if (!elements[id]) {
+    elements[id] = {
+      id,
+      value: '',
+      disabled: false,
+      textContent: '',
+      innerHTML: '',
+      files: [],
+      classList: { add() {}, remove() {} },
+      addEventListener() {},
+      querySelector: (selector) => (selector === 'span'
+        ? { get textContent() { return elements[id].textContent; }, set textContent(v) { elements[id].textContent = v; } }
+        : null),
+    };
+  }
+  return elements[id];
 }
-console.log('✅ Все проверки раздела «Отчетность» (фронтенд) пройдены');
+sandbox.document = { getElementById: (id) => fakeElement(id) };
+
+const toasts = [];
+sandbox.window.showToast = (message, type) => toasts.push([message, type]);
+
+const uploadCalls = [];
+const companyFetches = [];
+const midFlight = {};
+sandbox.window.fetchWithTimeout = async (url, options = {}) => {
+  if (url.endsWith('/api/reports/upload') && options.method === 'POST') {
+    const form = options.body;
+    const file = form.get('file');
+    const ticker = form.get('ticker');
+    uploadCalls.push({ name: file.name, ticker });
+    if (uploadCalls.length === 1) {
+      const button = fakeElement('reports-add-column');
+      midFlight.label = button.textContent;
+      midFlight.disabled = button.disabled;
+    }
+    if (String(file.name).startsWith('bad')) {
+      return { ok: false, status: 400, json: async () => ({ detail: 'Таблицы не распознаны: тест' }) };
+    }
+    return { ok: true, json: async () => ({ columns: [{ key: 'k', label: '2026Q3' }] }) };
+  }
+  if (url.endsWith('/api/reports/companies')) {
+    return { ok: true, json: async () => ({ companies: [{
+      ticker: 'MOEX:MOEX', code: 'MOEX', exchange: 'MOEX',
+      sector: 'exchange', documents: 0, periods: 1, in_watchlist: true,
+    }] }) };
+  }
+  if (url.includes('/api/reports/company?')) {
+    companyFetches.push(url);
+    return { ok: true, json: async () => ({
+      ticker: 'MOEX:MOEX', code: 'MOEX', exchange: 'MOEX', sector: 'exchange',
+      columns: [{ key: 'k', label: '2026Q3', kind: 'quarter', values: {} }],
+      metrics: [], has_columns: true,
+      documents: [
+        { id: 101, filename: 'a-1q.pdf', period_labels: ['2026Q1'], column_count: 1, pages: 5, uploaded_at: '' },
+        { id: 102, filename: 'b-2q.pdf', period_labels: ['2026Q2'], column_count: 1, pages: 6, uploaded_at: '' },
+        { id: 103, filename: 'c-3q.pdf', period_labels: ['2026Q3'], column_count: 1, pages: 7, uploaded_at: '' },
+      ],
+    }) };
+  }
+  if (options.method === 'DELETE') {
+    const id = url.split('/').pop();
+    if (id === '103') {
+      return { ok: false, status: 404, json: async () => ({ detail: 'Отчёт не найден' }) };
+    }
+    return { ok: true, json: async () => ({ ok: true }) };
+  }
+  if (url.includes('/api/prices/')) {
+    return { ok: true, json: async () => ({}) };
+  }
+  return { ok: false, status: 404, json: async () => ({ detail: `неизвестный URL ${url}` }) };
+};
+
+const mkFile = (name) => new File(['%PDF-1.4 test'], name, { type: 'application/pdf' });
+
+(async () => {
+  await R.loadReportsPage();
+  assert(R.reportsFormatCell && R.uploadReportFile,
+    'reports.js загружен в песочнице, uploadReportFile доступен');
+  assert(elements['reports-add-column'] && !elements['reports-add-column'].disabled,
+    'после загрузки страницы кнопка загрузки активна');
+
+  const huge = mkFile('huge.pdf');
+  Object.defineProperty(huge, 'size', { value: 31 * 1024 * 1024 });
+
+  await R.uploadReportFile([
+    mkFile('1q2026.pdf'),
+    mkFile('2q2026.pdf'),
+    mkFile('bad-report.pdf'),
+    mkFile('notes.txt'),
+    huge,
+  ]);
+
+  // В очередь попадают три файла: notes.txt и huge.pdf отсеяны до отправки,
+  // bad-report.pdf уходит на сервер и отклоняется им.
+  assert(uploadCalls.length === 3, 'отправлены три файла из пяти (два отсеяны до отправки)');
+  assert(uploadCalls.every((call) => call.ticker === 'MOEX:MOEX'),
+    'все файлы пачки ушли в выбранную компанию');
+  assert(midFlight.disabled === true, 'кнопка заблокирована во время загрузки пачки');
+  assert(midFlight.label === 'Распознаём 1/3…',
+    `подпись кнопки показывает прогресс (было: ${midFlight.label})`);
+  assert(!elements['reports-file-input'].value,
+    'выбор файлов сброшен после загрузки');
+  assert(elements['reports-add-column'].textContent === 'Загрузить файлы',
+    'после пачки подпись кнопки восстановлена');
+  assert(companyFetches.length >= 3,
+    'таблица обновилась после каждого успешного файла и в конце');
+
+  const summary = toasts.find(([message]) => message.startsWith('Загружено файлов'));
+  assert(summary && summary[0].startsWith('Загружено файлов: 2'),
+    `итоговый тост считает успешные файлы (${summary && summary[0]})`);
+  // Первый по порядку отказ — notes.txt (не PDF), ещё два: huge.pdf и битый.
+  const failure = toasts.find(([, type]) => type === 'error');
+  assert(failure && failure[0].includes('notes.txt') && failure[0].includes('(и ещё 2)'),
+    `тост ошибки называет файл и число остальных (${failure && failure[0]})`);
+
+  // Одиночный битый файл: тост называет причину разбора.
+  toasts.length = 0;
+  await R.uploadReportFile(mkFile('bad-solo.pdf'));
+  const soloFailure = toasts.find(([, type]) => type === 'error');
+  assert(soloFailure && soloFailure[0].includes('bad-solo.pdf')
+    && soloFailure[0].includes('Таблицы не распознаны'),
+    `ошибка одиночного файла называет причину (${soloFailure && soloFailure[0]})`);
+
+  // Повторная пачка после завершения работает.
+  const before = uploadCalls.length;
+  await R.uploadReportFile([mkFile('another.pdf')]);
+  assert(uploadCalls.length === before + 1,
+    'после завершения пачки новая загрузка работает');
+
+  // === 6. Выделение документов и пачка удаления ===
+  const mainHtml = elements['reports-main'] ? elements['reports-main'].innerHTML : '';
+  assert(mainHtml.includes('data-doc-check="101"') && mainHtml.includes('data-doc-check="103"'),
+    'в списке документов есть чекбоксы выделения');
+  assert(mainHtml.includes('data-docs-select-all'),
+    'в шапке списка есть переключатель «Все»');
+
+  const S = R.reportsDocSelection;
+  S.toggle(101);
+  S.toggle(102);
+  assert(JSON.stringify(S.selected()) === '[101,102]',
+    'отмеченные документы собираются в пачку');
+
+  sandbox.window.confirm = () => false;
+  await S.remove([101, 102]);
+  assert(JSON.stringify(S.selected()) === '[101,102]',
+    'отказ от подтверждения не удаляет и не сбрасывает выделение');
+
+  sandbox.window.confirm = () => true;
+  let deleteCalls = 0;
+  const prevFetch = sandbox.window.fetchWithTimeout;
+  sandbox.window.fetchWithTimeout = async (url, options = {}) => {
+    if (options.method === 'DELETE') {
+      deleteCalls += 1;
+      return prevFetch(url, options);
+    }
+    return prevFetch(url, options);
+  };
+  await S.remove([101, 102]);
+  assert(deleteCalls === 2, 'пачка удаляет по одному запросу на документ');
+  assert(S.selected().length === 0, 'выделение сброшено после удаления');
+  const summaryToast = toasts.find(([m]) => m.startsWith('Удалено загрузок'));
+  assert(summaryToast && summaryToast[0] === 'Удалено загрузок: 2',
+    `тост об успешной пачке (${summaryToast && summaryToast[0]})`);
+
+  // Частичный провал: 103 сервер не удаляет (404).
+  toasts.length = 0;
+  await S.remove([103]);
+  const partialToast = toasts.find(([, type]) => type === 'error');
+  assert(partialToast && partialToast[0].includes('Отчёт не найден'),
+    `провал удаления доходит до тоста (${partialToast && partialToast[0]})`);
+  assert(S.selected().length === 0, 'выделение сброшено даже при провале');
+
+  // «Все» + одиночное удаление: after refreshAll the doc list re-renders.
+  S.toggleAll();
+  assert(S.selected().length === 3, '«Все» отмечает все документы');
+  S.toggleAll();
+  assert(S.selected().length === 0, 'повторное «Все» снимает выделение');
+  S.toggle(102);
+  S.clear();
+  assert(S.selected().length === 0, 'снятие выделения очищает пачку');
+})().catch((err) => {
+  failures += 1;
+  console.error('FAIL:', err);
+}).finally(() => {
+  console.log();
+  if (failures) {
+    console.error(`❌ Провалено проверок: ${failures}`);
+    process.exit(1);
+  }
+  console.log('✅ Все проверки раздела «Отчетность» (фронтенд) пройдены');
+});

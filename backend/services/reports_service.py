@@ -155,8 +155,10 @@ _GROUP_HEADER_RE = re.compile(
 )
 # Заголовок страницы-оглавления: отдельная строка, а не слово в тексте
 # («Расходы на содержание персонала» — статья ОПиУ, не оглавление).
+# После слова может стоять подпись колонки («Содержание Стр.», Мосбиржа).
 _TOC_TITLE_RE = re.compile(
-    r"^\s*(?:содержание|оглавление|table of contents)\W*$", re.IGNORECASE,
+    r"^\s*(?:содержание|оглавление|table of contents)\b\s*(?:стр\.?|page)?[^\wа-яa-z]*$",
+    re.IGNORECASE,
 )
 # Подпись периода над строкой единиц («За три месяца, закончившихся
 # 31 марта») — общая для всех колонок, даже если геометрически стоит
@@ -485,13 +487,6 @@ def _build_columns(lines: list[Line], page_width: float) -> list[Column]:
         x0 for x1, x0, _size, _text in numbers if abs(x1 - finals[0]) <= limit
     ]
     first_left = min(first_column_lefts) if first_column_lefts else finals[0] - 60
-
-    columns: list[Column] = []
-    for i, right in enumerate(finals):
-        left = first_left - 8 if i == 0 else (finals[i - 1] + right) / 2
-        right_bound = page_width if i == len(finals) - 1 else (right + finals[i + 1]) / 2
-        columns.append(Column(right=right, left=left, right_bound=right_bound))
-    return columns
 
     columns: list[Column] = []
     for i, right in enumerate(finals):
@@ -1164,14 +1159,27 @@ def _toc_entries(pages: list[list[Line]]) -> dict[int, str]:
 # сообщает, что нужен OCR, и продолжает работать с текстовыми страницами.
 # =============================================================================
 _OCR_SCRIPT = Path(__file__).with_name("ocr.ps1")
-_OCR_DPI = 400
+# Windows OCR нестабилен к масштабу рендера: на одной и той же странице
+# 300 dpi может дочитать ячейку, потерянную на 600, и наоборот (Мосбиржа
+# 3 кв. 2026: «Расходы на персонал» за квартал читается на 300/600, но
+# не на 400/500). Страницы-сканы распознаются на ДВУХ плотностях, из
+# результатов выбирается чтение с бо́льшим числом распознанных цифр.
+_OCR_DPIS = (300, 600)
+_OCR_ALT_SUFFIX = "x"
 _OCR_MAX_PAGES = 24
 _OCR_TIMEOUT = 240
 _OCR_NUM_CHARS = set("0123456789()[]-−–—.,%'’ \u00a0")
 # OCR путает цифры с похожими буквами («3 193 878» → «з 193 878»).
 # Одиночный токен-двойник нормализуем до склейки числовых токенов,
-# иначе «з» не приклеивается и число теряет старший разряд.
-_OCR_DIGIT_LOOKALIKES = {"з": "3", "З": "3", "о": "0", "О": "0", "б": "6", "Б": "6"}
+# иначе «з» не приклеивается и число теряет старший разряд. Латинские
+# двойники (o→0, l→1) встречаются в латинизированном шрифте отчетов
+# («23 058,o» вместо «23 058,0», Мосбиржа).
+_OCR_DIGIT_LOOKALIKES = {
+    "з": "3", "З": "3",
+    "о": "0", "О": "0", "o": "0", "O": "0",
+    "б": "6", "Б": "6",
+    "l": "1", "I": "1",
+}
 
 
 def _ocr_supported() -> bool:
@@ -1308,19 +1316,30 @@ def _ocr_page_lines(
 
 
 def _run_windows_ocr(document, page_indices: list[int]) -> dict[int, list[Line]]:
-    """Распознаёт указанные страницы через Windows OCR (services/ocr.ps1)."""
+    """Распознаёт указанные страницы через Windows OCR (services/ocr.ps1).
+
+    Каждая страница рендерится на двух плотностях (_OCR_DPIS); за основу
+    берется чтение с бо́льшим числом распознанных цифр, недостающие
+    ячейки и обрывы чисел дополняются из второго чтения
+    (_merge_ocr_lines).
+    """
     if not page_indices:
         return {}
 
     with tempfile.TemporaryDirectory(prefix="reports_ocr_") as folder:
-        scales: dict[int, float] = {}
+        # Отдельные масштаб и суффикс имени на каждую плотность; ocr.ps1
+        # обрабатывает все *.png из папки за один вызов.
+        scales: dict[tuple[int, int], float] = {}
         for page_idx in page_indices:
             page = document[page_idx]
-            pixmap = page.get_pixmap(dpi=_OCR_DPI)
-            pixmap.save(str(Path(folder) / f"p{page_idx + 1:04d}.png"))
-            scales[page_idx] = (
-                page.rect.width / pixmap.width if pixmap.width else 0.24
-            )
+            for dpi in _OCR_DPIS:
+                suffix = "" if dpi == _OCR_DPIS[0] else _OCR_ALT_SUFFIX
+                pixmap = page.get_pixmap(dpi=dpi)
+                name = f"p{page_idx + 1:04d}{suffix}.png"
+                pixmap.save(str(Path(folder) / name))
+                scales[(page_idx, dpi)] = (
+                    page.rect.width / pixmap.width if pixmap.width else 0.24
+                )
 
         out_path = Path(folder) / "ocr.json"
         command = [
@@ -1351,21 +1370,111 @@ def _run_windows_ocr(document, page_indices: list[int]) -> dict[int, list[Line]]
             entries = [payload]
         else:
             entries = []
-        result: dict[int, list[Line]] = {}
+        reads: dict[tuple[int, int], list[Line]] = {}
         for entry in entries:
-            match = re.match(r"p(\d+)\.png", entry.get("name") or "")
+            match = re.fullmatch(rf"p(\d+)({_OCR_ALT_SUFFIX})?\.png", entry.get("name") or "")
             if not match:
                 continue
             page_idx = int(match.group(1)) - 1
-            scale = scales.get(page_idx)
+            dpi = _OCR_DPIS[1] if match.group(2) else _OCR_DPIS[0]
+            scale = scales.get((page_idx, dpi))
             if not scale:
                 continue
             lines = _ocr_page_lines(
                 entry.get("lines") or [], scale, document[page_idx].rect.width,
             )
             if lines:
-                result[page_idx] = lines
+                reads[(page_idx, dpi)] = lines
+
+        # На каждой странице оставляем чтение с максимальным числом цифр:
+        # пропущенные ячейки и потерянные разряды встречаются чаще, чем
+        # галлюцинации движка, поэтому «больше цифр» = полнее таблица.
+        result: dict[int, list[Line]] = {}
+        for page_idx in page_indices:
+            options = [
+                reads[(page_idx, dpi)]
+                for dpi in _OCR_DPIS
+                if (page_idx, dpi) in reads
+            ]
+            if not options:
+                continue
+            options.sort(key=_ocr_digit_score, reverse=True)
+            merged = options[0]
+            for other in options[1:]:
+                merged = _merge_ocr_lines(merged, other)
+            result[page_idx] = merged
         return result
+
+
+def _ocr_digit_score(lines: list[Line]) -> int:
+    """Число цифр в распознанных числовых токенах — мера полноты чтения."""
+    return sum(
+        sum(ch.isdigit() for ch in token.text)
+        for line in lines
+        for token in line.tokens
+        if _ocr_numeric(token.text)
+    )
+
+
+def _token_digits(token: Token) -> int:
+    """Число цифр в одном числовом токене."""
+    return sum(ch.isdigit() for ch in token.text) if _ocr_numeric(token.text) else 0
+
+
+def _token_covers(outer: Token, inner: Token) -> bool:
+    """Диапазон x одного токена содержит диапазон другого."""
+    return outer.x0 <= inner.x0 + 1.0 and outer.x1 >= inner.x1 - 1.0
+
+
+def _merge_ocr_lines(base: list[Line], alt: list[Line]) -> list[Line]:
+    """Дополняет чтение OCR ячейками из второго чтения той же страницы.
+
+    Движок OCR в разных масштабах читает одну страницу по-разному: в
+    одном чтении ячейка пропущена целиком («Расходы на персонал»,
+    Мосбиржа 3 кв.), в другом число оборвано («15» вместо «15 081,1»).
+    Полнее чтение — база; из второго берём только числовые токены:
+
+      * чьих мест в базе нет вовсе (ячейка пропущена);
+      * которые накрывают токен базы с бо́льшим числом цифр (в базе
+        число оборвано).
+
+    Токены, пересекающие в базе две и больше ячеек, не переносим — это
+    склейка соседних колонок. Не-числа и строки без пары по Y не
+    переносим: текст и так читается в базовом разборе, а «лишние» строки
+    второго чтения — обычно шапка, прочитанная иначе.
+    """
+    merged: list[Line] = [
+        Line(tokens=list(line.tokens), y=line.y, page_width=line.page_width)
+        for line in base
+    ]
+    for alt_line in alt:
+        host = min(
+            merged, key=lambda line: abs(line.y - alt_line.y), default=None,
+        )
+        if host is None or abs(host.y - alt_line.y) > 3.0:
+            continue
+        for token in alt_line.tokens:
+            if not _ocr_numeric(token.text):
+                continue
+            overlapped = [
+                t for t in host.tokens
+                if _ocr_numeric(t.text)
+                and t.x0 < token.x1 and token.x0 < t.x1
+            ]
+            if not overlapped:
+                host.tokens.append(token)
+                host.tokens.sort(key=lambda item: item.x0)
+                continue
+            if len(overlapped) != 1:
+                continue
+            host_token = overlapped[0]
+            if (
+                _token_covers(token, host_token)
+                and _token_digits(token) > _token_digits(host_token)
+            ):
+                host.tokens[host.tokens.index(host_token)] = token
+                host.tokens.sort(key=lambda item: item.x0)
+    return merged
 
 
 def parse_pdf(data: bytes, source_name: str) -> dict:
@@ -1446,16 +1555,42 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
 
         fragments.sort(key=lambda item: item[0])
 
-        # Соседние страницы — одна таблица. Самую длинную цепочку берём
-        # как отчётность, чтобы случайное упоминание названия в примечаниях
-        # на отдельной странице не превратилось в «таблицу».
+        # Соседние страницы — одна таблица. Выбираем цепочку с наибольшим
+        # числом РАЗЛИЧНЫХ периодов в колонках (не колонок: у примечаний
+        # с сегментами «НПФ / СК» колонок с периодами больше, чем у самого
+        # отчета), при равенстве — первую по порядку страниц: примечания
+        # всегда идут после самой отчетности. Раньше решало только число
+        # строк — и примечание к отчету («Эффект изменений…», Мосбиржа
+        # 1 кв. 2026, страница-скан) побеждало отчет о прибылях и убытках.
         runs: list[list[tuple[int, int, dict]]] = []
         for page_idx, heading_idx, table in fragments:
             if runs and page_idx == runs[-1][-1][0] + 1:
                 runs[-1].append((page_idx, heading_idx, table))
             else:
                 runs.append([(page_idx, heading_idx, table)])
-        run = max(runs, key=lambda items: sum(len(t["rows"]) for _, _, t in items))
+
+        def run_score(items: list[tuple[int, int, dict]]) -> tuple[int, int]:
+            table = items[0][2]
+            raw_title = str(table.get("raw_title") or "")
+            periods = {
+                report_metrics_service.period_key(label, raw_title)
+                for _index, label in report_metrics_service.table_columns(table)
+            }
+            periods.discard("")
+            cells = sum(
+                1
+                for _, _, fragment in items
+                for row in fragment["rows"]
+                for cell in row["cells"] if cell
+            )
+            return len(periods), cells
+
+        best_run, best_score = runs[0], run_score(runs[0])
+        for candidate in runs[1:]:
+            score = run_score(candidate)
+            if score > best_score:
+                best_run, best_score = candidate, score
+        run = best_run
 
         base_page_idx, base_heading_idx, base = run[0]
         base_columns = _build_columns(
