@@ -88,6 +88,16 @@ EXCHANGE_TICKERS = frozenset({
     "MOEX",            # Московская биржа
 })
 
+# Энергетика: свой сектор — как на smart-lab («Э/ГЕНЕРАЦИЯ» у Интер РАО),
+# но шаблон строк пока общий: статьи МСФО генерирующих компаний те же,
+# что у дефолтного каталога. Выделен ради подписи в интерфейсе и будущих
+# электроэнергетических строк (мощность, выработка, КИУМ) из презентаций.
+SECTOR_ENERGY = "energy"
+
+ENERGY_TICKERS = frozenset({
+    "IRAO",            # Интер РАО
+})
+
 # Признак банковской отчетности в распознанных колонках: если ЧПД
 # извлечён, отчет банковский независимо от тикера (список тикеров
 # неполон — новые банки, апы, случайные тикеры watchlist).
@@ -95,22 +105,25 @@ BANK_SENTINEL_METRIC = "net_interest_income"
 
 
 def sector_for_symbol(symbol: object) -> str:
-    """Сектор компании по тикеру: «bank», «exchange» или общий шаблон."""
+    """Сектор компании по тикеру: «bank», «exchange», «energy» или общий."""
     value = str(symbol or "").strip().upper()
     code = value.split(":", 1)[1] if ":" in value else value
     if code in EXCHANGE_TICKERS:
         return SECTOR_EXCHANGE
+    if code in ENERGY_TICKERS:
+        return SECTOR_ENERGY
     return SECTOR_BANK if code in BANK_TICKERS else SECTOR_DEFAULT
 
 
 def sector_for_columns(symbol: object, columns: list) -> str:
-    """Сектор по тикеру, а при наличии банковских статей — по отчету.
+    """Сектор по тикеру, а при отсутствии в списках — по отчету.
 
-    Тикерный сектор (банк, биржа) главнее содержимого: у Мосбиржи в
-    отчете есть ЧПД, но её шаблон строк — биржевой, а не банковский.
+    Тикерный сектор (банк, биржа, энергетика) главнее содержимого: у
+    Мосбиржи в отчете есть ЧПД, но её шаблон строк — биржевой, а не
+    банковский.
     """
     by_ticker = sector_for_symbol(symbol)
-    if by_ticker in (SECTOR_BANK, SECTOR_EXCHANGE):
+    if by_ticker != SECTOR_DEFAULT:
         return by_ticker
     for column in columns:
         values = column.get("values") or {}
@@ -164,6 +177,12 @@ METRICS = (
             r"прибыл\w* от операционн\w* деятельности",
             r"^операционный результат",
             r"^operating profit",
+            # Сжатые ОПиУ называют итог «Операционный (убыток)/прибыль»
+            # (Интер РАО 9м2026): после нормализации пунктуации —
+            # «операционный убыток прибыль». Газпром называет ту же
+            # статью «Прибыль от продаж» (выручка минус опер. расходы).
+            r"^операционн\w*(?: \w+)? прибыль$",
+            r"^прибыл\w* от продаж",
         ),
         core=True,
     ),
@@ -186,6 +205,12 @@ METRICS = (
             # в прибыли ассоциированных компаний» — прибыль партнеров,
             # тоже не чистая прибыль эмитента.
             r"^(?!.*(?:небанковской|доля в прибыли))чист\w*.*прибыл\w*",
+            # Итог ПУС без слова «чистая»: «(Убыток)/прибыль [за период]»
+            # (Интер РАО 9м2026; «за период» может уйти в отдельную строку
+            # переноса или в строку раздела совокупного дохода). В банковском
+            # ОПиУ та же строка — «Прибыль за период» (net_profit_total),
+            # тут она понижена: сначала пробуем более специфичные «чистые».
+            r"^(?:убыток )?прибыл\w*(?: за период)?$",
         ),
         core=True,
         hint="Прибыль, относящаяся к акционерам; если её нет — прибыль за период.",
@@ -217,6 +242,9 @@ METRICS = (
             r"^(?!.*продолжающ).*прибыл\w* на акцию",
             r"прибыл\w* на акцию",
             r"на одну .*акцию",
+            # «Базовый (убыток)/прибыль на обыкновенную акцию…» (Интер РАО
+            # 9м2026): между «прибылью» и «акцией» стоит определение.
+            r"прибыл\w* на .*акцию",
             r"^earnings per share",
         ),
         hint="Прибыль на акцию — как в отчёте (валюта и число акций не пересчитываются).",
@@ -225,6 +253,13 @@ METRICS = (
         "operating_cash_flow", "Операционный денежный поток", UNIT_MONEY,
         GROUP_CASHFLOW, "cashflow",
         patterns=(
+            # Итог ОДДС без слова «средства, полученные от…»: «Чистое
+            # поступление денежных средств по операционной деятельности»
+            # (Интер РАО 9м2026); родительный падеж («денежных средств»)
+            # покрыт \w*. Строгий хвост не пускает промежуточную строку
+            # «…до уплаты налога на прибыль».
+            r"^чист\w* (?:поступление|расходование) денежн\w* средств\w* "
+            r"по операционн\w* деятел\w*$",
             r"^чист\w* денежн\w* средства .*операционн",
             # Итоговые строки операционного блока без «Чистых…» (Мосбиржа:
             # «Денежные средства, (использованные в) / полученные от
@@ -232,9 +267,14 @@ METRICS = (
             # итогом среди них считается последняя, см. _collect_metrics).
             r"^(?!.*до изменен)денежн\w* средства .*операционн",
             r"^net cash .*operating",
+            # Та же формулировка «Чистое поступление…», но с хвостом
+            # («…до уплаты налога на прибыль») — промежуточная строка
+            # операционного блока, не итог.
+            r"^чист\w* (?:поступление|расходование) денежн\w* средств\w* "
+            r"по операционн\w*",
             # «…до изменений в операционных активах и обязательствах» —
             # промежуточная строка, не итог: низший приоритет.
-            r"денежн\w* средства .*операционн",
+            r"денежн\w* средств\w* .*операционн",
         ),
         core=True,
     ),
@@ -316,6 +356,37 @@ METRICS = (
         combine="sum",
         core=True,
         hint="Краткосрочные + долгосрочные кредиты и займы (строка «Итого», если есть).",
+    ),
+    MetricDef(
+        "long_term_liabilities", "Долгосрочные обязательства", UNIT_MONEY,
+        GROUP_BALANCE, "balance",
+        patterns=(
+            r"^итого долгосрочн\w* обязательств",
+            r"^долгосрочн\w* обязательств\w*$",
+            # Строки секции долга, когда итога секции в балансе нет
+            # («Долгосрочные кредиты и займы, векселя к уплате» Газпрома,
+            # «Долгосрочные заемные средства» Новатэка, «Долгосрочная
+            # задолженность по кредитам и займам» ЛУКОЙЛа).
+            r"^долгосрочн\w* (?:кредит\w*|займ\w*|заемн\w*)",
+            r"^долгосрочн\w* задолженность",
+        ),
+        core=True,
+        hint="Итог секции долгосрочных обязательств баланса; без итога — долгосрочные кредиты и займы.",
+    ),
+    MetricDef(
+        "short_term_liabilities", "Краткосрочные обязательства", UNIT_MONEY,
+        GROUP_BALANCE, "balance",
+        patterns=(
+            r"^итого краткосрочн\w* обязательств",
+            r"^краткосрочн\w* обязательств\w*$",
+            # «Краткосрочные кредиты и займы и текущая часть долгосрочной
+            # задолженности» (ЛУКОЙЛ, Газпром) — вся краткосрочная секция
+            # долга одной строкой.
+            r"^краткосрочн\w* (?:кредит\w*|займ\w*|заемн\w*)",
+            r"^краткосрочн\w* задолженность",
+        ),
+        core=True,
+        hint="Итог секции краткосрочных обязательств баланса; без итога — краткосрочные кредиты и займы.",
     ),
     MetricDef(
         "cash", "Денежные средства", UNIT_MONEY, GROUP_BALANCE, "balance",
@@ -934,6 +1005,14 @@ def _kind_from_text(text: str) -> Optional[str]:
         (r"\b6\s*мес|шест\w*\s*мес|полугод", "half"),
         (r"\b3\s*мес|тр\w*\s*мес|квартал", "quarter"),
         (r"\b12\s*мес|двенадцат\w*\s*мес|\bгод\w*|annual", "year"),
+        # OCR перемешивает слова шапки («закончившихся июня За три 30
+        # 2026 года», Газпром 6м2026): слово «месяц(ев)» уезжает из своей
+        # колонки, длительность периода остается узнать по «за три /
+        # шесть / девять». Размещенные ниже строгих шаблонов, они
+        # срабатывают, только когда слово «месяц(ев)» рядом не нашлось.
+        (r"за\s+9\b|за\s+девят\w*", "nine"),
+        (r"за\s+6\b|за\s+шест\w*", "half"),
+        (r"за\s+3\b|за\s+тр\w*", "quarter"),
     ):
         match = None
         for match in re.finditer(pattern, value):
@@ -979,7 +1058,47 @@ def _extract_date(text: str) -> Optional[date]:
             return date(year, month, day)
         except ValueError:
             return None
-    return None
+    return _scrambled_date(normalized)
+
+
+def _scrambled_date(normalized: str) -> Optional[date]:
+    """Дата из подписи с перемешанными OCR словами.
+
+    Страницы-сканы читают шапки вразнобой: «закончившихся июня За три 30
+    2026 года» вместо «За три месяца, закончившихся 30 июня 2026 года»,
+    «ИЮНЯ 30 31 2026 года» вместо «30 июня 2026 года» (Газпром 6м2026).
+    Регулярка «день месяц год» на таком не срабатывает — собираем дату по
+    токенам: месяц по слогу, день — число рядом с месяцем (иначе любое
+    одно-двузначное), год — последние четыре цифры. День, попавший за
+    пределы месяца («31» рядом с июнем), обрезается до конца месяца.
+    """
+    tokens = normalized.split()
+    month = day = None
+    year = None
+    for index, token in enumerate(tokens):
+        month = _month_number(token)
+        if not month:
+            continue
+        for neighbor in tokens[index + 1:index + 2] + tokens[index - 1:index]:
+            if re.fullmatch(r"\d{1,2}", neighbor) and int(neighbor) <= 31:
+                day = int(neighbor)
+                break
+        if day is None:
+            for candidate in tokens:
+                if re.fullmatch(r"\d{1,2}", candidate) and int(candidate) <= 31:
+                    day = int(candidate)
+                    break
+        break
+    for token in tokens:
+        if re.fullmatch(r"(?:19|20)\d{2}", token):
+            year = int(token)
+    if not month or not year:
+        return None
+    day = min(day or _last_day(year, month), _last_day(year, month))
+    try:
+        return date(year, month, day)
+    except ValueError:
+        return None
 
 
 @dataclass
@@ -1535,20 +1654,24 @@ def _derive_column(values: dict, kind: str = "") -> None:
     noi = values.get("net_operating_income")
 
     # «Чистая прибыль» разорвана OCR (Совкомбанк 3м2026: «отчетный» +
-    # раздел «Прибыль за период») — выводим из тождества отчета:
-    # прибыль до налога − налог на прибыль (оба по модулю).
+    # раздел «Прибыль за период»; Газпром 6м2026: «П[!ибыль за Пе(!ИОд)») —
+    # выводим из тождества отчета: прибыль до налога − налог на прибыль
+    # (оба по модулю). Заполняются обе строки: банковский шаблон показывает
+    # net_profit_total, общий — net_profit.
     pretax = values.get("profit_before_tax")
     income_tax = values.get("income_tax")
     if (
-        "net_profit_total" not in values
-        and pretax and income_tax
+        pretax and income_tax
         and _same_unit(pretax, income_tax)
     ):
-        values["net_profit_total"] = {
-            "v": round(pretax["v"] - income_tax["v"], 6),
-            "u": pretax["u"],
-        }
-        net_total = values["net_profit_total"]
+        if "net_profit_total" not in values:
+            values["net_profit_total"] = {
+                "v": round(pretax["v"] - income_tax["v"], 6),
+                "u": pretax["u"],
+            }
+            net_total = values["net_profit_total"]
+        if "net_profit" not in values:
+            values["net_profit"] = dict(values["net_profit_total"])
     if noi is None:
         # Нет строки «Чистый операционный доход» (сжатые ОПиУ) — оценка
         # до резервов: операционные доходы (после резервов) + резервы +
@@ -1718,6 +1841,76 @@ def period_key(label: object, fallback_text: str = "") -> str:
     return period.key if period else ""
 
 
+# Статья, общая для двух форм отчетности: «Прибыль до налогообложения»
+# стоит и в ОПиУ, и первой содержательной строкой в ОДДС. Значение одно,
+# поэтому совпадение чисел подтверждает гипотезу о единицах таблицы.
+_SHARED_SCALE_ARTICLE = "profit_before_tax"
+
+# Все множители, которые возвращает _unit_scale: млрд, млн, тысячи.
+_SCALE_CANDIDATES = (1.0, 0.001, 1e-6)
+
+
+def _table_article_values(table: dict, metric_key: str) -> dict[str, float]:
+    """Сырые значения статьи таблицы по ключам периодов, без масштаба.
+
+    Берется первая совпавшая строка: «Прибыль до налогообложения» в
+    каждой форме одна.
+    """
+    metric = PARSING_BY_KEY[metric_key]
+    fallback = str(table.get("raw_title") or table.get("title") or "")
+    periods: dict[int, str] = {}
+    for index, label in table_columns(table):
+        key = period_key(label, fallback)
+        if key:
+            periods[index] = key
+    values: dict[str, float] = {}
+    for row in table.get("rows") or []:
+        label = str(row.get("label") or "")
+        if _match_priority(metric, label) is None:
+            continue
+        cells = row.get("cells") or []
+        for index, period in periods.items():
+            if index >= len(cells) or period in values:
+                continue
+            number = _parse_number(cells[index])
+            if number is not None:
+                values[period] = number
+        if values:
+            break
+    return values
+
+
+def _infer_missing_scale(table: dict,
+                         references: list[tuple[dict, float]]) -> Optional[float]:
+    """Масштаб таблицы без строки единиц — сверкой общей статьи.
+
+    Страницы-сканы теряют строку «(в миллионах российских рублей)» у
+    отдельных форм документа (Интер РАО 3м2026: OCR не распознал ее над
+    ОПиУ, у баланса и ОДДС — распознал). Документ весь в одних единицах,
+    а «Прибыль до налогообложения» — одна и та же цифра в ОПиУ и в
+    начале ОДДС: у верного масштаба значения совпадают с точностью до
+    округления, у остальных расходятся в тысячи раз. Опора — только
+    таблицы той же загрузки с распознанными единицами; малые значения
+    (меньше 1 млрд) для сличения слишком ненадежны.
+    """
+    own = _table_article_values(table, _SHARED_SCALE_ARTICLE)
+    if not own:
+        return None
+    for reference, ref_scale in references:
+        ref = _table_article_values(reference, _SHARED_SCALE_ARTICLE)
+        for period, own_raw in own.items():
+            ref_raw = ref.get(period)
+            if ref_raw is None:
+                continue
+            target = ref_raw * ref_scale
+            if abs(target) < 1.0:
+                continue
+            for candidate in _SCALE_CANDIDATES:
+                if abs(own_raw * candidate - target) <= abs(target) * 0.02:
+                    return candidate
+    return None
+
+
 def build_columns(tables: list[dict]) -> list[dict]:
     """Собирает периоды одного документа из распознанных таблиц.
 
@@ -1732,6 +1925,27 @@ def build_columns(tables: list[dict]) -> list[dict]:
     periods: dict[str, dict] = {}
     balance_tables: list[dict] = []
 
+    # Масштабы доходных таблиц: OCR-скан теряет строку единиц у отдельных
+    # форм документа — масштаб выводится сверкой общей статьи с таблицами
+    # той же загрузки, где единицы распознаны (см. _infer_missing_scale).
+    flow_scales: dict[int, float] = {}
+    for table in tables:
+        if table.get("key") not in ("income", "cashflow", "comprehensive"):
+            continue
+        scale = _unit_scale(table.get("units"))
+        if scale is not None:
+            flow_scales[id(table)] = scale
+    references = [
+        (table, scale) for table in tables
+        if (scale := flow_scales.get(id(table))) is not None
+    ]
+    for table in tables:
+        if table.get("key") in ("income", "cashflow", "comprehensive") \
+                and id(table) not in flow_scales:
+            inferred = _infer_missing_scale(table, references)
+            if inferred is not None:
+                flow_scales[id(table)] = inferred
+
     for table in tables:
         key = table.get("key")
         if key == "balance":
@@ -1742,7 +1956,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
         if key not in ("income", "cashflow", "comprehensive"):
             continue
         collect_source = "income" if key == "comprehensive" else key
-        scale = _unit_scale(table.get("units"))
+        scale = flow_scales.get(id(table))
         rows = table.get("rows") or []
         for index, period in _current_columns(table):
             column = periods.get(period.key)
@@ -1813,6 +2027,38 @@ def _load_columns(raw: object) -> list[dict]:
     except (TypeError, ValueError):
         return []
     return columns if isinstance(columns, list) else []
+
+
+def _columns_for_document(row: ReportDocument) -> list[dict]:
+    """Колонки документа: пересборка из tables_json, запасной — сохраненный.
+
+    Пересборка держит показатели в актуальной логике разбора: шаблоны
+    статей и производные строки дорабатываются между загрузками, а
+    распознанные таблицы (tables_json) хранятся целиком — PDF не нужен.
+    Сохраненный columns_json остается запасным для загрузок без таблиц.
+
+    Периоды, которые пересборка не создала (сравнительные колонки 2025
+    в старых загрузках — текущий build_columns их не делает), возвращаются
+    из сохраненных колонок: обновление кода не должно убирать данные,
+    которые пользователь уже видел. Артефакты ТЕКУЩЕГО года (склеенные
+    OCR-шапки, прежние ошибки типа периода) не воскрешаются: пересборка
+    дает правильные колонки тех же дат из тех же таблиц.
+    """
+    try:
+        tables = json.loads(row.tables_json or "[]")
+    except (TypeError, ValueError):
+        tables = []
+    stored = _load_columns(row.columns_json)
+    if isinstance(tables, list) and tables:
+        rebuilt = build_columns(tables)
+        if rebuilt:
+            years = {int(column.get("year") or 0) for column in rebuilt}
+            extras = [
+                column for column in stored
+                if int(column.get("year") or 0) not in years
+            ]
+            return rebuilt + extras
+    return stored
 
 
 def _document_stats() -> tuple[dict[str, dict], int]:
@@ -1918,7 +2164,8 @@ def metrics_catalog(sector: str = SECTOR_DEFAULT) -> list[dict]:
 
     Ключи, живущие в обоих каталогах (P/E, P/B, капитализация), у биржи
     берутся из общего: там подписи «P/E»/«P/B», а не «PE»/«PB» банковских
-    строк.
+    строк. Энергетика (Интер РАО) использует общий каталог — статьи МСФО
+    те же, сектор пока влияет только на подпись в интерфейсе.
     """
     if sector == SECTOR_BANK:
         defs = [PARSING_BY_KEY[key] for key in BANK_TEMPLATE]
@@ -1979,7 +2226,7 @@ def company_financials(ticker: str) -> Optional[dict]:
     columns: dict[str, dict] = {}
     documents: list[dict] = []
     for row in rows:
-        document_columns = _load_columns(row.columns_json)
+        document_columns = _columns_for_document(row)
         documents.append(_document_public(row, document_columns))
         for column in document_columns:
             key = str(column.get("key") or "")
