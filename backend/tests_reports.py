@@ -251,6 +251,87 @@ def build_sber_halfyear_pdf(regular, bold, regular_path, bold_path) -> bytes:
     return data
 
 
+def build_vtb_nine_months_pdf(regular, bold, regular_path, bold_path) -> bytes:
+    """PDF с шапкой ВТБ 9м2026: подписи пар колонок НИЖЕ строки единиц.
+
+    У ВТБ подзаголовок «за три месяца И девять месяцев, закончившихся
+    30 сентября» — один токен на всю ширину таблицы, а под строкой единиц
+    стоят подписи пар: «За три месяца,» (перекрывает только ПРАВУЮ
+    колонку своей пары) + «закончившихся 30 сентября» (обе колонки пары).
+    Без кластеризации подписей шапки левая колонка пары оставалась без
+    «за три месяца», распознавалась как «9 месяцев» и поглощала значения
+    квартала.
+    """
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+
+    def put(x, y, text, is_bold=False, size=9):
+        page.insert_text(
+            (x, y), text,
+            fontname="f-bold" if is_bold else "f-reg",
+            fontfile=bold_path if is_bold else regular_path,
+            fontsize=size,
+        )
+
+    def right(x_right, y, text, is_bold=False, size=9):
+        font = bold if is_bold else regular
+        put(x_right - font.text_length(text, size), y, text, is_bold, size)
+
+    put(60, 60, "ОБОБЩЕННЫЙ ПРОМЕЖУТОЧНЫЙ КОНСОЛИДИРОВАННЫЙ "
+                "ОТЧЕТ О ПРИБЫЛЯХ И УБЫТКАХ")
+    put(60, 74, "ЗА ТРИ МЕСЯЦА И ДЕВЯТЬ МЕСЯЦЕВ, ЗАКОНЧИВШИХСЯ "
+                "30 СЕНТЯБРЯ (НЕПРОАУДИРОВАНО)")
+    put(60, 88, "(В МИЛЛИАРДАХ РОССИЙСКИХ РУБЛЕЙ)", size=8)
+
+    # Подписи пар ниже строки единиц: «За три месяца,» прижата к правой
+    # колонке пары (x 340-382 против колонок 318-338 и 359-380).
+    right(382, 102, "За три месяца,")
+    right(516, 102, "За девять месяцев,")
+    right(400, 112, "закончившихся 30 сентября")
+    right(528, 112, "закончившихся 30 сентября")
+    put(275, 122, "Прим.", size=8)
+    right(338, 122, "2026 г.", size=8)
+    right(380, 122, "2025 г.", size=8)
+    right(423, 122, "Изменение", size=8)
+    right(465, 122, "2026 г.", size=8)
+    right(508, 122, "2025 г.", size=8)
+    right(550, 122, "Изменение", size=8)
+
+    def data_row(y, label, note, q3_2026, q3_2025, nine_2026, nine_2025,
+                 is_bold=False):
+        put(60, y, label, is_bold=is_bold)
+        if note:
+            put(281, y, note, size=8)
+        right(338, y, q3_2026, is_bold=is_bold)
+        right(380, y, q3_2025, is_bold=is_bold)
+        right(465, y, nine_2026, is_bold=is_bold)
+        right(508, y, nine_2025, is_bold=is_bold)
+
+    y = 142
+    data_row(y, "Процентные доходы, рассчитанные по методу эффективной "
+                "процентной ставки", "3", "1 075,4", "1 204,4",
+             "3 244,5", "3 732,4")
+    y += 14
+    data_row(y, "Процентные расходы", "3", "(872,4)", "(1 096,8)",
+             "(2 670,9)", "(3 508,1)")
+    y += 14
+    data_row(y, "Чистые процентные доходы", "3", "219,8", "121,1",
+             "625,4", "267,9", is_bold=True)
+    y += 14
+    data_row(y, "Чистые комиссионные доходы", "4", "102,4", "80,1",
+             "278,2", "203,2", is_bold=True)
+    y += 14
+    data_row(y, "Чистая прибыль", "", "182,3", "141,4", "407,5", "353,9",
+             is_bold=True)
+    y += 14
+    data_row(y, "Акционеров материнского банка", "", "177,0", "136,8",
+             "393,1", "332,7")
+
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
 def build_tbank_halfyear_pdf(regular, bold, regular_path, bold_path) -> bytes:
     """ОПиУ Т-Банка за 6 месяцев: заголовок переносится, шапки — по словам.
 
@@ -397,6 +478,46 @@ check(
     "строка «на содержание персонала» — не оглавление",
 )
 
+# =============================================================================
+# 2в. Шапка-дата над колонками (ВТБ, баланс-скан)
+# =============================================================================
+# Строка «31 марта 2026 г.» стоит над колонками, а год «2026» попадает
+# внутрь первой колонки. Если такую строку считать статьёй, шапка ниже
+# строки единиц не попадёт в названия колонок, и обе колонки баланса
+# получат одно имя из заголовка («на 31 марта 2026 года и 31 декабря
+# 2025 года») — одну колонку 2025Q1 вместо 2026Q1 и 2025.
+def line_from_words(words):
+    tokens = []
+    x = 0.0
+    for word in words:
+        tokens.append(svc.Token(text=word, x0=x, x1=x + 20,
+                                y0=0, y1=10, size=10, bold=False))
+        x += 30
+    return svc.Line(tokens=tokens, y=0, page_width=1000)
+
+
+check(
+    svc._is_headerish(line_from_words(["31", "марта", "2026", "г."])),
+    "строка-дата «31 марта 2026 г.» — шапка, а не статья",
+)
+check(
+    svc._is_headerish(line_from_words(["(31", "марта", "2026", "года)"])),
+    "дата в скобках — тоже шапка",
+)
+check(
+    not svc._is_headerish(line_from_words(
+        ["Сальдо", "на", "31", "декабря", "2024", "г."])),
+    "«Сальдо на 31 декабря 2024 г.» — статья, не шапка",
+)
+
+# OCR читает цифру как букву-двойник внутри числа («38 018,з» — итог
+# активов ВТБ): чиним, только если слово целиком становится числом.
+check(svc._ocr_fix_digits("018,з") == "018,3", "OCR: «018,з» → «018,3»")
+check(svc._ocr_fix_digits("38") == "38", "OCR: число без двойников не меняется")
+check(svc._ocr_fix_digits("ООО") == "ООО", "OCR: «ООО» не превращается в «000»")
+check(svc._ocr_fix_digits("з") == "з", "OCR: одиночный двойник чинит только контекст")
+
+
 sber_parsed = svc.parse_pdf(build_sber_pdf(*fonts), "sber.pdf")
 sber_tables = {t["key"]: t for t in sber_parsed["tables"]}
 check(
@@ -422,8 +543,9 @@ check(
 
 sber_columns = report_metrics_service.build_columns(sber_parsed["tables"])
 check(
-    [c["label"] for c in sber_columns] == ["2025Q1", "2025", "2026Q1"],
-    "Сбер: периоды — кварталы 2026/2025 и отдельный балансовый 2025 год",
+    [c["label"] for c in sber_columns] == ["2026Q1"],
+    "Сбер: только текущий квартал 2026 — сравнительные 1кв 2025 и "
+    "балансовый 2025 не создаются",
 )
 sber_values = {c["label"]: c["values"] for c in sber_columns}
 q1 = sber_values.get("2026Q1") or {}
@@ -455,9 +577,9 @@ check(
 )
 half_columns = report_metrics_service.build_columns(half_parsed["tables"])
 check(
-    [c["label"] for c in half_columns] ==
-    ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
-    "Сбер 6м: квартал и полугодие — отдельные колонки",
+    [c["label"] for c in half_columns] == ["2026 1п", "2026Q2"],
+    "Сбер 6м: текущие квартал и полугодие — отдельные колонки, "
+    "сравнительные 2025 отброшены",
 )
 half_values = {c["label"]: c["values"] for c in half_columns}
 check(half_values.get("2026Q2", {}).get("net_interest_income") ==
@@ -480,9 +602,9 @@ check(
 )
 tbank_columns = report_metrics_service.build_columns(tbank_parsed["tables"])
 check(
-    [c["label"] for c in tbank_columns] ==
-    ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
-    "Т-Банк: квартал и полугодие — отдельные колонки",
+    [c["label"] for c in tbank_columns] == ["2026 1п", "2026Q2"],
+    "Т-Банк: текущие квартал и полугодие — отдельные колонки, "
+    "сравнительные 2025 отброшены",
 )
 tbank_values = {c["label"]: c["values"] for c in tbank_columns}
 check(tbank_values.get("2026Q2", {}).get("net_interest_income") ==
@@ -491,6 +613,33 @@ check(tbank_values.get("2026Q2", {}).get("net_interest_income") ==
 check(tbank_values.get("2026Q2", {}).get("net_profit_total") ==
       {"v": 39.5, "u": "bn"},
       "Т-Банк: прибыль квартала не смешалась с полугодием")
+
+# =============================================================================
+# 2г. Шапка ВТБ 9м2026: «За три месяца,» / «закончившихся 30 сентября»
+# стоят НИЖЕ строки единиц, и «За три месяца,» перекрывает только правую
+# колонку своей пары. Без кластеризации подписей шапки левая колонка
+# теряет «за три месяца», распознаётся как «9 месяцев» и поглощает
+# значения квартала (у квартала остаются только ЧП и баланс).
+# =============================================================================
+vtb9m_income = svc.parse_pdf(
+    build_vtb_nine_months_pdf(*fonts), "vtb_9m.pdf",
+)
+vtb9m_columns = report_metrics_service.build_columns(vtb9m_income["tables"])
+check(
+    [c["label"] for c in vtb9m_columns] == ["2026 9м", "2026Q3"],
+    "ВТБ 9м: квартал и 9 месяцев — отдельные колонки, без сравнительных",
+)
+vtb9m_values = {c["label"]: c["values"] for c in vtb9m_columns}
+check(vtb9m_values.get("2026Q3", {}).get("net_interest_income") ==
+      {"v": 219.8, "u": "bn"},
+      "ВТБ 9м: ЧПД квартала из колонки «За три месяца»")
+check(vtb9m_values.get("2026Q3", {}).get("net_fee_income") ==
+      {"v": 102.4, "u": "bn"},
+      f"ВТБ 9м: комиссионные квартала не уехали в «9 месяцев» "
+      f"({vtb9m_values.get('2026Q3', {}).get('net_fee_income')})")
+check(vtb9m_values.get("2026 9м", {}).get("net_interest_income") ==
+      {"v": 625.4, "u": "bn"},
+      "ВТБ 9м: у колонки 9 месяцев свои нарастающие значения")
 
 # =============================================================================
 # 3. ZIP и валидация файла

@@ -2,7 +2,7 @@
 //
 // В шапке раздела — выбор компании (дропдаун) и кнопка загрузки файла.
 // Таблица в духе smart-lab: строка «Период» с колонками-периодами
-// (кварталы, полугодия, 9 месяцев, годы), строка «Фин. отчетность»
+// (в фильтре — только кварталы и годы), строка «Фин. отчетность»
 // с кнопкой «Файл» у каждого периода и плоские строки-показатели.
 // Набор строк зависит от сектора компании (банки — свой шаблон из
 // бэкенда, см. report_metrics_service.py: metrics_catalog(sector)).
@@ -38,13 +38,13 @@
     date: 'дата',
   };
 
+  // Показываем только кварталы и годы: полугодия и 9 месяцев остаются
+  // в данных колонок, но отдельного фильтра под них нет.
   const FILTERS = [
-    { key: 'all', label: 'Все периоды' },
     { key: 'quarter', label: 'Кварталы' },
-    { key: 'half', label: 'Полугодия' },
-    { key: 'nine', label: '9 месяцев' },
     { key: 'year', label: 'Годы' },
   ];
+  const DEFAULT_FILTER = 'quarter';
 
   const state = {
     companies: [],
@@ -55,7 +55,7 @@
     detail: null,
     loadingDetail: false,
     companyError: '',
-    filter: 'all',
+    filter: DEFAULT_FILTER,
     view: 'values',       // values | change
     uploading: false,
     openDoc: null,        // {id, loading, data, activeTable}
@@ -297,7 +297,7 @@
     state.detailSeq = sequence;
     state.loadingDetail = true;
     state.companyError = '';
-    state.filter = 'all';
+    state.filter = DEFAULT_FILTER;
     state.view = 'values';
     state.openDoc = null;
     state.detail = null;
@@ -311,6 +311,12 @@
       );
       if (sequence !== state.detailSeq) return;
       state.detail = data;
+      // Кварталы — фильтр по умолчанию; если у бумаги кварталов нет
+      // (загружена только годовая отчётность), показываем годы, а не
+      // пустую таблицу.
+      const columns = Array.isArray(data.columns) ? data.columns : [];
+      state.filter = columns.some((column) => column.kind === 'quarter')
+        ? 'quarter' : 'year';
       setUpdated(data);
       loadMarketCap();
     } catch (err) {
@@ -445,7 +451,6 @@
 
   function filteredColumns() {
     const columns = (state.detail && state.detail.columns) || [];
-    if (state.filter === 'all') return columns;
     return columns.filter((column) => column.kind === state.filter);
   }
 
@@ -568,18 +573,16 @@
   }
 
   function filtersHtml(columns) {
-    const counts = { all: columns.length };
+    const counts = {};
     columns.forEach((column) => {
       counts[column.kind] = (counts[column.kind] || 0) + 1;
     });
     return FILTERS.map((item) => {
       const count = counts[item.key] || 0;
       const active = state.filter === item.key ? ' active' : '';
-      const disabled = item.key !== 'all' && !count ? ' disabled' : '';
+      const disabled = !count ? ' disabled' : '';
       return `<button class="reports-filter${active}" type="button"
-              data-filter="${item.key}"${disabled}>${escapeHtml(item.label)}${
-        item.key === 'all' ? '' : ` · ${count}`
-      }</button>`;
+              data-filter="${item.key}"${disabled}>${escapeHtml(item.label)} · ${count}</button>`;
     }).join('');
   }
 

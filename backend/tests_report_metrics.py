@@ -140,9 +140,8 @@ tables = [
 
 columns = svc.build_columns(tables)
 by_label = {column["label"]: column for column in columns}
-check([column["label"] for column in columns] ==
-      ["2025 1п", "2025", "2026 1п"],
-      "колонки: полугодия 2025/2026 и балансовый год 2025")
+check([column["label"] for column in columns] == ["2026 1п"],
+      "колонка одна: сравнительные 1п 2025 и балансовый 2025 не создаются")
 
 h1 = by_label["2026 1п"]["values"]
 check(h1["revenue"] == {"v": 2059.279, "u": "bn"},
@@ -172,17 +171,10 @@ check(h1["ebitda_margin"] == {"v": 39.5936, "u": "pct"},
 check(h1["debt_ebitda"] == {"v": 0.3909, "u": "x"},
       "долг / EBITDA посчитан")
 
-h1_2025 = by_label["2025 1п"]["values"]
-check(h1_2025.get("revenue") == {"v": 1907.603, "u": "bn"},
-      "сравнительная колонка полугодия 2025 заполнена")
-check("total_assets" not in h1_2025,
-      "в балансе нет 30 июня 2025 — активы не выдумываются")
-
-year_2025 = by_label["2025"]["values"]
-check(year_2025.get("total_assets") == {"v": 5474.421, "u": "bn"},
-      "балансовый год 2025 создал отдельную колонку")
-check(year_2025.get("net_debt") == {"v": -225.803, "u": "bn"},
-      "чистый долг за 2025 посчитан по балансу")
+check(all(column["label"] != "2025 1п" for column in columns),
+      "сравнительная колонка полугодия 2025 не попадает в показатели")
+check(all(column["label"] != "2025" for column in columns),
+      "сравнительный баланс «31 декабря 2025» не создаёт годовую колонку")
 
 # =============================================================================
 # 3. Разбор тикеров
@@ -298,9 +290,8 @@ bank_tables = [
 
 bank_columns = svc.build_columns(bank_tables)
 bank_by_label = {column["label"]: column for column in bank_columns}
-check([column["label"] for column in bank_columns] ==
-      ["2025 9м", "2025Q3", "2025", "2026 9м", "2026Q3"],
-      "банк: кварталы, 9 месяцев и балансовый год")
+check([column["label"] for column in bank_columns] == ["2026 9м", "2026Q3"],
+      "банк: только текущие 9 месяцев и квартал 2026, без сравнительных")
 
 nine = bank_by_label["2026 9м"]["values"]
 check(nine.get("net_interest_income") == {"v": 194.091, "u": "bn"},
@@ -332,19 +323,9 @@ check(nine.get("nim") == {"v": 5.7375, "u": "pct"},
 check(nine.get("cir") == {"v": 44.3403, "u": "pct"},
       "CIR = операционные расходы / чистый операционный доход")
 
-nine_2025 = bank_by_label["2025 9м"]["values"]
-check(nine_2025.get("net_interest_income") == {"v": 120.806, "u": "bn"},
-      "сравнительная колонка 9м 2025 заполнена")
-check(nine_2025.get("equity") is None,
-      "баланс на 31.12 не приклеивается к колонке 9м 2025")
-
-year_2025 = bank_by_label["2025"]["values"]
-check(year_2025.get("total_assets") == {"v": 4520.011, "u": "bn"},
-      "балансовый год 2025: активы")
-check(year_2025.get("deposits") == {"v": 428.37, "u": "bn"},
-      "балансовый год 2025: депозиты клиентов")
-check(year_2025.get("net_interest_income") is None,
-      "в балансовой колонке нет статей ОПиУ")
+check(all(column["label"] not in ("2025 9м", "2025Q3", "2025")
+          for column in bank_columns),
+      "сравнительные 9м 2025, квартал 2025 и балансовый 2025 не создаются")
 
 # =============================================================================
 # 4б. Сжатое ОПиУ Сбербанка: нет итоговых строк комиссионных, резервы
@@ -392,9 +373,8 @@ check(sber_q1.get("net_operating_income") == {"v": 1134.1, "u": "bn"},
       "Сбер: ЧОД = опер. доходы + резервы (небанковская уже внутри доходов)")
 check(sber_q1.get("cir") == {"v": 26.7613, "u": "pct"},
       "Сбер: CIR = операционные расходы / ЧОД")
-check(sber_values.get("2025Q1", {}).get("net_fee_income") ==
-      {"v": 203.2, "u": "bn"},
-      "Сбер: сравнительная колонка комиссионных")
+check([column["label"] for column in sber_cols] == ["2026Q1"],
+      "Сбер: только текущий квартал, сравнительный 1кв 2025 не создаётся")
 
 # =============================================================================
 # 4в. ОПиУ Т-Банка (финтех-формат): нет строк ЧПД и комиссионных — ЧПД
@@ -581,6 +561,47 @@ if ocr_q2:
               svc.PARSING_BY_KEY["net_profit"],
               svc._norm("Чистая прибыль по небанковской деятельности")) is None,
           "OCR: небанковская прибыль не перехватывается общей «Чистой прибылью»")
+
+# Формулировки ВТБ (3м2026): подстатья прибыли с «материнского банка» и
+# денежные средства в виде «краткосрочных активов».
+check(svc._match_priority(
+          svc.PARSING_BY_KEY["net_profit_shareholders"],
+          svc._norm("Акционеров материнского банка")) is not None,
+      "ВТБ: «Акционеров материнского банка» — прибыль акционерам")
+check(svc._match_priority(
+          svc.PARSING_BY_KEY["cash"],
+          svc._norm("Денежные средства и краткосрочные активы")) is not None,
+      "ВТБ: «Денежные средства и краткосрочные активы» — денежные средства")
+check(svc._match_priority(
+          svc.PARSING_BY_KEY["profit_before_tax"],
+          svc._norm("Прибыль до налогообложения")) is not None,
+      "ВТБ: «Прибыль до налогообложения» — прибыль до налога")
+
+# ВТБ: строки «Операционные доходы» в ОПиУ нет — ЧОД восстанавливается
+# из тождества отчета (прибыль до налога + резервы + опер. расходы).
+vtb_noi_values = {
+    "profit_before_tax": {"v": 169.2, "u": "bn"},
+    "provisions": {"v": 50.3, "u": "bn"},
+    "operating_expenses": {"v": 159.8, "u": "bn"},
+}
+svc._derive_column(vtb_noi_values, "quarter")
+check(vtb_noi_values.get("net_operating_income") == {"v": 379.3, "u": "bn"},
+      "ВТБ: ЧОД = прибыль до налога + резервы + опер. расходы")
+check(vtb_noi_values.get("cir") is not None,
+      "ВТБ: CIR посчитан от выведенного ЧОД")
+
+# У Сбера резервы уже внутри «Операционных доходов»: тождество ВТБ
+# не должно перебивать расчет от «Операционных доходов» (иначе ЧОД
+# завышается на резервы).
+sber_noi_values = {
+    "profit_before_tax": {"v": 641.4, "u": "bn"},
+    "operating_income_total": {"v": 972.9, "u": "bn"},
+    "provisions": {"v": 161.2, "u": "bn"},
+    "operating_expenses": {"v": 303.5, "u": "bn"},
+}
+svc._derive_column(sber_noi_values, "quarter")
+check(sber_noi_values.get("net_operating_income") == {"v": 1134.1, "u": "bn"},
+      "Сбер: ЧОД из «Операционных доходов», тождество ВТБ не применяется")
 
 ocr_march_cols = svc.build_columns(ocr_balance_march)
 march = ocr_march_cols[0]["values"] if ocr_march_cols else {}

@@ -267,6 +267,9 @@ METRICS = (
             # и собственных средств» не матчится — перед итогом стоит
             # «обязательств».
             r"^итого собственн\w* средств",
+            # OCR съедает букву в «средства» (ВТБ 9м2026: «Итого
+            # собственные с едства»).
+            r"^итого собственн\w* ср?\s?едств",
             r"^капитал$",
         ),
         core=True,
@@ -295,6 +298,8 @@ METRICS = (
         "cash", "Денежные средства", UNIT_MONEY, GROUP_BALANCE, "balance",
         patterns=(
             r"^денежн\w* средства и .*эквивалент",
+            # ВТБ: «Денежные средства и краткосрочные активы».
+            r"^денежн\w* средства и краткосрочн\w* актив",
             r"^денежн\w* средства$",
             r"^cash and cash equivalents$",
             r"^cash$",
@@ -432,13 +437,15 @@ BANK_ONLY_METRICS = (
             r"^profit attributable to (?:the )?shareholders",
             # Подстатья под заголовком «…приходящаяся на:»: «Акционеры
             # Банка» (Сбербанк) / «- акционеров Банка» (Совкомбанк) /
-            # «- Акционеров Компании» (Т-Банк); OCR ест
+            # «- Акционеров Компании» (Т-Банк) / «Акционеров материнского
+            # банка» (ВТБ); OCR ест
             # буквы («• ащионеров Банка», 6м2026) и оставляет одно «Банка»
             # (3м2026, «- акционеров» уходит в строку-раздел). Один шаблон с
             # одним приоритетом: хвостовая строка совокупного дохода имеет
             # тот же ярлык, но «best» берет меньший indent / более раннюю
             # строку — прибыльная секция ПУС всегда раньше секции СД.
-            r"^(?:а[кщ]?ц?ионер\w* (?:банка|компании)|банка|компании)$",
+            r"^(?:а[кщ]?ц?ионер\w* (?:материнского )?(?:банка|компании)"
+            r"|банка|компании)$",
         ),
         core=True,
         hint="Прибыль, приходящаяся на акционеров банка, без неконтролирующих долей.",
@@ -540,6 +547,8 @@ BANK_ONLY_METRICS = (
         GROUP_INCOME, "income",
         patterns=(
             r"^прибыль до налога",
+            # ВТБ: «Прибыль до налогообложения».
+            r"^прибыль до налогооблож",
             r"^profit before (?:income )?tax$",
         ),
     ),
@@ -764,8 +773,15 @@ def _parse_number(raw: object) -> Optional[float]:
         text.replace("(", "").replace(")", "")
         .replace("\u00a0", " ").replace("'", "").replace("’", "")
         .replace("−", "-").replace("–", "-")
-        .replace(" ", "")
     )
+    # OCR теряет запятую в дробной части («39 095 9» вместо «39 095,9»,
+    # итог активов ВТБ 9м2026): хвост из одной цифры после тысячных групп
+    # — десятичная часть без запятой. Легитимное число так не выглядит:
+    # последняя группа из одной цифры в тысячном формате не встречается.
+    lost_comma = re.fullmatch(r"(\d{1,3}(?: \d{3})*) (\d)", text)
+    if lost_comma:
+        text = f"{lost_comma.group(1)}.{lost_comma.group(2)}"
+    text = text.replace(" ", "")
     if "," in text and "." in text:
         text = text.replace(",", "")
     else:
@@ -1280,6 +1296,27 @@ def _derive_column(values: dict, kind: str = "") -> None:
                 "u": operating_income["u"],
             }
             values["net_operating_income"] = noi
+    if noi is None:
+        # ВТБ: строки «Операционные доходы» в ОПиУ нет — ЧОД восстанавливаем
+        # из тождества отчета: прибыль до налогообложения = ЧОД − резервы −
+        # операционные расходы («Непроцентные расходы» ВТБ резервов не
+        # содержат, и прибыль уже после них). До этой оценки доходим,
+        # только если строк «Операционные доходы»/«Чистая выручка» в
+        # отчете не было: у Сбера прибавление резервов к прибыли завысило
+        # бы ЧОД — там резервы уже внутри «Операционных доходов».
+        pretax = values.get("profit_before_tax")
+        provisions = values.get("provisions")
+        opex = values.get("operating_expenses")
+        if (
+            pretax and provisions and opex
+            and _same_unit(pretax, provisions)
+            and _same_unit(pretax, opex)
+        ):
+            noi = {
+                "v": round(pretax["v"] + provisions["v"] + opex["v"], 6),
+                "u": pretax["u"],
+            }
+            values["net_operating_income"] = noi
     assets = values.get("total_assets")
     equity = values.get("equity")
     factor = _annual_factor(kind)
@@ -1376,13 +1413,37 @@ def _stitch_ocr_wrapped_labels(tables: list[dict]) -> None:
             ]
 
 
+def _current_columns(table: dict) -> list[tuple[int, _Period]]:
+    """Данные колонки таблицы, относящиеся к текущему периоду документа.
+
+    Справа от текущего периода отчётность показывает сравнительные данные
+    («31 декабря 2025 года» рядом с «31 марта 2026», «за три месяца 2025»
+    рядом с «за три месяца 2026»). В таблицу показателей они не попадают:
+    остаётся только самый поздний период таблицы. У накопленных периодов
+    дата одна («за три месяца» и «за шесть месяцев» на 30 июня) — остаются
+    оба.
+    """
+    raw_title = str(table.get("raw_title") or table.get("title") or "")
+    parsed: list[tuple[int, int, _Period]] = []
+    for index, label in _table_columns(table):
+        period = _parse_period(label, raw_title)
+        if period is not None:
+            parsed.append((period.sort, index, period))
+    if not parsed:
+        return []
+    latest = max(item[0] for item in parsed)
+    return [(index, period) for sort, index, period in parsed if sort == latest]
+
+
 def build_columns(tables: list[dict]) -> list[dict]:
     """Собирает периоды одного документа из распознанных таблиц.
 
     Возвращает список колонок по возрастанию даты; у каждой — метаданные
-    периода и значения показателей. Колонки ОПиУ/ДДС создают период,
-    баланс приклеивается к периоду с той же датой (или создаёт колонку,
-    если в документе только баланс).
+    периода и значения показателей. Сравнительные колонки прошлого периода
+    («31 декабря 2025 года», «за три месяца 2025 года») не создают колонок —
+    данные текущего периода берутся из каждой таблицы, баланс приклеивается
+    к периоду с той же датой (или создаёт колонку, если в документе только
+    баланс).
     """
     _stitch_ocr_wrapped_labels(tables)
     periods: dict[str, dict] = {}
@@ -1400,11 +1461,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
         collect_source = "income" if key == "comprehensive" else key
         scale = _unit_scale(table.get("units"))
         rows = table.get("rows") or []
-        raw_title = str(table.get("raw_title") or table.get("title") or "")
-        for index, label in _table_columns(table):
-            period = _parse_period(label, raw_title)
-            if period is None:
-                continue
+        for index, period in _current_columns(table):
             column = periods.get(period.key)
             if column is None:
                 column = _new_column(period)
@@ -1414,11 +1471,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
     for table in balance_tables:
         scale = _unit_scale(table.get("units"))
         rows = table.get("rows") or []
-        raw_title = str(table.get("raw_title") or table.get("title") or "")
-        for index, label in _table_columns(table):
-            period = _parse_period(label, raw_title)
-            if period is None:
-                continue
+        for index, period in _current_columns(table):
             targets = [
                 column for column in periods.values()
                 if column["end"] == period.end.isoformat()

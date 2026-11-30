@@ -589,6 +589,21 @@ def _is_headerish(line: Line) -> bool:
         # аудировано) 2025 г.»): это шапка, а не статья с данными.
         return True
 
+    # Дата в начале строки («31 марта 2026 г.», «(30 июня 2026)») —
+    # подпись колонки: в названиях статей день с месяцем в начале не
+    # встречается. Без этого строка «31 марта 2026 г.» с годом внутри
+    # колонки (ВТБ, баланс-скан) считается первой строкой данных, и
+    # подписи колонок ниже строки единиц не попадают в шапку — у колонок
+    # остаются только общие подписи заголовка («на 31 марта 2026 года
+    # и 31 декабря 2025 года») и обе колонки получают один период.
+    if re.match(
+        r"^\(?\s*\d{1,2}\s+(?:январ|феврал|март|апрел|ма[йя]|июн|июл"
+        r"|август|сентябр|октябр|ноябр|декабр)\w*",
+        text,
+        re.IGNORECASE,
+    ):
+        return True
+
     label = " ".join(t.text for t in line.tokens if not _is_number(t.text))
     return bool(_HEADER_LABEL_RE.search(label))
 
@@ -720,58 +735,63 @@ def _header_names(
                     "size": token.size,
                 })
             for group in groups:
+                group["_origin"] = origin
                 raw_groups.append((origin, group))
 
-    # Периодные подписи подзаголовка кластеризуем по перекрытию по X:
-    # слова одного заголовка («За шесть месяцев,» + «закончившихся
-    # 30 июня») образуют группу над своей парой колонок. Один такой
-    # заголовок на таблицу — общий префикс всех колонок (Сбербанк 3м2026:
-    # «За три месяца, …» прижата к правой колонке); несколько заголовков —
-    # каждый над своей парой (6м/9м: «За три месяца» и «За шесть месяцев»,
-    # причём «За три месяца,» геометрически накрывает только правую
-    # колонку пары, а весь заголовок — обе).
-    clusters: list[dict] = []
-    for origin, group in raw_groups:
-        if origin != "subtitle" or not _SUBTITLE_PERIOD_RE.search(group["text"]):
-            continue
-        best: Optional[tuple[float, dict]] = None
+    # Периодные подписи кластеризуем по перекрытию по X: слова одного
+    # заголовка («За шесть месяцев,» + «закончившихся 30 июня») образуют
+    # группу над своей парой колонок. Подзаголовок над строкой единиц и
+    # подписи под ней кластеризуем раздельно: у ВТБ подзаголовок («за три
+    # месяца И девять месяцев, закончившихся 30 сентября») — один токен
+    # на всю ширину таблицы, и при общей кластеризации он поглотил бы
+    # подписи пар («За три месяца,» / «За девять месяцев,»), склеив
+    # квартал с девятью месяцами. Один подзаголовок на таблицу — общий
+    # префикс всех колонок (Сбербанк 3м2026: «За три месяца, …» прижата
+    # к правой колонке); подписи из шапки под единицами всегда
+    # привязываются к своей паре.
+    for pass_origin in ("subtitle", "header"):
+        clusters: list[dict] = []
+        for origin, group in raw_groups:
+            if origin != pass_origin or not _SUBTITLE_PERIOD_RE.search(group["text"]):
+                continue
+            best: Optional[tuple[float, dict]] = None
+            for cluster in clusters:
+                overlap = (
+                    min(cluster["x1"], group["x1"]) - max(cluster["x0"], group["x0"])
+                )
+                if overlap > -3.0 and (best is None or overlap > best[0]):
+                    best = (overlap, cluster)
+            if best is None:
+                clusters.append({
+                    "x0": group["x0"], "x1": group["x1"], "groups": [group],
+                })
+            else:
+                cluster = best[1]
+                cluster["x0"] = min(cluster["x0"], group["x0"])
+                cluster["x1"] = max(cluster["x1"], group["x1"])
+                cluster["groups"].append(group)
         for cluster in clusters:
-            overlap = (
-                min(cluster["x1"], group["x1"]) - max(cluster["x0"], group["x0"])
-            )
-            if overlap > -3.0 and (best is None or overlap > best[0]):
-                best = (overlap, cluster)
-        if best is None:
-            clusters.append({
-                "x0": group["x0"], "x1": group["x1"], "groups": [group],
-            })
-        else:
-            cluster = best[1]
-            cluster["x0"] = min(cluster["x0"], group["x0"])
-            cluster["x1"] = max(cluster["x1"], group["x1"])
-            cluster["groups"].append(group)
-    for cluster in clusters:
-        if len(clusters) == 1:
-            for group in cluster["groups"]:
-                group["_shared"] = True
-            continue
-        text = " ".join(g["text"] for g in cluster["groups"]).strip()
-        overlapped = [
-            i for i, column in enumerate(columns)
-            # Допуск справа: заголовок выровнен по правому краю своей пары
-            # колонок, и его самое левое слово может начинаться на доли
-            # пункта правее правого края левой колонки пары (Сбербанк
-            # 9м2026: 502.2 против 502.1).
-            if column.left < cluster["x1"] and column.right > cluster["x0"] - 6.0
-        ]
-        if overlapped:
-            for index in overlapped:
-                if text not in per_column[index]:
-                    per_column[index].append(text)
-            for group in cluster["groups"]:
-                group["_done"] = True
-        # Заголовок не перекрывает ни одной колонки — add_group сам решит
-        # (правый край с допуском или левая колонка).
+            if len(clusters) == 1 and pass_origin == "subtitle":
+                for group in cluster["groups"]:
+                    group["_shared"] = True
+                continue
+            text = " ".join(g["text"] for g in cluster["groups"]).strip()
+            overlapped = [
+                i for i, column in enumerate(columns)
+                # Допуск справа: заголовок выровнен по правому краю своей
+                # пары колонок, и его самое левое слово может начинаться
+                # на доли пункта правее правого края левой колонки пары
+                # (Сбербанк 9м2026: 502.2 против 502.1).
+                if column.left < cluster["x1"] and column.right > cluster["x0"] - 6.0
+            ]
+            if overlapped:
+                for index in overlapped:
+                    if text not in per_column[index]:
+                        per_column[index].append(text)
+                for group in cluster["groups"]:
+                    group["_done"] = True
+            # Заголовок не перекрывает ни одной колонки — add_group сам
+            # решит (правый край с допуском или левая колонка).
 
     for _origin, group in raw_groups:
         if group.get("_done"):
@@ -1166,6 +1186,20 @@ def _ocr_numeric(text: str) -> bool:
     )
 
 
+def _ocr_fix_digits(text: str) -> str:
+    """Буква-двойник цифры внутри числового слова (ВТБ: «38 018,з»).
+
+    Одиночные слова-двойники чинит соседний контекст при склейке, внутри
+    слова цифру подставляем, только если после неё слово целиком
+    становится числом: «ООО» и прочие слова из букв-двойников без
+    настоящей цифры не трогаем.
+    """
+    if len(text) <= 1 or not any(ch.isdigit() for ch in text):
+        return text
+    fixed = "".join(_OCR_DIGIT_LOOKALIKES.get(ch, ch) for ch in text)
+    return fixed if all(ch in _OCR_NUM_CHARS for ch in fixed) else text
+
+
 def _ocr_page_lines(
     raw_lines: list[dict],
     scale: float,
@@ -1182,7 +1216,7 @@ def _ocr_page_lines(
     for raw_line in raw_lines:
         line_words: list[dict] = []
         for raw in raw_line.get("words") or []:
-            text = _clean(str(raw.get("t") or ""))
+            text = _ocr_fix_digits(_clean(str(raw.get("t") or "")))
             if not text:
                 continue
             try:
