@@ -66,6 +66,10 @@ GROUP_LABELS = {
 # необходимости (нефтегаз и прочие — следующие шаблоны).
 SECTOR_DEFAULT = "default"
 SECTOR_BANK = "bank"
+# Биржи (Мосбиржа): отчетность финансовая, как у банков (ЧПД, комиссионные),
+# но строка «Выручка» и потоковые статьи (ОДДС, CAPEX, амортизация) есть,
+# поэтому у сектора свой шаблон строк — см. EXCHANGE_TEMPLATE.
+SECTOR_EXCHANGE = "exchange"
 
 BANK_TICKERS = frozenset({
     "SBER", "SBERP",   # Сбербанк (ао/ап)
@@ -79,6 +83,11 @@ BANK_TICKERS = frozenset({
     "VOSK",            # Восточный экспресс банк
 })
 
+# Биржи со своим шаблоном строк.
+EXCHANGE_TICKERS = frozenset({
+    "MOEX",            # Московская биржа
+})
+
 # Признак банковской отчетности в распознанных колонках: если ЧПД
 # извлечён, отчет банковский независимо от тикера (список тикеров
 # неполон — новые банки, апы, случайные тикеры watchlist).
@@ -86,16 +95,23 @@ BANK_SENTINEL_METRIC = "net_interest_income"
 
 
 def sector_for_symbol(symbol: object) -> str:
-    """Сектор компании по тикеру: «bank» или общий шаблон."""
+    """Сектор компании по тикеру: «bank», «exchange» или общий шаблон."""
     value = str(symbol or "").strip().upper()
     code = value.split(":", 1)[1] if ":" in value else value
+    if code in EXCHANGE_TICKERS:
+        return SECTOR_EXCHANGE
     return SECTOR_BANK if code in BANK_TICKERS else SECTOR_DEFAULT
 
 
 def sector_for_columns(symbol: object, columns: list) -> str:
-    """Сектор по тикеру, а при наличии банковских статей — по отчету."""
-    if sector_for_symbol(symbol) == SECTOR_BANK:
-        return SECTOR_BANK
+    """Сектор по тикеру, а при наличии банковских статей — по отчету.
+
+    Тикерный сектор (банк, биржа) главнее содержимого: у Мосбиржи в
+    отчете есть ЧПД, но её шаблон строк — биржевой, а не банковский.
+    """
+    by_ticker = sector_for_symbol(symbol)
+    if by_ticker in (SECTOR_BANK, SECTOR_EXCHANGE):
+        return by_ticker
     for column in columns:
         values = column.get("values") or {}
         if BANK_SENTINEL_METRIC in values:
@@ -175,7 +191,7 @@ METRICS = (
         hint="Прибыль, относящаяся к акционерам; если её нет — прибыль за период.",
     ),
     MetricDef(
-        "amortization", "Амортизация", UNIT_MONEY, GROUP_INCOME, "income",
+        "amortization", "Амортизация", UNIT_MONEY, GROUP_INCOME, "any",
         patterns=(
             r"^износ и амортизац",
             r"^амортизац",
@@ -210,8 +226,15 @@ METRICS = (
         GROUP_CASHFLOW, "cashflow",
         patterns=(
             r"^чист\w* денежн\w* средства .*операционн",
-            r"денежн\w* средства .*от операционн",
+            # Итоговые строки операционного блока без «Чистых…» (Мосбиржа:
+            # «Денежные средства, (использованные в) / полученные от
+            # операционной деятельности» — в том числе «до уплаты налога»;
+            # итогом среди них считается последняя, см. _collect_metrics).
+            r"^(?!.*до изменен)денежн\w* средства .*операционн",
             r"^net cash .*operating",
+            # «…до изменений в операционных активах и обязательствах» —
+            # промежуточная строка, не итог: низший приоритет.
+            r"денежн\w* средства .*операционн",
         ),
         core=True,
     ),
@@ -404,15 +427,19 @@ BANK_ONLY_METRICS = (
         core=True,
     ),
     # Источник для вывода ЧПД там, где строки «Чистые процентные доходы»
-    # нет (Т-Банк: «Процентная выручка» − «Процентные расходы»).
-    # В шаблон строк не выводим.
+    # нет (Т-Банк: «Процентная выручка» − «Процентные расходы»; Мосбиржа:
+    # «Процентные доходы…» + «Прочие процентные доходы» − «Процентные
+    # расходы»). В шаблон строк не выводим.
     MetricDef(
         "interest_income", "Процентные доходы", UNIT_MONEY,
         GROUP_INCOME, "income",
         patterns=(
             r"^процентн\w* выручка$",
+            r"^процентн\w* доход",
             r"^interest income$",
+            r"проч\w* процентн\w* доход",
         ),
+        combine="sum",
     ),
     MetricDef(
         "net_operating_income", "Чистый операц. доход", UNIT_MONEY,
@@ -438,14 +465,18 @@ BANK_ONLY_METRICS = (
             # Подстатья под заголовком «…приходящаяся на:»: «Акционеры
             # Банка» (Сбербанк) / «- акционеров Банка» (Совкомбанк) /
             # «- Акционеров Компании» (Т-Банк) / «Акционеров материнского
-            # банка» (ВТБ); OCR ест
+            # банка» (ВТБ) / «Акционеров материнской компании» (Мосбиржа);
+            # OCR ест
             # буквы («• ащионеров Банка», 6м2026) и оставляет одно «Банка»
             # (3м2026, «- акционеров» уходит в строку-раздел). Один шаблон с
             # одним приоритетом: хвостовая строка совокупного дохода имеет
             # тот же ярлык, но «best» берет меньший indent / более раннюю
             # строку — прибыльная секция ПУС всегда раньше секции СД.
-            r"^(?:а[кщ]?ц?ионер\w* (?:материнского )?(?:банка|компании)"
+            r"^(?:а[кщ]?ц?ионер\w* (?:материнск\w+ )?(?:банка|компании)"
             r"|банка|компании)$",
+            # Имя компании прямо в строке: «Акционеров ПАО ДОМ.РФ».
+            # Капитал («Акционерный капитал») — не прибыль акционерам.
+            r"^(?!.*капитал)а[кщ]?ц?ионер\w*(?: .+)?$",
         ),
         core=True,
         hint="Прибыль, приходящаяся на акционеров банка, без неконтролирующих долей.",
@@ -459,16 +490,26 @@ BANK_ONLY_METRICS = (
             # «Непроцентные расходы» — тот же блок расходов в ОПиУ
             # Совкомбанка и Т-Банка.
             r"^непроцентн\w* расход",
-            # «Расходы на (содержание) персонала и административные
-            # расходы» — весь блок операционных расходов в сжатом ОПиУ
-            # (Сбербанк, ВТБ).
-            r"^расход\w* на (?:содержание )?персонала",
+            # «Расходы на (содержание) персонала» — весь блок операционных
+            # расходов в сжатом ОПиУ (Сбербанк, ВТБ); у Мосбиржи строка
+            # короче — «Расходы на персонал».
+            r"^расход\w* на (?:содержание )?персонала?",
+            # «Общие и административные расходы» (Мосбиржа) — «общие и»
+            # мешает строгому шаблону с начала строки.
+            r"^общие и административные расход",
+            # «Административно-хозяйственные расходы» (ДОМ.РФ): дефис
+            # после нормализации превращается в пробел.
+            r"^административно хозяйствен\w* расход",
             # Т-Банк: расходы отдельными строками, суммируются. Расходы
             # на развитие технологий не входят — Т-Банк публикует
             # опер. расходы без них (как на smart-lab).
             r"^маркетинг",
             r"^расход\w* на текущее обслуживание",
             r"^административн\w* расход",
+            # Прямые комиссионные расходы — часть опер. блока у бирж
+            # (Мосбиржа: «Комиссионные и прочие прямые расходы»);
+            # smart-lab считает их в операционных расходах.
+            r"^комиссионн\w* и прочие прямые расход",
         ),
         combine="sum",
         absolute=True,
@@ -557,9 +598,22 @@ BANK_ONLY_METRICS = (
         GROUP_INCOME, "income",
         patterns=(
             r"^расход\w* по налогу",
-            r"^налог (?:на прибыль|на доходы)",
+            # Без налога из секции совокупного дохода («Налог на прибыль,
+            # относящийся к компонентам, которые впоследствии могут быть
+            # реклассифицированы», Мосбиржа) — он не про прибыль периода.
+            r"^налог (?:на прибыль|на доходы)(?!.*компонент)",
             r"^income tax expense$",
         ),
+        absolute=True,
+    ),
+    # Прямые комиссионные расходы (Мосбиржа: «Комиссионные и прочие
+    # прямые расходы») — вычтены в отчете из «Операционных доходов».
+    # В шаблоны строк не выводим: источник для выручки без строки
+    # «Выручка» (см. _derive_column).
+    MetricDef(
+        "fee_direct_expenses", "Комиссионные и прочие прямые расходы",
+        UNIT_MONEY, GROUP_INCOME, "income",
+        patterns=(r"^комиссионн\w* и прочие прямые расход",),
         absolute=True,
     ),
     MetricDef(
@@ -706,6 +760,36 @@ BANK_TEMPLATE = (
     "deposits",
 )
 
+# Порядок строк биржевого шаблона (Мосбиржа) — как на smart-lab
+# (smart-lab.ru/q/MOEX/f/q/MSFO): ЧПД, комиссионные, выручка, опер.
+# прибыль, EBITDA, чистая прибыль, денежные потоки, расходы, баланс,
+# рентабельность и мультипликаторы по текущей капитализации.
+EXCHANGE_TEMPLATE = (
+    "net_interest_income",
+    "net_fee_income",
+    "revenue",
+    "operating_profit",
+    "ebitda",
+    "net_profit_shareholders",
+    "net_profit_total",
+    "operating_cash_flow",
+    "capex",
+    "fcf",
+    "operating_expenses",
+    "amortization",
+    "eps",
+    "total_assets",
+    "equity",
+    "deposits",
+    "roe",
+    "roa",
+    "market_cap",
+    "pe",
+    "ps",
+    "pb",
+    "ev_ebitda",
+)
+
 # Ключи, считающиеся из исходных статей колонки (см. _derive_column).
 _BANK_DERIVED = frozenset({"roe", "roa", "nim", "cir"})
 
@@ -781,6 +865,22 @@ def _parse_number(raw: object) -> Optional[float]:
     lost_comma = re.fullmatch(r"(\d{1,3}(?: \d{3})*) (\d)", text)
     if lost_comma:
         text = f"{lost_comma.group(1)}.{lost_comma.group(2)}"
+    # Тот же случай без пробела перед дробной частью: последняя группа
+    # стала на 1–2 цифры длиннее трёх («25 0858» вместо «25 085,8»,
+    # операционная прибыль Мосбиржи 3м2026). Группа из 4–5 цифр в
+    # тысячном формате нелегитимна. Пятая цифра — чаще всего запятая,
+    # прочитанная как «1» («15 766,2» → «15 76612»): 3-я группа + точка +
+    # последняя цифра. Иначе хвост трактуется как две потерянные цифры
+    # дробной части («25 085,86» → «25 08586»).
+    glued_comma = re.fullmatch(r"(\d{1,3}(?: \d{3})*?) (\d{4,5})", text)
+    if glued_comma:
+        tail = glued_comma.group(2)
+        if len(tail) == 5 and tail[3] == "1":
+            # Запятая прочитана как «1»: 3 цифры группы + «1» + дробная.
+            decimals = tail[4]
+        else:
+            decimals = tail[3:]
+        text = f"{glued_comma.group(1)}{tail[:3]}.{decimals}"
     text = text.replace(" ", "")
     if "," in text and "." in text:
         text = text.replace(",", "")
@@ -817,22 +917,32 @@ def _kind_from_text(text: str) -> Optional[str]:
     """Тип периода по словам «квартал / 6 месяцев / 9 месяцев / год».
 
     «девят\w*\s*мес» покрывает и «девять месяцев», и «девятимесячный»
-    (в слитной форме пробела между корнем и «мес» нет).
+    (в слитной форме пробела между корнем и «мес» нет). Названия колонок
+    собираются как «общая подпись шапки + своя подпись» («за
+    шестимесячный период, завершившийся 30 июня 2026 г.» + «За три
+    месяца»), поэтому при разнобое берется ПОСЛЕДНИЙ тип по тексту —
+    своя подпись колонки важнее общей.
     """
     value = _norm(text)
     # «2026 года» — это дата («на 31 марта 2026 года»), а не годовой
     # период: «года» после числа — родительный падеж даты (Сбербанк),
     # тип периода выводится по самой дате.
     value = re.sub(r"\b(?:19|20)\d{2}\s*год\w*", " ", value)
-    if re.search(r"\b9\s*мес|девят\w*\s*мес", value):
-        return "nine"
-    if re.search(r"\b6\s*мес|шест\w*\s*мес|полугод", value):
-        return "half"
-    if re.search(r"\b3\s*мес|тр\w*\s*мес|квартал", value):
-        return "quarter"
-    if re.search(r"\b12\s*мес|двенадцат\w*\s*мес|\bгод\w*|annual", value):
-        return "year"
-    return None
+    found: list[tuple[int, str]] = []
+    for pattern, kind in (
+        (r"\b9\s*мес|девят\w*\s*мес", "nine"),
+        (r"\b6\s*мес|шест\w*\s*мес|полугод", "half"),
+        (r"\b3\s*мес|тр\w*\s*мес|квартал", "quarter"),
+        (r"\b12\s*мес|двенадцат\w*\s*мес|\bгод\w*|annual", "year"),
+    ):
+        match = None
+        for match in re.finditer(pattern, value):
+            pass
+        if match is not None:
+            found.append((match.start(), kind))
+    if not found:
+        return None
+    return max(found)[1]
 
 
 def _quarter_from_text(text: str) -> Optional[int]:
@@ -983,7 +1093,22 @@ def _parse_period(raw_label: object, fallback_text: str = "") -> Optional[_Perio
                    full_label=full_label or label)
 
 
-def _table_columns(table: dict) -> list[tuple[int, str]]:
+_MONTH_TOKEN_RE = re.compile(
+    r"январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр"
+)
+
+
+def _has_period_token(text: str) -> bool:
+    """В подписи колонки есть собственный период: год, месяц, «мес», квартал."""
+    value = _norm(text)
+    if _YEAR_RE.search(value):
+        return True
+    if re.search(r"\b(?:3|6|9|12)\s*мес\b|\bмес\b|квартал|полугод", value):
+        return True
+    return bool(_MONTH_TOKEN_RE.search(value))
+
+
+def table_columns(table: dict) -> list[tuple[int, str]]:
     """Индексы реальных колонок данных и их подписи.
 
     В некоторых PDF шапка не распознаётся, и колонки называются
@@ -1002,7 +1127,7 @@ def _table_columns(table: dict) -> list[tuple[int, str]]:
             year_row = row
             break
 
-    result: list[tuple[int, str]] = []
+    candidates: list[tuple[int, str]] = []
     for index, name in enumerate(names):
         name = str(name or "").strip()
         name_has_year = bool(_YEAR_RE.search(name))
@@ -1015,6 +1140,22 @@ def _table_columns(table: dict) -> list[tuple[int, str]]:
         # там, где нет года, стоит номер примечания, а не данные.
         if year_row is not None and not _is_year_text(year_cell) and not name_has_year:
             continue
+        candidates.append((index, name, year_cell, name_has_year))
+
+    # Без строки «Примечание» период колонки без года берётся из заголовка
+    # таблицы. Если таких колонок несколько, все они получают ОДИН и тот же
+    # период и сливаются в одну колонку-накопитель: значения разных колонок
+    # (сравнительные данные, «Суммы, отраженные / Суммы корректировки» из
+    # примечаний) суммируются в мусор. Колонки без собственного периода
+    # оставляем только в единственном числе — тогда заголовок таблицы
+    # действительно уточняет её период.
+    if year_row is None:
+        dated = [item for item in candidates if _has_period_token(item[1])]
+        if len(candidates) - len(dated) > 1:
+            candidates = dated
+
+    result: list[tuple[int, str]] = []
+    for index, name, year_cell, name_has_year in candidates:
         label = name if name_has_year or not _is_year_text(year_cell) else str(year_cell)
         if re.match(r"^(прим|стр)", _norm(label)):
             continue
@@ -1152,6 +1293,13 @@ def _collect_metrics(rows: list[dict], column_index: int, source: str,
             # ярлыки и разный OCR-отступ — прибыльную секцию ПУС дает только
             # порядок строк: она всегда раньше секции СД. Отступ не учитываем.
             chosen = min(items, key=lambda item: (item["priority"], item["order"]))
+        elif key == "operating_cash_flow":
+            # Итог операционного блока — ПОСЛЕДНЯЯ строка своего приоритета:
+            # в ОДДС Мосбиржи «…от операционной деятельности» встречается
+            # трижды (до изменений в опер. активах, до уплаты налога,
+            # итог) и smart-lab берёт именно последнюю. У остальных банков
+            # («Чистые денежные средства…») строка одна — выбор не меняет.
+            chosen = min(items, key=lambda item: (item["priority"], -item["order"]))
         else:
             chosen = _choose_candidate(items, PARSING_BY_KEY[key].combine)
         if not chosen:
@@ -1193,6 +1341,117 @@ def _annual_factor(kind: object) -> float:
     }.get(str(kind or ""), 1.0)
 
 
+# Потоковые статьи ОДДС, ОПиУ и амортизация: квартальные отчеты содержат
+# их накопленными (полугодие, 9 месяцев, год), а строку за отдельный
+# квартал не публикуют ни Мосбиржа, ни банки. Квартальное значение
+# восстанавливается разницей накопленных колонок одного года
+# («9м − 6м» = 3-й квартал, «год − 9м» = 4-й), как строит кварталы
+# smart-lab.
+FLOW_KEYS = (
+    "operating_cash_flow", "capex", "amortization", "fcf",
+    "revenue", "operating_profit", "ebitda",
+    "net_profit", "net_profit_total", "net_profit_shareholders",
+    "net_interest_income", "net_fee_income",
+    "operating_expenses", "provisions",
+    "income_tax", "profit_before_tax", "operating_income_total",
+    "eps",
+)
+
+
+def _prev_quarter_end(end_iso: str) -> Optional[str]:
+    """Дата конца предыдущего квартала того же года (None — для 1 квартала)."""
+    try:
+        day = date.fromisoformat(end_iso)
+    except (TypeError, ValueError):
+        return None
+    if day.month <= 3:
+        return None
+    return date(day.year, day.month - 3, _last_day(day.year, day.month - 3)).isoformat()
+
+
+def _rederive_flow_cells(values: dict) -> None:
+    """FCF и EBITDA по восстановленным квартальным потокам колонки.
+
+    Значения из самого отчета не затрагиваются: оба правила добавляют
+    только отсутствующие ключи.
+    """
+    cash_flow = values.get("operating_cash_flow")
+    capex = values.get("capex")
+    if "fcf" not in values and cash_flow and capex and _same_unit(cash_flow, capex):
+        values["fcf"] = {
+            "v": round(cash_flow["v"] - abs(capex["v"]), 6),
+            "u": cash_flow["u"],
+        }
+    operating = values.get("operating_profit")
+    amortization = values.get("amortization")
+    if (
+        "ebitda" not in values
+        and operating and amortization
+        and _same_unit(operating, amortization)
+    ):
+        values["ebitda"] = {
+            "v": round(operating["v"] + amortization["v"], 6),
+            "u": operating["u"],
+        }
+
+
+def _derive_quarter_flows(ordered: list[dict]) -> None:
+    """Квартальные значения потоков из накопленных колонок того же года.
+
+    Для квартала с накопленной колонкой на ту же дату (6 мес на 30 июня
+    рядом с Q2, 9 мес на 30 сентября рядом с Q3, год рядом с Q4)
+    недостающий поток = накопленное на конец квартала минус накопленное
+    на конец предыдущего квартала (6м − 3м, 9м − 6м, год − 9м). На дату
+    без накопленной колонки (31 марта) накопленным считается само
+    квартальное значение.
+    """
+    years: dict[int, list[dict]] = {}
+    for column in ordered:
+        year = column.get("year")
+        if year and column.get("kind") in ("quarter", "half", "nine", "year"):
+            years.setdefault(int(year), []).append(column)
+
+    for columns in years.values():
+        quarter_by_end = {
+            item["end"]: item
+            for item in columns if item.get("kind") == "quarter"
+        }
+        cumulative = {
+            item["end"]: item
+            for item in columns if item.get("kind") != "quarter"
+        }
+        if not quarter_by_end or not cumulative:
+            continue
+
+        def accumulated(end: str, key: str) -> Optional[dict]:
+            column = cumulative.get(end) or quarter_by_end.get(end)
+            return (column.get("values") or {}).get(key) if column else None
+
+        for end, column in quarter_by_end.items():
+            prev_end = _prev_quarter_end(end)
+            if prev_end is None or prev_end not in quarter_by_end:
+                continue
+            values = column.setdefault("values", {})
+            changed = False
+            for key in FLOW_KEYS:
+                if key in values:
+                    continue
+                cell = accumulated(end, key)
+                prev_cell = accumulated(prev_end, key)
+                if not (
+                    cell and prev_cell is not None
+                    and _same_unit(cell, prev_cell)
+                ):
+                    continue
+                values[key] = {
+                    "v": round(cell["v"] - prev_cell["v"], 6),
+                    "u": cell["u"],
+                }
+                changed = True
+            if changed:
+                _rederive_flow_cells(values)
+
+
 def _derive_column(values: dict, kind: str = "") -> None:
     """Производные показатели — только если есть исходные данные."""
     revenue = values.get("revenue")
@@ -1203,6 +1462,20 @@ def _derive_column(values: dict, kind: str = "") -> None:
     capex = values.get("capex")
     debt = values.get("debt")
     cash = values.get("cash")
+
+    # У бирж строки «Выручка» в отчете нет: «Операционные доходы» даны
+    # уже после вычета прямых комиссионных расходов (Мосбиржа), поэтому
+    # выручка = операционные доходы + прямые комиссионные расходы —
+    # та же формула, по которой smart-lab показывает 37,6 млрд ₽ за 3 кв.
+    if revenue is None:
+        operating_income = values.get("operating_income_total")
+        fee_direct = values.get("fee_direct_expenses")
+        if operating_income and fee_direct and _same_unit(operating_income, fee_direct):
+            revenue = {
+                "v": round(operating_income["v"] + fee_direct["v"], 6),
+                "u": operating_income["u"],
+            }
+            values["revenue"] = revenue
 
     ebitda = values.get("ebitda")
     if ebitda is None and _same_unit(operating, amortization):
@@ -1425,7 +1698,7 @@ def _current_columns(table: dict) -> list[tuple[int, _Period]]:
     """
     raw_title = str(table.get("raw_title") or table.get("title") or "")
     parsed: list[tuple[int, int, _Period]] = []
-    for index, label in _table_columns(table):
+    for index, label in table_columns(table):
         period = _parse_period(label, raw_title)
         if period is not None:
             parsed.append((period.sort, index, period))
@@ -1433,6 +1706,16 @@ def _current_columns(table: dict) -> list[tuple[int, _Period]]:
         return []
     latest = max(item[0] for item in parsed)
     return [(index, period) for sort, index, period in parsed if sort == latest]
+
+
+def period_key(label: object, fallback_text: str = "") -> str:
+    """Ключ периода из подписи колонки («2026-06-30:half»); пусто — не период.
+
+    Служит для сопоставления колонок разных таблиц и отбора «настоящих»
+    таблиц отчетности в parse_pdf.
+    """
+    period = _parse_period(label, fallback_text)
+    return period.key if period else ""
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
@@ -1631,9 +1914,19 @@ def list_companies() -> dict:
 # =============================================================================
 
 def metrics_catalog(sector: str = SECTOR_DEFAULT) -> list[dict]:
-    """Строки таблицы по сектору: банковский шаблон или общий каталог."""
+    """Строки таблицы по сектору: банковский, биржевой или общий каталог.
+
+    Ключи, живущие в обоих каталогах (P/E, P/B, капитализация), у биржи
+    берутся из общего: там подписи «P/E»/«P/B», а не «PE»/«PB» банковских
+    строк.
+    """
     if sector == SECTOR_BANK:
         defs = [PARSING_BY_KEY[key] for key in BANK_TEMPLATE]
+    elif sector == SECTOR_EXCHANGE:
+        defs = [
+            METRICS_BY_KEY.get(key) or PARSING_BY_KEY[key]
+            for key in EXCHANGE_TEMPLATE
+        ]
     else:
         defs = METRICS
     return [
@@ -1718,6 +2011,11 @@ def company_financials(ticker: str) -> Optional[dict]:
         reverse=True,
     )
     documents.reverse()  # в интерфейсе новые загрузки сверху
+
+    # Квартальные значения потоков (ОДДС, CAPEX, амортизация): из
+    # накопленных колонок того же года, если строк за отдельный квартал
+    # в отчетах не было.
+    _derive_quarter_flows(ordered)
 
     # Сектор: сначала по тикеру, при отсутствии в списке — по содержимому
     # отчета (ЧПД в колонках значит банковский отчет).

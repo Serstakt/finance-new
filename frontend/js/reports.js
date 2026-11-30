@@ -58,6 +58,11 @@
     filter: DEFAULT_FILTER,
     view: 'values',       // values | change
     uploading: false,
+    // Прогресс пачки загрузок {done, total} — подпись кнопки «Распознаём 2/4…».
+    uploadProgress: null,
+    // Отмеченные для удаления документы (id). Сбрасывается при смене
+    // компании; при перерисовке списка остаются только существующие id.
+    selectedDocs: [],
     openDoc: null,        // {id, loading, data, activeTable}
     bound: false,
     // Текущая капитализация выбранной бумаги (ISSUECAPITALIZATION из
@@ -300,6 +305,7 @@
     state.filter = DEFAULT_FILTER;
     state.view = 'values';
     state.openDoc = null;
+    state.selectedDocs = [];
     state.detail = null;
     // Капитализация прошлой бумаги не должна подсвечивать мультипликаторы
     // новой, пока не пришёл её собственный ответ /api/prices.
@@ -617,9 +623,14 @@
       formatDate(doc.uploaded_at),
     ].filter(Boolean).join(' · ');
     const open = state.openDoc && state.openDoc.id === doc.id;
+    const selected = state.selectedDocs.includes(doc.id);
     const label = open ? 'Скрыть таблицы' : 'Таблицы';
     return `
-      <div class="reports-doc" data-doc-id="${doc.id}">
+      <div class="reports-doc${selected ? ' selected' : ''}" data-doc-id="${doc.id}">
+        <label class="reports-doc-check" title="Выбрать документ для удаления">
+          <input type="checkbox" data-doc-check="${doc.id}"${selected ? ' checked' : ''}
+                 aria-label="Выбрать ${escapeHtml(doc.filename)}">
+        </label>
         <div class="reports-doc-main">
           <div class="reports-doc-name" title="${escapeHtml(doc.filename)}">${escapeHtml(doc.filename)}</div>
           <div class="reports-doc-meta">${escapeHtml(meta)}</div>
@@ -670,14 +681,39 @@
 
   function documentsHtml(detail) {
     const docs = Array.isArray(detail.documents) ? detail.documents : [];
+    // Выделение живёт только для существующих документов: после удаления
+    // или обновления списка устаревшие id не остаются в «Выбрано».
+    const docIds = docs.map((doc) => doc.id);
+    state.selectedDocs = state.selectedDocs.filter((id) => docIds.includes(id));
+    const selectedCount = state.selectedDocs.length;
+    const allSelected = docs.length > 0 && selectedCount === docs.length;
+
+    const headRight = docs.length
+      ? `<label class="reports-docs-all" title="Отметить все документы">
+           <input type="checkbox" data-docs-select-all="1"${allSelected ? ' checked' : ''}>
+           Все
+         </label>`
+      : '';
+    const bulk = selectedCount
+      ? `<div class="reports-docs-bulk">
+           <span>Выбрано: ${selectedCount}</span>
+           <button class="reports-doc-btn danger" type="button"
+                   data-docs-delete="1">Удалить выбранные</button>
+           <button class="reports-doc-btn" type="button"
+                   data-docs-clear="1">Снять выделение</button>
+         </div>`
+      : '';
+
     const rows = docs.length
       ? docs.map(documentRowHtml).join('')
-      : '<div class="reports-empty-inline">Документов пока нет. Нажмите «Загрузить файл», чтобы загрузить PDF или ZIP с отчётностью.</div>';
+      : '<div class="reports-empty-inline">Документов пока нет. Нажмите «Загрузить файлы», чтобы загрузить PDF или ZIP с отчётностью (можно выбрать несколько файлов сразу).</div>';
     return `
       <div class="reports-docs">
         <div class="reports-docs-head">
-          Документы компании <span>${docs.length}</span>
+          <div>Документы компании <span>${docs.length}</span></div>
+          ${headRight}
         </div>
+        ${bulk}
         <div class="reports-doc-list">${rows}</div>
         ${docViewHtml()}
       </div>`;
@@ -737,6 +773,7 @@
     const docs = Array.isArray(detail.documents) ? detail.documents : [];
     const subtitleParts = [];
     if (detail.sector === 'bank') subtitleParts.push('банковский сектор');
+    if (detail.sector === 'exchange') subtitleParts.push('биржа');
     if (docs.length) subtitleParts.push(`документов: ${docs.length}`);
     if (columns.length) subtitleParts.push(`периодов: ${columns.length}`);
     if (!detail.ticker || detail.ticker === '__orphans__') {
@@ -760,8 +797,9 @@
     } else if (!columns.length) {
       tablePart = `<div class="reports-empty-inline">
         По <strong>${escapeHtml(detail.code || bareTicker(state.selected))}</strong>
-        ещё нет периодов. Нажмите <strong>«Загрузить файл»</strong> и загрузите
-        PDF или ZIP с отчётностью (ОПиУ, ДДС или баланс).
+        ещё нет периодов. Нажмите <strong>«Загрузить файлы»</strong> и загрузите
+        PDF или ZIP с отчётностью (ОПиУ, ДДС или баланс) — можно несколько
+        файлов сразу.
       </div>`;
     } else {
       const visible = filteredColumns();
@@ -875,57 +913,104 @@
       && !state.uploading;
     button.disabled = !allowed;
     const label = button.querySelector('span');
-    if (label) label.textContent = state.uploading ? 'Распознаём…' : 'Загрузить файл';
+    if (label) {
+      label.textContent = !state.uploading
+        ? 'Загрузить файлы'
+        : (state.uploadProgress && state.uploadProgress.total > 1
+          ? `Распознаём ${state.uploadProgress.done}/${state.uploadProgress.total}…`
+          : 'Распознаём…');
+    }
     if (input) input.disabled = state.uploading;
   }
 
-  async function uploadFile(file) {
+  // Разбор и загрузка одного файла на бэкенд. Тикер передается явно: в
+  // пачке файлы должны уйти в компанию, выбранную ДО начала загрузки,
+  // даже если пользователь переключит бумагу посреди очереди. Тосты об
+  // успехе/ошибке не показываем здесь — их собирает uploadFiles для
+  // итогового сообщения.
+  async function uploadFile(file, ticker) {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('ticker', ticker);
+    // разбор PDF и OCR сканов на бэкенде занимают десятки секунд
+    return await requestJson(
+      `${API}/api/reports/upload`,
+      { method: 'POST', body: form },
+      240000,
+    );
+  }
+
+  // Загрузка пачки файлов (multiple в выборе файлов) в выбранную
+  // компанию. Файлы отправляются по одному — каждый запрос сам разбирает
+  // PDF и на сканах может занять минуту, зато у каждого файла свой
+  // результат: один битый файл не топит остальных. По итогам — один
+  // тост-резюме; таблица обновляется после каждого успешного файла.
+  async function uploadFiles(files) {
     if (state.uploading) return;
+    const list = Array.isArray(files)
+      ? files
+      : (files && typeof files.length === 'number' ? Array.from(files) : (files ? [files] : []));
+    if (!list.length) return;
     if (!state.selected || state.selected === '__orphans__') {
       window.showToast && window.showToast('Сначала выберите бумагу', 'error');
       return;
     }
-    if (!file) return;
+    const ticker = state.selected;
 
-    const name = (file.name || '').toLowerCase();
-    if (!name.endsWith('.pdf') && !name.endsWith('.zip')) {
-      window.showToast && window.showToast('Поддерживаются только PDF и ZIP', 'error');
-      return;
-    }
-    if (file.size > MAX_FILE_SIZE) {
-      window.showToast && window.showToast('Файл больше 30 МБ', 'error');
-      return;
+    const queue = [];
+    const failures = [];
+    const noPeriods = [];
+    for (const file of list) {
+      const name = (file.name || '').toLowerCase();
+      if (!name.endsWith('.pdf') && !name.endsWith('.zip')) {
+        failures.push(`${file.name || 'файл'}: поддерживаются только PDF и ZIP`);
+        continue;
+      }
+      if (file.size > MAX_FILE_SIZE) {
+        failures.push(`${file.name || 'файл'}: размер больше 30 МБ`);
+        continue;
+      }
+      queue.push(file);
     }
 
     state.uploading = true;
     updateAddButton();
+    let uploaded = 0;
     try {
-      const form = new FormData();
-      form.append('file', file);
-      form.append('ticker', state.selected);
-      const report = await requestJson(
-        `${API}/api/reports/upload`,
-        { method: 'POST', body: form },
-        240000,  // разбор PDF и OCR сканов на бэкенде занимают десятки секунд
-      );
-      const count = Array.isArray(report && report.columns) ? report.columns.length : 0;
-      window.showToast && window.showToast(
-        count
-          ? `Добавлено периодов: ${count}`
-          : 'Документ распознан, но периоды не найдены',
-        count ? 'success' : 'info',
-        6000,
-      );
-      await refreshAll();
-    } catch (err) {
-      window.showToast && window.showToast(
-        'Не удалось распознать файл: ' + err.message, 'error', 9000,
-      );
+      for (let index = 0; index < queue.length; index += 1) {
+        const file = queue[index];
+        state.uploadProgress = { done: index + 1, total: queue.length };
+        updateAddButton();
+        try {
+          const report = await uploadFile(file, ticker);
+          uploaded += 1;
+          const count = Array.isArray(report && report.columns) ? report.columns.length : 0;
+          if (!count) noPeriods.push(file.name || 'файл');
+          await refreshAll();
+        } catch (err) {
+          failures.push(`${file.name || 'файл'}: ${err.message}`);
+        }
+      }
     } finally {
       state.uploading = false;
+      state.uploadProgress = null;
       updateAddButton();
       const input = byId('reports-file-input');
       if (input) input.value = '';
+    }
+
+    if (uploaded) {
+      const parts = [`Загружено файлов: ${uploaded}`];
+      if (noPeriods.length) parts.push(`без периодов: ${noPeriods.join(', ')}`);
+      window.showToast && window.showToast(
+        parts.join(' · '), noPeriods.length ? 'info' : 'success', 6000,
+      );
+    }
+    if (failures.length) {
+      const extra = failures.length > 1 ? ` (и ещё ${failures.length - 1})` : '';
+      window.showToast && window.showToast(
+        'Не удалось распознать: ' + failures[0] + extra, 'error', 9000,
+      );
     }
   }
 
@@ -934,6 +1019,7 @@
     try {
       await requestJson(`${API}/api/reports/${id}`, { method: 'DELETE' }, 15000);
       if (state.openDoc && state.openDoc.id === id) state.openDoc = null;
+      state.selectedDocs = state.selectedDocs.filter((item) => item !== id);
       window.showToast && window.showToast('Загрузка удалена', 'info');
       await refreshAll();
     } catch (err) {
@@ -941,6 +1027,45 @@
         'Не удалось удалить загрузку: ' + err.message, 'error',
       );
     }
+  }
+
+  // Удаление пачки отмеченных документов: один confirm на всю пачку,
+  // запросы по одному (эндпоинт — DELETE /api/reports/{id}), обновление
+  // списка — одно на всех. Единичное удаление работает как раньше —
+  // кнопкой корзины в строке.
+  async function deleteDocuments(ids) {
+    const list = (Array.isArray(ids) ? ids : [ids])
+      .map((id) => Number(id)).filter((id) => Number.isFinite(id));
+    if (!list.length) return;
+    if (!window.confirm(`Удалить загрузок: ${list.length}? Периоды этих файлов исчезнут из таблицы показателей.`)) {
+      return;
+    }
+    let deleted = 0;
+    const failures = [];
+    for (const id of list) {
+      try {
+        await requestJson(`${API}/api/reports/${id}`, { method: 'DELETE' }, 15000);
+        deleted += 1;
+        if (state.openDoc && state.openDoc.id === id) state.openDoc = null;
+      } catch (err) {
+        failures.push(err.message);
+      }
+    }
+    state.selectedDocs = [];
+    if (!failures.length) {
+      window.showToast && window.showToast(`Удалено загрузок: ${deleted}`, 'success');
+    } else if (deleted) {
+      window.showToast && window.showToast(
+        `Удалено: ${deleted}, не удалось: ${failures.length}. ${failures[0]}`,
+        'error', 9000,
+      );
+    } else {
+      window.showToast && window.showToast(
+        'Не удалось удалить загрузки: ' + failures[0], 'error', 9000,
+      );
+    }
+    if (deleted) await refreshAll();
+    else renderMain();
   }
 
   async function toggleDocument(id) {
@@ -997,8 +1122,8 @@
 
     if (input) {
       input.addEventListener('change', () => {
-        const file = input.files && input.files[0];
-        if (file) uploadFile(file);
+        const files = Array.from(input.files || []);
+        if (files.length) uploadFiles(files);
       });
     }
     if (addButton) {
@@ -1021,6 +1146,16 @@
 
     if (main) {
       main.addEventListener('click', (event) => {
+        const docsBulkDelete = event.target.closest('[data-docs-delete]');
+        if (docsBulkDelete) {
+          deleteDocuments([...state.selectedDocs]);
+          return;
+        }
+        if (event.target.closest('[data-docs-clear]')) {
+          state.selectedDocs = [];
+          renderMain();
+          return;
+        }
         const filter = event.target.closest('[data-filter]');
         if (filter) {
           const key = filter.getAttribute('data-filter');
@@ -1070,6 +1205,29 @@
         }
         if (event.target.closest('[data-doc-close]')) {
           state.openDoc = null;
+          renderMain();
+        }
+      });
+      // Чекбоксы выбора документов: галочка строки и «Все» в шапке списка.
+      // change вместо click — состояние checked уже переключено браузером.
+      main.addEventListener('change', (event) => {
+        const check = event.target.closest('[data-doc-check]');
+        if (check) {
+          const id = Number(check.getAttribute('data-doc-check'));
+          if (check.checked) {
+            if (!state.selectedDocs.includes(id)) state.selectedDocs.push(id);
+          } else {
+            state.selectedDocs = state.selectedDocs.filter((item) => item !== id);
+          }
+          renderMain();
+          return;
+        }
+        const all = event.target.closest('[data-docs-select-all]');
+        if (all) {
+          const docs = (state.detail && state.detail.documents) || [];
+          state.selectedDocs = all.checked
+            ? docs.map((doc) => doc.id)
+            : [];
           renderMain();
         }
       });
@@ -1141,8 +1299,30 @@
     }
   };
 
-  // Для отладки/автотестов — та же функция, что у кнопки загрузки.
-  window.uploadReportFile = uploadFile;
+  // Для отладки/автотестов — та же функция, что у кнопки загрузки:
+  // принимает FileList, массив или один файл.
+  window.uploadReportFile = uploadFiles;
+  // Выделение документов и пачка удаления — для автотестов.
+  window.reportsDocSelection = {
+    selected: () => [...state.selectedDocs],
+    toggle: (id) => {
+      if (state.selectedDocs.includes(id)) {
+        state.selectedDocs = state.selectedDocs.filter((item) => item !== id);
+      } else {
+        state.selectedDocs.push(id);
+      }
+    },
+    toggleAll: () => {
+      const docs = (state.detail && state.detail.documents) || [];
+      state.selectedDocs = state.selectedDocs.length === docs.length
+        ? []
+        : docs.map((doc) => doc.id);
+    },
+    clear: () => {
+      state.selectedDocs = [];
+    },
+    remove: deleteDocuments,
+  };
   // Чистые функции форматирования — для фронтенд-тестов.
   window.reportsFormatCell = formatCell;
   window.reportsFormatChange = formatChange;

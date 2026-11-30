@@ -4348,6 +4348,53 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 .reports-doc-delete:hover { color: #ef5350; background: #2a2e39; }
 .reports-doc-delete svg { width: 13px; height: 13px; }
 
+/* Выделение документов для пачки удаления: галочка в строке, «Все» в
+   шапке списка, панель действий над списком при отмеченных. */
+.reports-doc-check {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  cursor: pointer;
+}
+.reports-doc-check input,
+.reports-docs-all input {
+  accent-color: #2962ff;
+  cursor: pointer;
+}
+.reports-doc-check input { width: 14px; height: 14px; }
+.reports-doc.selected { background: rgba(41, 98, 255, 0.09); }
+.reports-docs-all {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 10.5px;
+  font-weight: 500;
+  color: #787b86;
+  cursor: pointer;
+  user-select: none;
+}
+.reports-docs-all input { width: 13px; height: 13px; }
+.reports-docs-all:hover { color: #b2b5be; }
+.reports-docs-bulk {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 14px;
+  border-bottom: 1px solid #2a2e39;
+  background: #1e2330;
+  font-size: 11px;
+  color: #b2b5be;
+}
+.reports-docs-bulk span { font-weight: 600; }
+.reports-docs-bulk .reports-doc-btn.danger {
+  color: #ef5350;
+  border-color: #5a2c33;
+}
+.reports-docs-bulk .reports-doc-btn.danger:hover {
+  border-color: #ef5350;
+  color: #ff8a80;
+}
+
 .reports-doc-view {
   padding: 10px 14px 14px;
   border-top: 1px solid #2a2e39;
