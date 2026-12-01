@@ -3,7 +3,8 @@
 Разбор страниц smart-lab выделил внутри финансового сектора четыре
 подтипа со своим составом строк: банки, биржи, страховщик, холдинг.
 Таблица каждого подтипа = индивидуальные строки + общий блок сектора
-(EPS, ROE, P/E, чистая прибыль, опер. расходы, капитализация, EV,
+(EPS, ROE, P/E, чистая прибыль, опер. расходы, капитализация), у
+страховщика и холдинга — плюс рыночные и кадровая строки (EV,
 дивиденды, цена/число акций, персонал).
 
 Запуск: python -m backend.tests_fin_subsectors
@@ -52,7 +53,12 @@ check(
 # =============================================================================
 FIN_COMMON_LABELS = {
     "EPS", "ROE", "P/E", "Чистая прибыль", "Операционные расходы",
-    "Капитализация", "EV", "Див. доход (ао)", "Дивиденды/прибыль",
+    "Капитализация",
+}
+# Рыночные и кадровая строки: у страховщика и холдинга есть, у бирж убраны
+# (в таблице банков их тоже нет).
+FIN_MARKET_LABELS = {
+    "EV", "Див. доход (ао)", "Дивиденды/прибыль",
     "Цена акции (ао)", "Число акций (ао)", "Персонал", "Произв. труда",
     "Расходы / чел / год",
 }
@@ -72,6 +78,16 @@ for sector in (svc.SECTOR_BANK, svc.SECTOR_EXCHANGE, svc.SECTOR_INSURANCE,
     missing = FIN_COMMON_LABELS - labels
     check(not missing, f"{sector}: общий блок сектора на месте ({missing})")
 
+for sector in (svc.SECTOR_INSURANCE, svc.SECTOR_HOLDING):
+    labels = set(catalog_labels(sector))
+    missing = FIN_MARKET_LABELS - labels
+    check(not missing,
+          f"{sector}: рыночные и кадровая строки на месте ({missing})")
+
+exchange_labels = set(catalog_labels(svc.SECTOR_EXCHANGE))
+extra = FIN_MARKET_LABELS & exchange_labels
+check(not extra, f"биржи: рыночные и кадровая строки убраны ({extra})")
+
 # У подтипов все строки обязательные — показываются даже без данных.
 for sector in (svc.SECTOR_BANK, svc.SECTOR_EXCHANGE, svc.SECTOR_INSURANCE,
                svc.SECTOR_HOLDING):
@@ -88,16 +104,22 @@ for label in (
     "Доходы по ЦБ", "Активы", "Капитал", "Кредитный портфель",
     "Кредиты юрлицам", "Кредиты физлицам", "Депозиты", "Депозиты юрлиц",
     "Депозиты физлиц", "Создание резервов", "Резервы под обесценивание",
-    "CoR", "CIR", "Loan-to-Deposit", "NPL", "NIM", "Рентабельность банка",
+    "CoR", "CIR", "Loan-to-Deposit", "NIM", "ROA", "Рентабельность банка",
     "P/B", "Дост. осн. капитала", "Дост. общ. капитала", "Число клиентов",
     "Неработающие кредиты",
 ):
     check(label in bank_labels, f"банки: строка «{label}»")
+check("NPL" not in bank_labels, "банки: строка «NPL» убрана")
 
 exchange_labels = catalog_labels(svc.SECTOR_EXCHANGE)
 for label in ("Чистый процентный доход", "Чистые комиссионные", "Выручка",
-              "EBITDA", "Чистые активы", "Чистая прибыль н/с"):
+              "EBITDA", "Активы", "Обязательства",
+              "Капитал", "ROA", "P/B", "P/S", "CAPEX"):
     check(label in exchange_labels, f"биржи: строка «{label}»")
+check("Чистая прибыль н/с" not in exchange_labels,
+      "биржи: строка «Чистая прибыль н/с» убрана")
+check("Чистые активы" not in exchange_labels,
+      "биржи: «Чистые активы» не дублируют строку «Капитал»")
 
 insurance_labels = catalog_labels(svc.SECTOR_INSURANCE)
 for label in ("Инвестиционный портфель", "Премии Non-Life", "Премии Life"):
@@ -126,8 +148,17 @@ for key in ("ev", "div_income", "dividend_payout", "share_price",
             "loan_loss_reserves", "ldr", "bank_profitability",
             "capital_adequacy_n1", "capital_adequacy_total", "clients_count",
             "nonperforming_loans", "net_assets", "net_profit_minority",
-            "investment_portfolio", "premiums_nonlife", "premiums_life"):
+            "total_liabilities", "investment_portfolio", "premiums_nonlife",
+            "premiums_life"):
     check(key in svc.PARSING_BY_KEY, f"каталог разбора содержит {key}")
+
+check(svc._match_priority(
+        svc.PARSING_BY_KEY["total_liabilities"], "Итого обязательства",
+    ) is not None
+    and svc._match_priority(
+        svc.PARSING_BY_KEY["total_liabilities"], "Итого капитал и обязательств",
+    ) is None,
+    "«Обязательства» матчится итогом секции, но не итогом баланса")
 
 # «Чистая прибыль н/с» не затягивается общей чистой прибылью.
 net_profit = svc.METRICS_BY_KEY["net_profit"]

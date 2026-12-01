@@ -900,6 +900,13 @@ FIN_ONLY_METRICS = (
         patterns=(
             r"^кредитн\w* портфель",
             r"^кредиты и авансы",
+            # Сжатые МСФО-балансы банков: «Кредиты, предоставленные
+            # клиентам» (Т-Банк), «Кредиты клиентам и облигации
+            # корпоративных клиентов…» (Совкомбанк), «Кредиты клиентам»
+            # (ДОМ.РФ; в ОДДС такая строка тоже есть — но статья балансная,
+            # до таблицы потоков она не доходит).
+            r"^кредиты предоставленные клиентам",
+            r"^кредиты клиентам",
             r"^ссудн\w* задолженность",
         ),
         core=True,
@@ -1011,7 +1018,18 @@ FIN_ONLY_METRICS = (
         "net_assets", "Чистые активы", UNIT_MONEY, GROUP_BALANCE, "balance",
         patterns=(r"^чист\w* актив\w*",),
         core=True,
-        hint="Активы за вычетом обязательств.",
+        hint="Активы за вычетом обязательств; в МСФО-балансе без строки — итог капитала.",
+    ),
+    MetricDef(
+        "total_liabilities", "Обязательства", UNIT_MONEY, GROUP_BALANCE,
+        "balance",
+        patterns=(
+            r"^итого обязательств\w*$",
+            r"^обязательства$",
+            r"^total liabilities$",
+        ),
+        core=True,
+        hint="Итог секции обязательств баланса.",
     ),
     MetricDef(
         "net_profit_minority", "Чистая прибыль н/с", UNIT_MONEY,
@@ -1062,19 +1080,26 @@ PARSING_BY_KEY = {metric.key: metric for metric in PARSING_METRICS}
 # =============================================================================
 # Состав каждой таблицы = индивидуальные строки подтипа (по разбору страниц
 # smart-lab) + общий блок финансового сектора: EPS, ROE, P/E, чистая
-# прибыль, опер. расходы, капитализация, EV, див. доход (ао), дивиденды/
-# прибыль, цена/число акций (ао), персонал, произв. труда, расходы/чел/год.
+# прибыль, опер. расходы, капитализация + рыночные и кадровая строки
+# (EV, див. доход (ао), дивиденды/прибыль, цена/число акций (ао), персонал,
+# произв. труда, расходы/чел/год). У бирж рыночные и кадровая строки
+# не показываются — остаются у страховщика и холдинга.
 # Все строки подтипов обязательные (core): показываются даже без данных —
 # по составу строк подтип виден целиком, недостающее — прочерк.
 
-# Общий блок финансового сектора. «Чистая прибыль» подставляется подтипом:
-# у банков это net_profit_total (за период), у остальных — net_profit.
-_FIN_COMMON_KEYS = (
+# Базовая часть общего блока финансового сектора. «Чистая прибыль»
+# подставляется подтипом: у банков это net_profit_total (за период),
+# у остальных — net_profit.
+_FIN_COMMON_CORE_KEYS = (
     "eps",
     "roe",
     "pe",
     "operating_expenses",
     "market_cap",
+)
+
+# Рыночные и кадровая строки общего блока: у бирж в таблице не показываются.
+_FIN_MARKET_KEYS = (
     "ev",
     "div_income",
     "dividend_payout",
@@ -1084,6 +1109,8 @@ _FIN_COMMON_KEYS = (
     "labor_productivity",
     "labor_cost",
 )
+
+_FIN_COMMON_KEYS = _FIN_COMMON_CORE_KEYS + _FIN_MARKET_KEYS
 
 FIN_BANK_TEMPLATE = (
     # Индивидуальные статьи банковского ОПиУ (smart-lab: Сбербанк, ВТБ,
@@ -1097,9 +1124,9 @@ FIN_BANK_TEMPLATE = (
     # Рентабельность.
     "nim",
     "roe",
+    "roa",
     "cor",
     "cir",
-    "npl",
     # Баланс: активы, капитал, кредиты, депозиты.
     "total_assets",
     "equity",
@@ -1114,27 +1141,47 @@ FIN_BANK_TEMPLATE = (
 
 # В таблице банков НЕ показываются (по сравнению с полным набором smart-lab):
 # доходы по ЦБ, резервы под обесценивание, рентабельность банка,
-# неработающие кредиты (в деньгах), кредиты юрлицам/физлицам (разбивка),
-# EV, Loan-to-Deposit, достаточность капитала (Н1.0/Н1), разбивка депозитов
-# юрлица/физлица, число клиентов, а также общий блок сектора про рынок и
-# персонал (див. доход, дивиденды/прибыль, цена/число акций (ао), персонал,
-# произв. труда, расходы/чел/год). Сами статьи из PARSING_METRICS не убирались:
-# распознавание из отчётов работает как раньше, просто строки не попадают
-# в таблицу банков (у прочих подтипов финансового сектора состав прежний).
+# неработающие кредиты (в деньгах) и доля NPL, кредиты юрлицам/физлицам
+# (разбивка), EV, Loan-to-Deposit, достаточность капитала (Н1.0/Н1),
+# разбивка депозитов юрлица/физлица, число клиентов, а также общий блок
+# сектора про рынок и персонал (див. доход, дивиденды/прибыль, цена/число
+# акций (ао), персонал, произв. труда, расходы/чел/год). Сами статьи из
+# PARSING_METRICS не убирались: распознавание из отчётов работает как
+# раньше, просто строки не попадают в таблицу банков (у прочих подтипов
+# финансового сектора состав прежний).
 
 FIN_EXCHANGE_TEMPLATE = (
-    # Индивидуальные строки бирж (Мосбиржа, СПБ Биржа): ЧПД и комиссионные
-    # на smart-lab есть только у Мосбиржи, но подтип общий — без данных
-    # строка у СПБ Биржи показывается прочерком.
+    # Порядок строк — по таблице smart-lab (smart-lab.ru/q/MOEX/f/q/MSFO):
+    # ЧПД, комиссионные, выручка, EBITDA, прибыль, CAPEX, опер. расходы,
+    # баланс, капитализация, EPS, ROE→ROA, P/E→P/S→P/B. Рыночные и кадровая
+    # строки сектора (EV, див. доход, дивиденды/прибыль, цена/число акций,
+    # персонал, произв. труда, расходы/чел/год) и «Чистая прибыль н/с»
+    # в таблице не показываются.
+    # ЧПД и комиссионные на smart-lab есть только у Мосбиржи, но подтип
+    # общий — без данных строка у СПБ Биржи показывается прочерком.
     "net_interest_income",
     "net_fee_income",
     "revenue",
     "ebitda",
-    "net_profit_minority",
-    "net_assets",
-    # Общий блок финансового сектора («чистая прибыль» — net_profit).
+    # «Чистая прибыль» — net_profit; CAPEX и опер. расходы — как на
+    # smart-lab, друг за другом после прибыли.
     "net_profit",
-    *_FIN_COMMON_KEYS,
+    "capex",
+    "operating_expenses",
+    # Баланс: активы = обязательства + капитал («Обязательства» и «Капитал»
+    # на smart-lab отдельными строками нет — добавлены из разбора отчета).
+    # «Чистые активы» не выводим: в МСФО-балансе это тот же итог капитала,
+    # строка дублировала бы «Капитал».
+    "total_assets",
+    "total_liabilities",
+    "equity",
+    "market_cap",
+    "eps",
+    "roe",
+    "roa",
+    "pe",
+    "ps",
+    "pb",
 )
 
 FIN_INSURANCE_TEMPLATE = (
@@ -1660,16 +1707,89 @@ def _choose_candidate(candidates: list[dict], combine: str) -> Optional[dict]:
     ))
 
 
+def _section_continuation_raw(rows: list[dict], header_index: int,
+                              column_index: int,
+                              header_priority: Optional[int]) -> Optional[object]:
+    """Значение статьи, разорванной OCR на заголовок и продолжение.
+
+    Строка-секция («Базовая прибыль на обыкновенную акцию…») ячеек не
+    имеет — числа стоят на строках-продолжениях: с единицей измерения
+    в скобках («(в рублях на акцию)» Совкомбанка, «Компании, базовая
+    (в руб. на акцию)» Т-Банка) или подстроках-расшифровках с тире,
+    когда итог секции сместился на подстроку («- находящиеся в
+    собственности Группы» Совкомбанка в балансе). Тире-продолжение
+    засчитывается только у заголовка, распознанного широким шаблоном
+    (низкий приоритет ≥ 3): точные подписи самостоятельны — заголовку
+    «- акционеров» прибыль неконтролирующих долей не приписывается.
+    Подстатьи секций баланса («Долгосрочные обязательства по аренде»)
+    не имеют ни скобки, ни тире и не приписываются заголовку. Годится
+    первое продолжение с числом в колонке, которое само не распознается
+    ни одной статьей: строки со своими статьями («Прибыль за период»
+    и т.п.) — обычные строки таблицы, а не продолжение подписи.
+    """
+    header_indent = int(rows[header_index].get("indent") or 0)
+    for next_row in rows[header_index + 1:]:
+        if next_row.get("section"):
+            return None
+        if int(next_row.get("indent") or 0) < header_indent:
+            continue
+        next_label = str(next_row.get("label") or "")
+        has_unit_note = "(" in next_label
+        is_dash_note = (
+            next_label.strip().startswith("-")
+            and header_priority is not None and header_priority >= 3
+        )
+        if not has_unit_note and not is_dash_note:
+            continue
+        next_cells = next_row.get("cells") or []
+        if column_index >= len(next_cells):
+            continue
+        raw = next_cells[column_index]
+        if raw is None or not str(raw).strip() or _parse_number(raw) is None:
+            continue
+        if re.match(r"^(прим|стр)", _norm(next_label)):
+            continue
+        if any(_match_priority(metric, next_label) is not None
+               for metric in PARSING_METRICS):
+            return None
+        return raw
+    return None
+
+
 def _collect_metrics(rows: list[dict], column_index: int, source: str,
                      scale: Optional[float], values: dict) -> None:
     """Собирает показатели одной колонки из строк таблицы."""
     candidates: dict[str, list[dict]] = {}
-    for order, row in enumerate(rows):
-        if row.get("section"):
-            continue
-        label = str(row.get("label") or "")
+    for order, table_row in enumerate(rows):
+        label = str(table_row.get("label") or "")
         if re.match(r"^(прим|стр)", _norm(label)):
             continue
+        row = table_row
+        if table_row.get("section"):
+            cells = table_row.get("cells") or []
+            if cells and any(str(cell or "").strip() for cell in cells):
+                continue
+            # Минимальный приоритет, с которым заголовок матчится статьям:
+            # высокий (точная подпись) запрещает тире-продолжения.
+            header_priority = None
+            for metric in PARSING_METRICS:
+                priority = _match_priority(metric, label)
+                if priority is not None and (
+                    header_priority is None or priority < header_priority
+                ):
+                    header_priority = priority
+            raw = _section_continuation_raw(
+                rows, order, column_index, header_priority,
+            )
+            if raw is None:
+                continue
+            # Заголовок секции разорванной подписи рассматриваем как строку
+            # с одной ячейкой — дальше общий код сопоставления статей.
+            row = {
+                "label": table_row.get("label"),
+                "indent": table_row.get("indent"),
+                "cells": [None] * column_index + [raw],
+            }
         cells = row.get("cells") or []
         if column_index >= len(cells):
             continue
@@ -1933,6 +2053,25 @@ def _derive_column(values: dict, kind: str = "") -> None:
             "v": round(debt["v"] - cash["v"], 6),
             "u": debt["u"],
         }
+
+    # «Чистые активы» — строка РСБУ-балансов; в МСФО-ОФП ее нет (Мосбиржа),
+    # поэтому выводим из тождества баланса, как ЧА на smart-lab: итог
+    # капитала равен активам за вычетом обязательств; без строки капитала —
+    # разность активов и обязательств. Строка из отчета главнее вывода.
+    if "net_assets" not in values:
+        equity = values.get("equity")
+        assets = values.get("total_assets")
+        liabilities = values.get("total_liabilities")
+        if equity:
+            values["net_assets"] = dict(equity)
+        elif (
+            assets and liabilities
+            and _same_unit(assets, liabilities)
+        ):
+            values["net_assets"] = {
+                "v": round(assets["v"] - liabilities["v"], 6),
+                "u": assets["u"],
+            }
 
     if ebitda and revenue and _same_unit(ebitda, revenue) and revenue["v"]:
         values["ebitda_margin"] = {
