@@ -215,11 +215,12 @@ check(svc.sector_for_columns(None, [
 ]) == svc.SECTOR_DEFAULT, "пустые колонки — общий шаблон")
 
 template = svc.metrics_catalog(svc.SECTOR_BANK)
-check([metric["key"] for metric in template] == list(svc.BANK_TEMPLATE),
-      "банковский шаблон: строки в согласованном порядке")
-check(len(template) == 19, "в банковском шаблоне 19 строк")
+check([metric["key"] for metric in template] == list(svc.FIN_BANK_TEMPLATE),
+      "банковский подтип: строки в согласованном порядке")
+check(len(template) == len(svc.FIN_BANK_TEMPLATE),
+      "банковский подтип без лишних строк")
 check(all(metric["core"] for metric in template),
-      "все строки банковского шаблона показываются всегда")
+      "все строки банковского подтипа показываются всегда")
 check(len(svc.metrics_catalog(svc.SECTOR_DEFAULT)) == len(svc.METRICS),
       "общий шаблон не изменился")
 _default_keys = [metric["key"] for metric in svc.metrics_catalog(svc.SECTOR_DEFAULT)]
@@ -761,8 +762,9 @@ check(svc.sector_for_columns("MOEX:MOEX", [
 ]) == svc.SECTOR_EXCHANGE,
     "Мосбиржа: ЧПД в отчете не делает сектор банковским")
 exchange_keys = [m["key"] for m in svc.metrics_catalog(svc.SECTOR_EXCHANGE)]
-for key in ("net_interest_income", "revenue", "ebitda", "operating_cash_flow",
-            "operating_expenses", "amortization", "pe"):
+for key in ("net_interest_income", "net_fee_income", "revenue", "ebitda",
+            "net_profit_minority", "net_assets", "net_profit", "roe", "pe",
+            "eps", "market_cap", "ev", "operating_expenses"):
     check(key in exchange_keys, "Мосбиржа: в биржевом шаблоне есть %s" % key)
 check("provisions" not in exchange_keys and "net_operating_income" not in exchange_keys,
       "Мосбиржа: в биржевом шаблоне нет банковских строк без значений")
