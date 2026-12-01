@@ -27,7 +27,7 @@ from __future__ import annotations
 import calendar
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from typing import Optional
 
@@ -41,6 +41,7 @@ UNIT_MONEY = "money"
 UNIT_PER_SHARE = "share"
 UNIT_PERCENT = "pct"
 UNIT_RATIO = "x"
+UNIT_COUNT = "count"  # штуки/чел/клиенты — без суффикса единицы
 
 # Группы строк таблицы — фронтенд рисует между ними заголовки-разделители.
 GROUP_INCOME = "income"
@@ -58,7 +59,7 @@ GROUP_LABELS = {
 }
 
 # =============================================================================
-# СЕКТОРЫ
+# СЕКТОРЫ И ПОДТИПЫ ФИНАНСОВОГО СЕКТОРА
 # =============================================================================
 # Набор строк таблицы зависит от сектора компании: у банка свои статьи
 # (ЧПД, комиссионные, резервы…), у остальных — общий шаблон. Сектор пока
@@ -66,9 +67,10 @@ GROUP_LABELS = {
 # необходимости (нефтегаз и прочие — следующие шаблоны).
 SECTOR_DEFAULT = "default"
 SECTOR_BANK = "bank"
-# Биржи (Мосбиржа): отчетность финансовая, как у банков (ЧПД, комиссионные),
-# но строка «Выручка» и потоковые статьи (ОДДС, CAPEX, амортизация) есть,
-# поэтому у сектора свой шаблон строк — см. EXCHANGE_TEMPLATE.
+# Биржи: отчетность финансовая, как у банков (ЧПД, комиссионные), но есть
+# строка «Выручка» и EBITDA — у подтипа свой шаблон строк (FIN_EXCHANGE_
+# TEMPLATE). Мосбиржа и СПБ Биржа (у СПБ Биржи ЧПД/комиссионных строк на
+# smart-lab нет, но подтип общий).
 SECTOR_EXCHANGE = "exchange"
 
 BANK_TICKERS = frozenset({
@@ -81,11 +83,30 @@ BANK_TICKERS = frozenset({
     "BSPB", "BSPBP",   # Банк «Санкт-Петербург» (ао/ап)
     "ZILL",            # Банк «Зенит»
     "VOSK",            # Восточный экспресс банк
+    "DOMRF",           # ДОМ.РФ (банк + страховой блок, отчет банковский)
 })
 
 # Биржи со своим шаблоном строк.
 EXCHANGE_TICKERS = frozenset({
     "MOEX",            # Московская биржа
+    "SPBE",            # СПБ Биржа
+})
+
+# Подтипы финансового сектора по разбору страниц smart-lab
+# (/q/ТИКЕР/f/q/MSFO/): внутри сектора у каждого типа бизнеса свой набор
+# строк. Шаблоны подтипов — FIN_BANK_TEMPLATE, FIN_EXCHANGE_TEMPLATE,
+# FIN_INSURANCE_TEMPLATE, FIN_HOLDING_TEMPLATE; общие для сектора строки
+# (EPS, ROE, P/E, чистая прибыль, EV, дивиденды, персонал) входят в каждый.
+SECTOR_INSURANCE = "insurance"
+
+INSURANCE_TICKERS = frozenset({
+    "RENI",            # Ренессанс страхование
+})
+
+SECTOR_HOLDING = "holding"
+
+HOLDING_TICKERS = frozenset({
+    "AFKS",            # АФК «Система» (диверсифицированный холдинг)
 })
 
 # Энергетика: свой сектор — как на smart-lab («Э/ГЕНЕРАЦИЯ» у Интер РАО),
@@ -105,11 +126,16 @@ BANK_SENTINEL_METRIC = "net_interest_income"
 
 
 def sector_for_symbol(symbol: object) -> str:
-    """Сектор компании по тикеру: «bank», «exchange», «energy» или общий."""
+    """Сектор компании по тикеру: банк, биржа, страховщик, холдинг,
+    энергетика или общий."""
     value = str(symbol or "").strip().upper()
     code = value.split(":", 1)[1] if ":" in value else value
     if code in EXCHANGE_TICKERS:
         return SECTOR_EXCHANGE
+    if code in INSURANCE_TICKERS:
+        return SECTOR_INSURANCE
+    if code in HOLDING_TICKERS:
+        return SECTOR_HOLDING
     if code in ENERGY_TICKERS:
         return SECTOR_ENERGY
     return SECTOR_BANK if code in BANK_TICKERS else SECTOR_DEFAULT
@@ -203,8 +229,10 @@ METRICS = (
             # деятельности» (Совкомбанк 3м2026) — банковская статья
             # nonbank_net_income, а не общая чистая прибыль. «Чистая доля
             # в прибыли ассоциированных компаний» — прибыль партнеров,
-            # тоже не чистая прибыль эмитента.
-            r"^(?!.*(?:небанковской|доля в прибыли))чист\w*.*прибыл\w*",
+            # тоже не чистая прибыль эмитента. «Чистая прибыль н/с»
+            # (Мосбиржа) — статья на неконтролирующие доли
+            # (net_profit_minority), в общую чистую прибыль не попадает.
+            r"^(?!.*(?:небанковской|доля в прибыли|неконтрол))чист\w*.*прибыл\w*",
             # Итог ПУС без слова «чистая»: «(Убыток)/прибыль [за период]»
             # (Интер РАО 9м2026; «за период» может уйти в отдельную строку
             # переноса или в строку раздела совокупного дохода). В банковском
@@ -757,17 +785,19 @@ BANK_ONLY_METRICS = (
             r"^non performing loan",
         ),
         core=True,
-        hint="Берётся из загруженного отчёта, если он содержит такую строку.",
+        derived=True,
+        hint="Неработающие кредиты / Кредитный портфель × 100; если доля NPL была в отчёте — берётся из неё.",
     ),
     MetricDef(
-        "cor", "COR", UNIT_PERCENT, GROUP_RATIOS, "any",
+        "cor", "CoR", UNIT_PERCENT, GROUP_RATIOS, "any",
         patterns=(
             r"^cor$",
             r"^стоимость риска",
             r"^cost of risk",
         ),
         core=True,
-        hint="Берётся из загруженного отчёта, если он содержит такую строку.",
+        derived=True,
+        hint="Годовые: Резервы за период / Кредитный портфель × 100; если строка CoR была в отчёте — берётся из неё.",
     ),
     MetricDef(
         "cir", "CIR", UNIT_PERCENT, GROUP_RATIOS, "any",
@@ -802,67 +832,355 @@ BANK_ONLY_METRICS = (
 
 BANK_ONLY_BY_KEY = {metric.key: metric for metric in BANK_ONLY_METRICS}
 
-# Единый каталог разбора: банковские статьи распознаются всегда, а какой
-# шаблон строк показывать — решает сектор компании при выдаче.
-PARSING_METRICS = METRICS + BANK_ONLY_METRICS
+# =============================================================================
+# ПОДТИПЫ ФИНАНСОВОГО СЕКТОРА: ИНДИВИДУАЛЬНЫЕ СТАТЬИ
+# =============================================================================
+# Разбор страниц smart-lab (/q/ТИКЕР/f/q/MSFO/) по тикерам финансового
+# сектора watchlist: у банков, бирж, страховщика и холдинга свой набор
+# строк. Здесь — статьи подтипов, которых нет в общем и банковском
+# каталогах. Строки без patterns (EV, дивиденды, цена/число акций,
+# персонал) — заготовки таблицы: раздел пока не подтягивает их из
+# презентаций и рынка, в распознанных отчетах их не бывает.
+FIN_ONLY_METRICS = (
+    # --- общие для всего финансового сектора --------------------------------
+    MetricDef(
+        "ev", "EV", UNIT_MONEY, GROUP_RATIOS, "any",
+        core=True,
+        hint="EV = капитализация + чистый долг; пока только из отчёта.",
+    ),
+    MetricDef(
+        "div_income", "Див. доход (ао)", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Дивидендная доходность по обычным акциям — заготовка строки smart-lab.",
+    ),
+    MetricDef(
+        "dividend_payout", "Дивиденды/прибыль", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Доля чистой прибыли, направленная на дивиденды.",
+    ),
+    MetricDef(
+        "share_price", "Цена акции (ао)", UNIT_PER_SHARE, GROUP_PER_SHARE, "any",
+        core=True,
+        hint="Цена обычной акции — заготовка строки smart-lab.",
+    ),
+    MetricDef(
+        "shares_count", "Число акций (ао)", UNIT_COUNT, GROUP_PER_SHARE, "any",
+        core=True,
+        hint="Число обычных акций в обращении, млн.",
+    ),
+    MetricDef(
+        "headcount", "Персонал", UNIT_COUNT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Среднегодовая численность персонала, чел.",
+    ),
+    MetricDef(
+        "labor_productivity", "Произв. труда", UNIT_COUNT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Выручка на сотрудника, млн ₽/чел/год.",
+    ),
+    MetricDef(
+        "labor_cost", "Расходы / чел / год", UNIT_COUNT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Операционные расходы на сотрудника, тыс. ₽/год.",
+    ),
+    # --- банки ---------------------------------------------------------------
+    MetricDef(
+        "securities_income", "Доходы по ЦБ", UNIT_MONEY, GROUP_INCOME, "income",
+        patterns=(
+            r"^доход\w* по ценн\w* бумаг",
+            r"^доходы по цб",
+            r"^доход\w* от операций с ценн\w* бумаг",
+        ),
+        core=True,
+        hint="Доходы от операций с ценными бумагами.",
+    ),
+    MetricDef(
+        "loan_portfolio", "Кредитный портфель", UNIT_MONEY, GROUP_BALANCE,
+        "balance",
+        patterns=(
+            r"^кредитн\w* портфель",
+            r"^кредиты и авансы",
+            r"^ссудн\w* задолженность",
+        ),
+        core=True,
+        hint="Кредиты и авансы клиентам (баланс).",
+    ),
+    MetricDef(
+        "loans_corporate", "Кредиты юрлицам", UNIT_MONEY, GROUP_BALANCE,
+        "balance",
+        patterns=(
+            r"^кредит\w* юридическ\w* лиц",
+            r"^кредит\w* юрлиц",
+            r"^корпоративн\w* кредит\w*",
+        ),
+        combine="sum",
+        core=True,
+    ),
+    MetricDef(
+        "loans_retail", "Кредиты физлицам", UNIT_MONEY, GROUP_BALANCE,
+        "balance",
+        patterns=(
+            r"^кредит\w* физическ\w* лиц",
+            r"^кредит\w* физлиц",
+            r"^кредиты частн\w* лиц",
+            r"^розничн\w* кредит\w*",
+        ),
+        combine="sum",
+        core=True,
+    ),
+    MetricDef(
+        "deposits_corporate", "Депозиты юрлиц", UNIT_MONEY, GROUP_BALANCE,
+        "balance",
+        patterns=(
+            r"^депозиты юридическ\w* лиц",
+            r"^депозиты юрлиц",
+            r"^средства юридическ\w* лиц",
+        ),
+        combine="sum",
+        core=True,
+    ),
+    MetricDef(
+        "deposits_retail", "Депозиты физлиц", UNIT_MONEY, GROUP_BALANCE,
+        "balance",
+        patterns=(
+            r"^депозиты физическ\w* лиц",
+            r"^депозиты физлиц",
+            r"^средства физическ\w* лиц",
+        ),
+        combine="sum",
+        core=True,
+    ),
+    MetricDef(
+        "loan_loss_reserves", "Резервы под обесценивание", UNIT_MONEY,
+        GROUP_BALANCE, "balance",
+        patterns=(
+            r"^резерв\w* под обесцен",
+            r"^резерв\w* под кредитн\w* риск",
+        ),
+        absolute=True,
+        core=True,
+        hint="Накопленные резервы под обесценение кредитов (баланс), по модулю.",
+    ),
+    MetricDef(
+        "ldr", "Loan-to-Deposit", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Кредитный портфель / депозиты; пока только из отчёта.",
+    ),
+    MetricDef(
+        "bank_profitability", "Рентабельность банка", UNIT_PERCENT,
+        GROUP_RATIOS, "any",
+        core=True,
+        hint="Строка smart-lab; расчёт раздел пока не выполняет.",
+    ),
+    MetricDef(
+        "capital_adequacy_n1", "Дост. осн. капитала", UNIT_PERCENT,
+        GROUP_RATIOS, "any",
+        patterns=(
+            r"^дост\w* осн\w* капитал",
+            r"^норматив.*основн\w* капитал",
+        ),
+        core=True,
+        hint="Норматив достаточности основного капитала (Н1.0).",
+    ),
+    MetricDef(
+        "capital_adequacy_total", "Дост. общ. капитала", UNIT_PERCENT,
+        GROUP_RATIOS, "any",
+        patterns=(
+            r"^дост\w* общ\w* капитал",
+            r"^норматив.*общ\w* капитал",
+        ),
+        core=True,
+        hint="Норматив достаточности совокупного капитала (Н1).",
+    ),
+    MetricDef(
+        "clients_count", "Число клиентов", UNIT_COUNT, GROUP_RATIOS, "any",
+        patterns=(r"^число клиент", r"^активн\w* клиент"),
+        core=True,
+        hint="Только у Сбербанка и Т-Технологий; у остальных банков строки нет.",
+    ),
+    MetricDef(
+        "nonperforming_loans", "Неработающие кредиты", UNIT_MONEY,
+        GROUP_BALANCE, "balance",
+        patterns=(r"^неработающ\w* кредит",),
+        absolute=True,
+        core=True,
+        hint="Просроченные кредиты в деньгах (баланс); доля — строка NPL.",
+    ),
+    # --- биржи ---------------------------------------------------------------
+    MetricDef(
+        "net_assets", "Чистые активы", UNIT_MONEY, GROUP_BALANCE, "balance",
+        patterns=(r"^чист\w* актив\w*",),
+        core=True,
+        hint="Активы за вычетом обязательств.",
+    ),
+    MetricDef(
+        "net_profit_minority", "Чистая прибыль н/с", UNIT_MONEY,
+        GROUP_INCOME, "income",
+        patterns=(
+            r"^чист\w* прибыль .*неконтрол",
+            r"^прибыл\w* .*неконтролиру\w* дол",
+        ),
+        core=True,
+        hint="Прибыль на неконтролирующие доли (Мосбиржа).",
+    ),
+    # --- страховщик ----------------------------------------------------------
+    MetricDef(
+        "investment_portfolio", "Инвестиционный портфель", UNIT_MONEY,
+        GROUP_BALANCE, "balance",
+        patterns=(r"^инвестиционн\w* портфель",),
+        core=True,
+    ),
+    MetricDef(
+        "premiums_nonlife", "Премии Non-Life", UNIT_MONEY, GROUP_INCOME,
+        "income",
+        patterns=(
+            r"преми\w* non life",
+            r"^страхован\w* премии .*иначе чем жизн",
+        ),
+        core=True,
+        hint="Страховые премии по рисковым видам (кроме страхования жизни).",
+    ),
+    MetricDef(
+        "premiums_life", "Премии Life", UNIT_MONEY, GROUP_INCOME, "income",
+        patterns=(
+            r"^преми\w* life",
+            r"преми\w* .*жизн",
+        ),
+        core=True,
+        hint="Страховые премии по страхованию жизни.",
+    ),
+)
+
+# Единый каталог разбора: банковские и подтиповые статьи распознаются
+# всегда, а какой шаблон строк показывать — решает сектор компании при
+# выдаче.
+PARSING_METRICS = METRICS + BANK_ONLY_METRICS + FIN_ONLY_METRICS
 PARSING_BY_KEY = {metric.key: metric for metric in PARSING_METRICS}
 
-# Порядок строк банковского шаблона — как согласовано (частично
-# переиспользуются ключи общего каталога: equity, total_assets).
-BANK_TEMPLATE = (
+# =============================================================================
+# ШАБЛОНЫ ПОДТИПОВ ФИНАНСОВОГО СЕКТОРА
+# =============================================================================
+# Состав каждой таблицы = индивидуальные строки подтипа (по разбору страниц
+# smart-lab) + общий блок финансового сектора: EPS, ROE, P/E, чистая
+# прибыль, опер. расходы, капитализация, EV, див. доход (ао), дивиденды/
+# прибыль, цена/число акций (ао), персонал, произв. труда, расходы/чел/год.
+# Все строки подтипов обязательные (core): показываются даже без данных —
+# по составу строк подтип виден целиком, недостающее — прочерк.
+
+# Общий блок финансового сектора. «Чистая прибыль» подставляется подтипом:
+# у банков это net_profit_total (за период), у остальных — net_profit.
+_FIN_COMMON_KEYS = (
+    "eps",
+    "roe",
+    "pe",
+    "operating_expenses",
+    "market_cap",
+    "ev",
+    "div_income",
+    "dividend_payout",
+    "share_price",
+    "shares_count",
+    "headcount",
+    "labor_productivity",
+    "labor_cost",
+)
+
+FIN_BANK_TEMPLATE = (
+    # Индивидуальные статьи банковского ОПиУ (smart-lab: Сбербанк, ВТБ,
+    # Совкомбанк, Т-Банк, ДОМ.РФ).
     "net_interest_income",
     "net_fee_income",
     "net_operating_income",
-    "net_profit_shareholders",
     "operating_expenses",
     "provisions",
     "net_profit_total",
-    "pe",
-    "pb",
-    "equity",
-    "market_cap",
-    "roe",
-    "roa",
+    # Рентабельность.
     "nim",
-    "npl",
+    "roe",
     "cor",
     "cir",
+    "npl",
+    # Баланс: активы, капитал, кредиты, депозиты.
     "total_assets",
+    "equity",
+    "loan_portfolio",
     "deposits",
+    # Мультипликаторы: P/B индивидуальный, дальше общий блок сектора.
+    "pb",
+    "pe",
+    "eps",
+    "market_cap",
 )
 
-# Порядок строк биржевого шаблона (Мосбиржа) — как на smart-lab
-# (smart-lab.ru/q/MOEX/f/q/MSFO): ЧПД, комиссионные, выручка, опер.
-# прибыль, EBITDA, чистая прибыль, денежные потоки, расходы, баланс,
-# рентабельность и мультипликаторы по текущей капитализации.
-EXCHANGE_TEMPLATE = (
+# В таблице банков НЕ показываются (по сравнению с полным набором smart-lab):
+# доходы по ЦБ, резервы под обесценивание, рентабельность банка,
+# неработающие кредиты (в деньгах), кредиты юрлицам/физлицам (разбивка),
+# EV, Loan-to-Deposit, достаточность капитала (Н1.0/Н1), разбивка депозитов
+# юрлица/физлица, число клиентов, а также общий блок сектора про рынок и
+# персонал (див. доход, дивиденды/прибыль, цена/число акций (ао), персонал,
+# произв. труда, расходы/чел/год). Сами статьи из PARSING_METRICS не убирались:
+# распознавание из отчётов работает как раньше, просто строки не попадают
+# в таблицу банков (у прочих подтипов финансового сектора состав прежний).
+
+FIN_EXCHANGE_TEMPLATE = (
+    # Индивидуальные строки бирж (Мосбиржа, СПБ Биржа): ЧПД и комиссионные
+    # на smart-lab есть только у Мосбиржи, но подтип общий — без данных
+    # строка у СПБ Биржи показывается прочерком.
     "net_interest_income",
     "net_fee_income",
     "revenue",
-    "operating_profit",
     "ebitda",
-    "net_profit_shareholders",
-    "net_profit_total",
-    "operating_cash_flow",
-    "capex",
-    "fcf",
-    "operating_expenses",
-    "amortization",
-    "eps",
-    "total_assets",
-    "equity",
-    "deposits",
-    "roe",
-    "roa",
-    "market_cap",
-    "pe",
-    "ps",
-    "pb",
-    "ev_ebitda",
+    "net_profit_minority",
+    "net_assets",
+    # Общий блок финансового сектора («чистая прибыль» — net_profit).
+    "net_profit",
+    *_FIN_COMMON_KEYS,
 )
 
+FIN_INSURANCE_TEMPLATE = (
+    # Индивидуальные строки страховщика (Ренессанс страхование).
+    "investment_portfolio",
+    "premiums_nonlife",
+    "premiums_life",
+    # Общий блок финансового сектора.
+    "net_profit",
+    *_FIN_COMMON_KEYS,
+)
+
+FIN_HOLDING_TEMPLATE = (
+    # Холдинг (АФК «Система») — обычный корпоративный набор.
+    "revenue",
+    "ebitda",
+    "fcf",
+    # Общий блок финансового сектора.
+    "net_profit",
+    *_FIN_COMMON_KEYS,
+)
+
+
+def _fin_metric(key: str) -> MetricDef:
+    """Метрика подтипа финансового сектора по ключу.
+
+    Приоритет общего каталога (подписи «P/E», «P/B», живая капитализация),
+    затем банковский и подтиповый; все строки подтипов обязательные.
+    """
+    metric = METRICS_BY_KEY.get(key) or PARSING_BY_KEY[key]
+    if metric.core:
+        return metric
+    return replace(metric, core=True)
+
+
+# Шаблон строк по сектору: подтипы финансового сектора, энергетика и
+# остальные компании — общий каталог (METRICS).
+SECTOR_TEMPLATES = {
+    SECTOR_BANK: FIN_BANK_TEMPLATE,
+    SECTOR_EXCHANGE: FIN_EXCHANGE_TEMPLATE,
+    SECTOR_INSURANCE: FIN_INSURANCE_TEMPLATE,
+    SECTOR_HOLDING: FIN_HOLDING_TEMPLATE,
+}
+
 # Ключи, считающиеся из исходных статей колонки (см. _derive_column).
-_BANK_DERIVED = frozenset({"roe", "roa", "nim", "cir"})
+_BANK_DERIVED = frozenset({"roe", "roa", "nim", "cir", "cor", "npl"})
 
 # Приоритет источника при склейке одной и той же статьи из разных таблиц:
 # амортизация в ОПиУ (расход) точнее для EBITDA, чем корректировка в ДДС.
@@ -1631,8 +1949,8 @@ def _derive_column(values: dict, kind: str = "") -> None:
 
     # Банковский шаблон: рентабельности считаем только из статей одной
     # единицы (млрд ₽ / как в отчёте) и не затираем значение, если строка
-    # ROE/ROA/NIM/CIR была в самом отчёте. ROE/ROA/NIM — годовые
-    # (поток за период приведён к году, как на smart-lab).
+    # ROE/ROA/NIM/CIR/CoR/NPL была в самом отчёте. ROE/ROA/NIM/CoR —
+    # годовые (поток за период приведён к году, как на smart-lab).
     shareholders = values.get("net_profit_shareholders")
     net_total = values.get("net_profit_total") or net_profit
 
@@ -1716,6 +2034,7 @@ def _derive_column(values: dict, kind: str = "") -> None:
     assets = values.get("total_assets")
     equity = values.get("equity")
     factor = _annual_factor(kind)
+    loan_book = values.get("loan_portfolio")
     derived_bank = (
         # ROE/ROA/NIM — поток к запасу: годовые (фактор по типу периода).
         ("roe", shareholders, equity, factor),
@@ -1724,6 +2043,13 @@ def _derive_column(values: dict, kind: str = "") -> None:
         # CIR — отношение двух потоков одного периода, множитель
         # сокращается.
         ("cir", opex, noi, 1.0),
+        # CoR — резервы за период к кредитному портфелю, годовые (поток
+        # к запасу, как ROE/ROA/NIM; резервы хранятся по модулю).
+        ("cor", values.get("provisions"), loan_book, factor),
+        # NPL — неработающие кредиты (баланс, по модулю) к кредитному
+        # портфелю: запас к запасу. Статья есть не в каждом отчёте —
+        # тогда строка остается прочерком.
+        ("npl", values.get("nonperforming_loans"), loan_book, 1.0),
     )
     for key, numerator, denominator, ratio_factor in derived_bank:
         if key in values:
@@ -2160,22 +2486,16 @@ def list_companies() -> dict:
 # =============================================================================
 
 def metrics_catalog(sector: str = SECTOR_DEFAULT) -> list[dict]:
-    """Строки таблицы по сектору: банковский, биржевой или общий каталог.
+    """Строки таблицы по сектору: подтипы финансового сектора или общий.
 
-    Ключи, живущие в обоих каталогах (P/E, P/B, капитализация), у биржи
-    берутся из общего: там подписи «P/E»/«P/B», а не «PE»/«PB» банковских
-    строк. Энергетика (Интер РАО) использует общий каталог — статьи МСФО
-    те же, сектор пока влияет только на подпись в интерфейсе.
+    Финансовый сектор разобран на подтипы (банки, биржи, страховщик,
+    холдинг) — у каждого свой шаблон: индивидуальные строки + общий блок
+    сектора. Подписи из общего каталога предпочтительнее банковских
+    («P/E», а не «PE»). Энергетика и остальные компании используют общий
+    каталог (METRICS).
     """
-    if sector == SECTOR_BANK:
-        defs = [PARSING_BY_KEY[key] for key in BANK_TEMPLATE]
-    elif sector == SECTOR_EXCHANGE:
-        defs = [
-            METRICS_BY_KEY.get(key) or PARSING_BY_KEY[key]
-            for key in EXCHANGE_TEMPLATE
-        ]
-    else:
-        defs = METRICS
+    template = SECTOR_TEMPLATES.get(sector)
+    defs = [_fin_metric(key) for key in template] if template else METRICS
     return [
         {
             "key": metric.key,

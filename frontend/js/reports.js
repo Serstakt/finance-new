@@ -778,8 +778,12 @@
     const columns = Array.isArray(detail.columns) ? detail.columns : [];
     const docs = Array.isArray(detail.documents) ? detail.documents : [];
     const subtitleParts = [];
-    if (detail.sector === 'bank') subtitleParts.push('банковский сектор');
-    if (detail.sector === 'exchange') subtitleParts.push('биржа');
+    // Сектор и подтипы финансового сектора (см. SECTOR_* в
+    // report_metrics_service.py): состав строк таблицы подтипа.
+    if (detail.sector === 'bank') subtitleParts.push('банки');
+    if (detail.sector === 'exchange') subtitleParts.push('биржи');
+    if (detail.sector === 'insurance') subtitleParts.push('страховщик');
+    if (detail.sector === 'holding') subtitleParts.push('холдинг');
     if (detail.sector === 'energy') subtitleParts.push('Энергетика');
     if (docs.length) subtitleParts.push(`документов: ${docs.length}`);
     if (columns.length) subtitleParts.push(`периодов: ${columns.length}`);
