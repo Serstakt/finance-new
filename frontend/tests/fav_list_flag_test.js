@@ -47,6 +47,10 @@ const sandbox = {
   console, setTimeout, clearTimeout, Promise, JSON, Object, Array, String, fetch,
   localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
   log: () => {},
+  // Офлайн-индикатор из state.js (noteDbFailure/noteDbRecover) в песочнице
+  // не нужен — тест проверяет сетевой вызов, а не баннер
+  noteDbFailure: () => {},
+  noteDbRecover: () => {},
   // Заглушка сети объявлена в Node-скоупе: замыкание на flagRequests из vm-
   // контекста не работает (там свободные переменные резолвятся глобалом).
   fetchWithTimeout: async (url, opts) => {

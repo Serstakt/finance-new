@@ -38,6 +38,11 @@ window.CACHE_DURATION = 120 * 1000;
 // ОДНИМ батч-запросом (/api/prices/batch), а на бэкенде акции TQBR идут
 // одним снапшотом доски ISS — частота опроса безопасна и для MOEX.
 window.AUTO_REFRESH_INTERVAL = 15 * 1000;
+// Минимальный интервал фронтенд-проверки алертов (syncAlertsWithDb в ui.js).
+// Бэкенд и так проверяет активные алерты фоновым циклом раз в минуту
+// (alert_service.py CHECK_INTERVAL_SECONDS = 60), поэтому «по горячим следам»
+// после полного рендера дёргаем POST /api/alerts/check не чаще этого периода.
+window.ALERT_CHECK_INTERVAL = 60 * 1000;
 window.ALERTS_KEY = 'price_alerts';
 
 // Флажки избранного: иконка — bookmark lucide (https://lucide.dev/icons/bookmark),
@@ -141,6 +146,80 @@ window.appState = {
 // Ключ для appState.notes: заметка привязана к паре (список, тикер),
 // поэтому в разных списках у одного тикера могут быть разные тезисы.
 window.noteKey = function(listId, symbol) { return `${listId}|${symbol}`; };
+
+// === НЕСОХРАНЁННЫЕ ЗАМЕТКИ (метки «грязных» ключей) ===
+// Ключи «list_id|SYMBOL», чей ввод ещё не дошёл до БД (дебаунс 650 мс в
+// notesOnInput либо POST setNoteInDb ещё в полёте). Прунеры снимков БД
+// (loadNotesFromDb, syncListWithDb) такие ключи не удаляют и не перетирают:
+// снимок сервера старше локального ввода, и стирание до завершения сохранения
+// теряло бы набранный текст. Метки ставит/снимает ui.js (notesOnInput/notesDoSave).
+window.__notesPendingKeys = window.__notesPendingKeys || new Set();
+
+// === ОФЛАЙН-ИНДИКАТОР БД ===
+// Раньше отказ load*FromDb/syncListWithDb писался только в скрытый debug-лог:
+// пустой список при недоступном бэкенде был неотличим от настоящего пустого,
+// и пользователь не получал ни одного сигнала. Счётчик неудач подряд + баннер:
+// одиночный сбой (моргнула сеть) не шумит, устойчивая недоступность видна
+// сразу; исчезает после первой успешной операции (noteDbRecover), при офлайне
+// автоповтор раз в 30 с (тот же цикл пересинхронизации, что у входа в раздел).
+window.__dbOfflineStreak = 0;
+window.__dbOfflineRetryTimer = null;
+
+window.showDbOfflineBanner = function() {
+  if (document.getElementById('db-offline-banner')) return;
+  const el = document.createElement('div');
+  el.id = 'db-offline-banner';
+  el.setAttribute('role', 'alert');
+  el.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);'
+    + 'z-index:10000;background:#b71c1c;color:#fff;padding:8px 14px;border-radius:6px;'
+    + 'font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;gap:10px;'
+    + 'align-items:center;max-width:min(90vw,640px);';
+  const text = document.createElement('span');
+  text.textContent = 'Офлайн: не удалось загрузить данные с сервера — показаны локальные копии, изменения могут не сохраниться.';
+  const btn = document.createElement('button');
+  btn.type = 'button';
+  btn.textContent = 'Повторить';
+  btn.style.cssText = 'background:rgba(255,255,255,.15);color:#fff;'
+    + 'border:1px solid rgba(255,255,255,.4);border-radius:4px;padding:3px 10px;'
+    + 'cursor:pointer;font-size:12px;white-space:nowrap;';
+  btn.addEventListener('click', () => {
+    if (typeof window.resyncWatchlistFromDb === 'function') window.resyncWatchlistFromDb();
+  });
+  el.appendChild(text);
+  el.appendChild(btn);
+  document.body.appendChild(el);
+};
+
+window.hideDbOfflineBanner = function() {
+  const el = document.getElementById('db-offline-banner');
+  if (el && el.parentNode) el.parentNode.removeChild(el);
+};
+
+// Отметка неудачного обращения к БД. context — сообщение для debug-лога.
+window.noteDbFailure = function(context) {
+  window.__dbOfflineStreak++;
+  if (window.__dbOfflineStreak >= 2) {
+    window.showDbOfflineBanner();
+    if (!window.__dbOfflineRetryTimer) {
+      window.__dbOfflineRetryTimer = setInterval(() => {
+        if (typeof window.resyncWatchlistFromDb === 'function') window.resyncWatchlistFromDb();
+      }, 30000);
+    }
+  }
+  if (context && typeof log === 'function') log(context, 'error');
+};
+
+// Отметка успешного обращения к БД: снимает офлайн-состояние и автоповтор.
+window.noteDbRecover = function() {
+  if (window.__dbOfflineStreak) {
+    window.__dbOfflineStreak = 0;
+    window.hideDbOfflineBanner();
+  }
+  if (window.__dbOfflineRetryTimer) {
+    clearInterval(window.__dbOfflineRetryTimer);
+    window.__dbOfflineRetryTimer = null;
+  }
+};
 
 // === ФУНКЦИИ СОСТОЯНИЯ ===
 // appState — только кэш в памяти. В него попадают данные из БД (syncListWithDb,
@@ -268,6 +347,7 @@ window.syncListWithDb = async function(listId) {
     const res = await fetchWithTimeout(`${API_BASE}/api/watchlist/${encodeURIComponent(listId)}`, {}, 15000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    window.noteDbRecover();
     const list = appState.lists[listId];
     if (!list) return;
     const dbSymbols = data.symbols || [];
@@ -318,11 +398,15 @@ window.syncListWithDb = async function(listId) {
         } else if (prev) {
           delete appState.favorites[sym]; flagsChanged = true;
         }
-        // заметка элемента этого списка (ключ list_id|SYMBOL)
+        // заметка элемента этого списка (ключ list_id|SYMBOL). Ключ с
+        // несохранённым вводом (__notesPendingKeys) не трогаем: локальный
+        // текст новее снимка БД, сохранение ещё в полёте
         const nk = noteKey(listId, sym);
         const dbNote = it.note || null;
-        if (dbNote) appState.notes[nk] = dbNote;
-        else delete appState.notes[nk];
+        if (!window.__notesPendingKeys.has(nk)) {
+          if (dbNote) appState.notes[nk] = dbNote;
+          else delete appState.notes[nk];
+        }
       }
       if (flagsChanged) rebuildFavoriteLists();
       // collapsed разделов из БД перезаписывают локальный список
@@ -345,7 +429,7 @@ window.syncListWithDb = async function(listId) {
     if (typeof populateListSelector === 'function') populateListSelector();
     if (typeof log === 'function') log(`Список "${list.name}" загружен из БД (${list.tickers.length} эл.)`, 'info');
   } catch (e) {
-    if (typeof log === 'function') log('Не удалось загрузить watchlist из БД: ' + e.message, 'error');
+    window.noteDbFailure('Не удалось загрузить watchlist из БД: ' + e.message);
   }
 };
 
@@ -356,6 +440,7 @@ window.loadListNamesFromDb = async function() {
     const res = await fetchWithTimeout(`${API_BASE}/api/watchlists`, {}, 15000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    window.noteDbRecover();
     const names = data.lists || {};
     // Счётчики тикеров по спискам из БД: состав (symbols) подтягивается только
     // для активного списка, поэтому для остальных списков счётчик в селекторе
@@ -439,7 +524,7 @@ window.loadListNamesFromDb = async function() {
     }
     return names;
   } catch (e) {
-    if (typeof log === 'function') log('Не удалось загрузить названия списков из БД: ' + e.message, 'error');
+    window.noteDbFailure('Не удалось загрузить названия списков из БД: ' + e.message);
     return {};
   }
 };
@@ -679,9 +764,10 @@ window.setFlagInDb = async function(listId, symbol, color) {
     }, 15000);
     if (res.status === 404) return true; // элемента нет в этом списке — не ошибка
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    window.noteDbRecover();
     return true;
   } catch (e) {
-    if (typeof log === 'function') log('Не удалось сохранить флажок в БД: ' + e.message, 'error');
+    window.noteDbFailure('Не удалось сохранить флажок в БД: ' + e.message);
     return false;
   }
 };
@@ -697,9 +783,10 @@ window.setCollapsedInDb = async function(listId, sectionSymbol, collapsed) {
     }, 15000);
     if (res.status === 404) return true;
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    window.noteDbRecover();
     return true;
   } catch (e) {
-    if (typeof log === 'function') log('Не удалось сохранить состояние раздела в БД: ' + e.message, 'error');
+    window.noteDbFailure('Не удалось сохранить состояние раздела в БД: ' + e.message);
     return false;
   }
 };
@@ -719,9 +806,10 @@ window.setNoteInDb = async function(listId, symbol, note) {
     }, 15000);
     if (res.status === 404) return true; // элемента нет в этом списке — не ошибка
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    window.noteDbRecover();
     return true;
   } catch (e) {
-    if (typeof log === 'function') log('Не удалось сохранить заметку в БД: ' + e.message, 'error');
+    window.noteDbFailure('Не удалось сохранить заметку в БД: ' + e.message);
     return false;
   }
 };
@@ -745,9 +833,10 @@ window.setActiveSymbolInDb = async function(listId, symbol, immediate) {
         body: JSON.stringify({ list_id: listId, symbol: symbol || null })
       }, 15000);
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      window.noteDbRecover();
       return true;
     } catch (e) {
-      if (typeof log === 'function') log('Не удалось сохранить выбранный тикер в БД: ' + e.message, 'error');
+      window.noteDbFailure('Не удалось сохранить выбранный тикер в БД: ' + e.message);
       return false;
     }
   };
@@ -792,6 +881,7 @@ window.loadFlagsFromDb = async function() {
     const res = await fetchWithTimeout(`${API_BASE}/api/watchlist-flags`, {}, 15000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    window.noteDbRecover();
     const flags = data.flags || {};
     let changed = false;
     for (const [key, color] of Object.entries(flags)) {
@@ -813,8 +903,9 @@ window.loadFlagsFromDb = async function() {
     }
     return flags;
   } catch (e) {
-    if (typeof log === 'function') log('Не удалось загрузить флажки из БД: ' + e.message, 'error');
-    return {};
+    // null (а не {}) — отказ БД не должен выглядеть как «флажков нет»
+    window.noteDbFailure('Не удалось загрузить флажки из БД: ' + e.message);
+    return null;
   }
 };
 
@@ -826,23 +917,28 @@ window.loadNotesFromDb = async function() {
     const res = await fetchWithTimeout(`${API_BASE}/api/watchlist-notes`, {}, 15000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
+    window.noteDbRecover();
     const notes = data.notes || {};
     let changed = false;
     // Сначала убираем локальные записи для обычных списков, которых больше
     // нет в БД (источник истины — БД; заметки могли быть удалены на другом
     // устройстве). Ключ имеет вид list_id|SYMBOL, '|' не встречается в id.
+    // Ключи с несохранённым вводом (__notesPendingKeys) НЕ трогаем: их текст
+    // новее снимка БД, а сохранение (дебаунс 650 мс / POST) ещё в полёте.
     for (const key of Object.keys(appState.notes)) {
       const sep = key.indexOf('|');
       if (sep === -1) continue;
       const listId = key.slice(0, sep);
       if (listId.startsWith('fav_')) continue;
-      if (!(key in notes)) { delete appState.notes[key]; changed = true; }
+      if (!(key in notes) && !window.__notesPendingKeys.has(key)) { delete appState.notes[key]; changed = true; }
     }
     for (const [key, note] of Object.entries(notes)) {
       const sep = key.indexOf('|');
       if (sep === -1) continue;
       const listId = key.slice(0, sep);
       if (listId.startsWith('fav_')) continue; // служебные списки — производные
+      // Локальный ввод новее снимка БД — не перетираем его серверным значением
+      if (window.__notesPendingKeys.has(key)) continue;
       if (appState.notes[key] !== note) {
         appState.notes[key] = note;
         changed = true;
@@ -853,8 +949,9 @@ window.loadNotesFromDb = async function() {
     }
     return notes;
   } catch (e) {
-    if (typeof log === 'function') log('Не удалось загрузить заметки из БД: ' + e.message, 'error');
-    return {};
+    // null (а не {}) — чтобы вызывающий код отличал отказ БД от «заметок нет»
+    window.noteDbFailure('Не удалось загрузить заметки из БД: ' + e.message);
+    return null;
   }
 };
 

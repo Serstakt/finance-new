@@ -2512,6 +2512,7 @@
   // последнюю свечу. Дельта легенды берётся из той же ручки (dailyQuote),
   // так что цена и изменение рядом всегда про одну и ту же котировку.
   let listPrices = new Map(); // тикер (normalizeTicker) -> цена из строки списка
+  let listQuotes = new Map(); // тикер (normalizeTicker) -> {changeValue, changeDay} из того же батча
 
   // ru-формат числа как в списке (ui.js formatNumber): запятая, фикс. знаки
   const fmtListNum = (n, decimals) => Number(n).toLocaleString('ru-RU',
@@ -2549,6 +2550,10 @@
       .then(r => r.json())
       .then(data => {
         if (data && !data.error && isQuoteTickerCurrent(ticker)) {
+          // Ответ кладём в общий кэш цен (ticker_cache): строка списка этого
+          // тикера возьмёт данные через fetchTickerData оттуда, а не пойдёт
+          // вторым запросом на ту же ручку
+          if (typeof window.cacheTickerData === 'function') window.cacheTickerData(ticker, data);
           dailyQuoteTicker = ticker;
           dailyQuote = {
             changeValue: Number.isFinite(Number(data.changeValue)) ? Number(data.changeValue) : null,
@@ -2582,18 +2587,38 @@
     });
   };
 
-  // Приём цен отрисованного списка (ui.js render): карта тикер -> цена.
-  // Заменяем карту целиком — тикеры, ушедшие из списка, теряют привязку и
-  // снова показывают close последней свечи. Цена активного тикера
-  // применяется сразу, не дожидаясь следующего тика поллинга.
+  // Приём цен отрисованного списка (ui.js render): карта тикер -> цена и
+  // карта тикер -> официальная дельта из того же батча /api/prices/batch.
+  // Заменяем карты целиком — тикеры, ушедшие из списка, теряют привязку и
+  // снова показывают close последней свечи. Цена и котировка активного
+  // тикера применяются сразу, не дожидаясь следующего тика поллинга.
+  // Дельта из батча закрывает и расхождение источников: список и легенда
+  // показывают один снимок, отдельный запрос fetchSymbolQuote для тикеров
+  // списка больше не нужен (он остаётся для тикеров вне списка).
   window.wlChartApplyListPrices = function (prices) {
     if (!prices) return;
     const next = new Map();
+    const nextQuotes = new Map();
     for (const [sym, data] of Object.entries(prices)) {
       const n = Number(data && data.price);
       if (Number.isFinite(n) && n > 0) next.set(normalizeTicker(sym), n);
+      if (data && (Number.isFinite(Number(data.changeValue)) || Number.isFinite(Number(data.changeDay)))) {
+        nextQuotes.set(normalizeTicker(sym), {
+          changeValue: Number.isFinite(Number(data.changeValue)) ? Number(data.changeValue) : null,
+          changeDay: Number.isFinite(Number(data.changeDay)) ? Number(data.changeDay) : null,
+        });
+      }
     }
     listPrices = next;
+    listQuotes = nextQuotes;
+    // Котировка активного тикера приехала со списком — применяем сразу.
+    // dailyQuoteTicker сохраняет защиту от гонки смены тикера, как и у
+    // ответа fetchSymbolQuote
+    if (lastTicker != null && listQuotes.has(lastTicker)) {
+      dailyQuoteTicker = lastTicker;
+      dailyQuote = listQuotes.get(lastTicker);
+      updateSymbolQuote(chartInstance ? chartInstance.getDataList() : []);
+    }
     if (lastTicker == null || !listPrices.has(lastTicker)) return;
     // Перечитываем легенду и плашку целиком: свеча подтянута к цене строки,
     // «Закр»/OHLC и позиция пунктира должны обновиться сразу, а не на
@@ -2745,9 +2770,12 @@
       // её (свеча ещё формируется) и всё, что новее. Чужой пояс даёт
       // смещение на день — безвредно, лишняя свеча отфильтруется ниже.
       const from = fmtDay(new Date(lastTs));
-      // Дельта легенды держится в одном темпе со списком: котировка
-      // официальной дельты запрашивается тем же тиком, что и свечи
-      fetchSymbolQuote(ticker);
+      // Дельта легенды держится в одном темпе со списком: для тикеров списка
+      // котировка уже приехала батчем цен (wlChartApplyListPrices) — отдельный
+      // запрос на каждый тик не нужен (для Binance он был каждые 5 с поверх
+      // батча списка раз в 15 с). fetchSymbolQuote остаётся для тикеров вне
+      // списка (введённых в шапке графика) — там батч не приходит.
+      if (!listQuotes.has(ticker)) fetchSymbolQuote(ticker);
       const url = `${API_BASE}/api/candles/${encodeURIComponent(ticker)}`
         + `?interval=${interval}&from=${from}`;
       const response = await window.fetchWithTimeout(url, {}, 30000);
@@ -2804,6 +2832,27 @@
       if (document.hidden || !el || el.offsetParent === null) return;
       pollOnce(ticker, interval);
     }, period);
+  };
+
+  // === ЖИЗНЕННЫЙ ЦИКЛ ТАЙМЕРОВ ГРАФИКА (navigateTo в main.js) ===
+  // Раньше поллинг свечей и секундный отсчёт жили всю жизнь вкладки: тики на
+  // других страницах лишь пропускались, но setInterval не снимался. Уход с
+  // раздела watchlist теперь останавливает оба таймера, возврат — перезапускает.
+  window.wlChartSuspend = function () {
+    stopPolling();
+    if (countdownTimer != null) { clearInterval(countdownTimer); countdownTimer = null; }
+    renderCountdown(); // секция уже скрыта — мгновенно спрячет отсчёт и плашку цены
+  };
+  window.wlChartResume = function () {
+    startCountdownTimer();
+    renderCountdown();
+    // Поллинг перезапускаем при живом графике: тики сами подавляются, пока
+    // раздел/вкладка не видны (guard в колбэке startPolling), так что запуск
+    // «на всякий случай» безопасен. lastTs/lastTicker сохранены — pollOnce
+    // продолжит с той же последней свечи.
+    if (lastTicker != null && currentInterval && chartInstance) {
+      startPolling(lastTicker, currentInterval);
+    }
   };
 
   // ---- Догрузка истории при скролле влево (как в TradingView) ----
@@ -2902,10 +2951,12 @@
     }
 
     // Дельта для легенды — из ручки списка (см. блок над updateSymbolQuote):
-    // прежняя котировка сбрасывается сразу, свежая придёт параллельно свечам
+    // прежняя котировка сбрасывается сразу, свежая придёт параллельно свечам.
+    // Тикер из списка получит её батчем (listQuotes); запрос нужен только
+    // для тикера вне списка.
     dailyQuote = null;
     dailyQuoteTicker = null;
-    fetchSymbolQuote(ticker);
+    if (!listQuotes.has(ticker)) fetchSymbolQuote(ticker);
 
     try {
       // Оконная загрузка: последний экран истории (~600 баров) через
@@ -4965,8 +5016,12 @@
     buildDrawSettings();
     syncUndoButtons(); // стеки пусты — стрелки в шапке приглушены
     // Отсчёт до закрытия бара: тикает раз в секунду, но пишет в DOM
-    // только когда есть живая свеча и раздел виден (renderCountdown)
-    startCountdownTimer();
+    // только когда есть живая свеча и раздел виден (renderCountdown).
+    // Стартуем сразу лишь при открытии на watchlist: navigateTo на другие
+    // страницы останавливает таймер (wlChartSuspend), на watchlist —
+    // перезапускает (wlChartResume); раньше setInterval жил всю жизнь
+    // вкладки независимо от активной страницы.
+    if (sessionStorage.getItem('activePage') === 'watchlist') startCountdownTimer();
     renderCountdown();
     // Сброс вида (двойной клик / правый клик → «Reset chart»), захват
     // кисти/измерителя и диалог настроек — слушатели защищены от

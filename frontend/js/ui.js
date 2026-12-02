@@ -390,10 +390,23 @@ window.renderNotesTab = function(symbol) {
   const editable = valid;
 
   const raw = valid ? String(appState.notes[key] || '') : '';
+  const st = window.__notesEditorState;
+  // Смена тикера при незавершённом сохранении: сериализуем СТАРОЕ полотно
+  // (оно ещё не перезагружено) до подмены содержимого — иначе ввод, набранный
+  // в окно дебаунса, пропадает вместе со старым ключом. Флаг force — для
+  // случая «дебаунс уже отработал, POST провалился»: html === st.value, без
+  // force повтор вышел бы на «ничего не изменилось». Без изменений notesDoSave
+  // — no-op, лишней записи в БД не будет.
+  if (st && st.key && st.key !== key
+      && (window.__notesSaveTimer != null || window.__notesPendingKeys.has(st.key))) {
+    const force = window.__notesSaveTimer == null;
+    clearTimeout(window.__notesSaveTimer);
+    window.__notesSaveTimer = null;
+    window.notesDoSave(force);
+  }
   // Повторная отрисовка списка (обновление цен, флажки, сворачивание) не должна
   // перезаписывать полотно, если открыта та же заметка и источник не менялся:
   // иначе сбрасывались бы курсор/выделение, история undo и несохранённый ввод.
-  const st = window.__notesEditorState;
   const sameNote = !!(st && st.key === key && st.raw === raw);
 
   if (!sameNote) {
@@ -467,7 +480,11 @@ function getNotesSerialize(editor) {
 // Автосохранение из WYSIWYG-полотна заметок: пользователь печатает/форматирует —
 // изменения пишутся в кэш appState.notes и в БД (setNoteInDb) с дебаунсом.
 // Пустой текст очищает заметку. Ctrl+S сохраняет немедленно.
-let __notesSaveTimer = null;
+// Таймер дебаунса — window-глобал (как __alertSyncTimer): на него завязаны
+// флаши при смене тикера/скрытии вкладки, а vm-срезы интеграционных тестов
+// (frontend/tests/fav_list_note_test.js) резолвят свободные переменные
+// через песочницу.
+window.__notesSaveTimer = null;
 
 function notesSetStatus(text, cls) {
   const el = document.getElementById('notes-editor-status');
@@ -476,14 +493,16 @@ function notesSetStatus(text, cls) {
   el.className = 'notes-status' + (cls ? ' ' + cls : '');
 }
 
-window.notesDoSave = async function() {
+window.notesDoSave = async function(force) {
   const editor = document.getElementById('notes-editor');
   const st = window.__notesEditorState;
   if (!editor || !st || !st.key) return;
   const quill = getNotesQuill();
   if (!quill && editor.classList.contains('disabled')) return;
   const html = getNotesSerialize(editor);
-  if (html === st.value) return; // ничего не изменилось
+  // force — повтор после неудачной записи: st.value уже равен html, без
+  // флага такой вызов вышел бы на «ничего не изменилось» и не повторил бы POST
+  if (html === st.value && !force) return; // ничего не изменилось
   st.value = html;
   // raw синхронизируем с локальным кэшем: следующая отрисовка списка увидит
   // тот же источник и не будет перезагружать полотно (курсор/история целы).
@@ -494,6 +513,8 @@ window.notesDoSave = async function() {
   const [listId] = st.key.split('|');
   const saved = await setNoteInDb(listId, st.symbol, html || null);
   if (saved) {
+    // Ввод дошёл до БД — метка «грязного» ключа больше не нужна
+    window.__notesPendingKeys.delete(st.key);
     notesSetStatus('Сохранено', 'saved');
     setTimeout(() => {
       const el = document.getElementById('notes-editor-status');
@@ -503,6 +524,15 @@ window.notesDoSave = async function() {
       }
     }, 2500);
   } else {
+    // БД недоступна: метку сохраняем (прунеры loadNotesFromDb/syncListWithDb
+    // не тронут локальный текст) и пробуем снова через 30 с, пока редактор
+    // остаётся на этой же заметке.
+    setTimeout(() => {
+      const cur = window.__notesEditorState;
+      if (cur && cur.key === st.key && window.__notesPendingKeys.has(st.key)) {
+        window.notesDoSave(true);
+      }
+    }, 30000);
     notesSetStatus('Не удалось сохранить в БД — изменения только локально', 'error');
   }
 };
@@ -510,8 +540,14 @@ window.notesDoSave = async function() {
 // Общий обработчик «изменение в полотне»: ставим автосохранение в очередь
 // с дебаунсом. Вызывается и Quill (text-change), и fallback-полотном.
 window.notesOnInput = function() {
-  clearTimeout(__notesSaveTimer);
-  __notesSaveTimer = setTimeout(() => notesDoSave(), 650);
+  // Ключ с несохранённым вводом помечается «грязным»: прунеры снимков БД
+  // (loadNotesFromDb/syncListWithDb в state.js) не удалят и не перетрут его,
+  // пока текст не дойдёт до БД — иначе набранное в окно дебаунса стиралось
+  // бы промежуточным render() (loadNotesFromDb может приехать посреди ввода).
+  const st = window.__notesEditorState;
+  if (st && st.key) window.__notesPendingKeys.add(st.key);
+  clearTimeout(window.__notesSaveTimer);
+  window.__notesSaveTimer = setTimeout(() => notesDoSave(), 650);
 };
 
 // Создание Quill-редактора. Тулбар — кастомная разметка из index.html;
@@ -558,9 +594,19 @@ function notesCreateQuill(editor) {
   quill.root.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 's') {
       e.preventDefault();
-      clearTimeout(__notesSaveTimer);
+      clearTimeout(window.__notesSaveTimer);
       notesDoSave();
     }
+  });
+  // Уход из полотна до истечения дебаунса — сохраняем сразу (как в fallback-
+  // редакторе ниже): меньше окно гонки с прунерами снимков БД и закрытием
+  // вкладки. Quill-тулбар не крадёт фокус (mousedown preventDefault в snow) —
+  // ложных blur при клике по кнопкам форматирования не будет.
+  quill.root.addEventListener('blur', () => {
+    if (window.__notesSaveTimer == null) return;
+    clearTimeout(window.__notesSaveTimer);
+    window.__notesSaveTimer = null;
+    notesDoSave();
   });
   return quill;
 }
@@ -584,12 +630,12 @@ function notesInitFallbackEditor(editor) {
   editor.addEventListener('keydown', (e) => {
     if ((e.ctrlKey || e.metaKey) && String(e.key).toLowerCase() === 's') {
       e.preventDefault();
-      clearTimeout(__notesSaveTimer);
+      clearTimeout(window.__notesSaveTimer);
       notesDoSave();
     }
   });
   editor.addEventListener('blur', () => {
-    clearTimeout(__notesSaveTimer);
+    clearTimeout(window.__notesSaveTimer);
     notesDoSave();
   });
 }
@@ -598,6 +644,18 @@ window.initNotesEditor = function() {
   const editor = document.getElementById('notes-editor');
   if (!editor || editor.dataset.initialized === '1') return;
   editor.dataset.initialized = '1';
+  // Скрытие/закрытие вкладки при незавершённом дебаунсе: флашим ввод, чтобы
+  // он не остался только в памяти (и не был снесён прунером при следующем
+  // заходе). Запрос может не успеть завершиться — страховкой остаётся метка
+  // в __notesPendingKeys, которую прунеры state.js уважают.
+  const flushPendingNotes = () => {
+    if (window.__notesSaveTimer == null) return;
+    clearTimeout(window.__notesSaveTimer);
+    window.__notesSaveTimer = null;
+    window.notesDoSave();
+  };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushPendingNotes(); });
+  window.addEventListener('pagehide', flushPendingNotes);
   if (typeof window.Quill === 'function') {
     try {
       notesCreateQuill(editor);
@@ -1156,6 +1214,11 @@ window.resolveSectionDrop = function(headerNode, followers) {
 // закрытие пикера цветов), не дёргали /api/prices для каждого тикера списка.
 window.__lastRenderData = null;
 window.__lastRenderAt = 0;
+// Порядковый номер запуска render(): guard от «отставших» рендеров. Прежняя
+// проверка ловила только смену списка, а два параллельных рендера одного
+// списка были last-writer-wins: рендер, стартовавший раньше и завершившийся
+// позже, перезаписывал __lastRenderData более старыми ценами.
+window.__renderSeq = 0;
 
 // True, если можно перерисовать список из кэша цен, не обращаясь к API:
 // тот же список, данные свежие (не старше TTL кэша) и все тикеры уже известны.
@@ -1170,6 +1233,7 @@ window.render = async function() {
   const currentList = getCurrentList();
   const container = document.getElementById('ticker-list');
   if (!container) return;
+  const mySeq = ++window.__renderSeq;
   populateListSelector();
 
   // Список полностью сменился — сбрасываем кэш DOM-узлов (старые узлы относятся
@@ -1180,7 +1244,11 @@ window.render = async function() {
     container.innerHTML = '';
   }
 
-  const symbols = currentList.tickers.filter(s => !s.startsWith('SECTION:'));
+  // Снимок состава до await: состав списка может измениться в полёте запроса
+  // (добавили тикер), а сортировка/отрисовка должны увидеть согласованный
+  // набор «состав + данные», а не смесь старого и нового.
+  const tickersSnapshot = currentList.tickers.slice();
+  const symbols = tickersSnapshot.filter(s => !s.startsWith('SECTION:'));
   let dataMap = {};
   let lightweightRender = false;
 
@@ -1199,16 +1267,17 @@ if (window.canRenderWithoutPrices(currentList)) {
    const results = await Promise.all(symbols.map(sym => fetchTickerData(sym)));
     symbols.forEach((sym, i) => { dataMap[sym] = results[i]; });
 
-    // Пока ждали ответа API, пользователь мог переключить список — не рисуем
-    // устаревшие данные в чужой DOM (иначе цены «переехали» бы между списками).
-    if (window.__rowsCache.listId !== appState.activeListId) return;
+    // Пока ждали ответа API, успел запуститься более новый render() (смена
+    // списка, клик, автообновление) — этот результат устарел: не рисуем его
+    // в DOM и не кладём в кэш последнего рендера.
+    if (mySeq !== window.__renderSeq) return;
 
     // Обновляем кэш данных для лёгкой перерисовки (см. canRenderWithoutPrices)
     window.__lastRenderData = Object.assign({}, dataMap);
     window.__lastRenderAt = Date.now();
   }
 
-  const sortedList = sortList(currentList.tickers, dataMap);
+  const sortedList = sortList(tickersSnapshot, dataMap);
 
   if (!lightweightRender && sortedList.length > 0 && !currentList.activeSymbol) {
     const firstTicker = sortedList.find(s => !s.startsWith('SECTION:'));
@@ -1259,12 +1328,17 @@ if (window.canRenderWithoutPrices(currentList)) {
     cursor = prev;
   }
 
-  // Проверка алертов на бэкенде «по горячим следам» — ОДИН раз за перерисовку
-  // (раньше таймер перезапускался из каждой строки). Фоновый цикл сервера
-  // делает то же самое каждые 60 с, но при открытом терминале реакция мгновенна.
-  // Только на обычном рендере: лёгкая перерисовка (флажок избранного) не должна
-  // порождать лишний запрос проверки алертов.
-  if (!lightweightRender && symbols.some(s => dataMap[s] && dataMap[s].price)) {
+  // Проверка алертов «по горячим следам» — не чаще раза в ALERT_CHECK_INTERVAL
+  // (60 с, state.js): полный рендер бывает каждые ~15 с (автообновление цен),
+  // и прежний запуск на каждом рендере дёргал POST /api/alerts/check в четыре
+  // раза чаще фонового цикла бэкенда (60 с), при этом сервер запрашивал цены
+  // для проверки повторно — сразу после того, как фронт уже получил их батчем.
+  // Фоновый цикл срабатывает и при закрытой вкладке; фронтовый вызов нужен
+  // только для мгновенного звука/тоста при открытом терминале. Только на
+  // обычном рендере: лёгкая перерисовка (флажок избранного) не порождает
+  // лишний запрос проверки алертов.
+  if (!lightweightRender && symbols.some(s => dataMap[s] && dataMap[s].price)
+      && Date.now() - (window.__lastAlertCheckAt || 0) >= (window.ALERT_CHECK_INTERVAL || 60000)) {
     clearTimeout(window.__alertSyncTimer);
     window.__alertSyncTimer = setTimeout(() => { syncAlertsWithDb(); }, 1500);
   }
@@ -2098,6 +2172,9 @@ window.deleteAlertById = async function(alertId, symbol) {
 // выполняется на сервере (фоновый цикл + этот же endpoint), поэтому здесь мы
 // только запрашиваем принудительную проверку и «озвучиваем» новые срабатывания.
 window.syncAlertsWithDb = async function() {
+  // Метка времени сразу: render() сравнивает с ALERT_CHECK_INTERVAL, повторный
+  // рендер до завершения запроса не должен запланировать второй проверки
+  window.__lastAlertCheckAt = Date.now();
   try {
     const res = await fetchWithTimeout(`${API_BASE}/api/alerts/check`, { method: 'POST' }, 20000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);

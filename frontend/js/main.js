@@ -71,6 +71,17 @@ document.addEventListener('DOMContentLoaded', async () => {
   navigateTo(savedPage);
 });
 
+// Пересинхронизация данных раздела из БД: названия списков -> флажки -> заметки
+// -> состав/выбор активного списка. Единая точка для входа в watchlist
+// (navigateTo) и автоповтора офлайн-баннера (noteDbFailure в state.js) —
+// раньше цепочка дублировалась, и повтор офлайна пришлось бы писать второй раз.
+window.resyncWatchlistFromDb = async function() {
+  await loadListNamesFromDb();
+  await loadFlagsFromDb();
+  await loadNotesFromDb();
+  await syncListWithDb(appState.activeListId);
+};
+
 window.navigateTo = function(pageName) {
   sessionStorage.setItem('activePage', pageName);
   document.querySelectorAll('.page').forEach(page => page.classList.remove('active'));
@@ -82,12 +93,22 @@ window.navigateTo = function(pageName) {
     if (btn.dataset.page === pageName) btn.classList.add('active');
   });
 
+  // Уход с раздела watchlist: останавливаем таймеры графика (поллинг свечей и
+  // секундный отсчёт) — раньше setInterval тикали всю жизнь вкладки, тики на
+  // других страницах лишь пропускались, но таймеры не снимались.
+  if (pageName !== 'watchlist' && typeof window.wlChartSuspend === 'function') {
+    window.wlChartSuspend();
+  }
+
   if (pageName === 'watchlist') {
     render();
     // При открытии раздела названия и тикеры списков подтягиваются из БД,
     // а не из localStorage. Флажки (избранное) и заметки — тоже из БД
     // (watchlist_items.flag_color / watchlist_items.note).
-    loadListNamesFromDb().then(loadFlagsFromDb).then(loadNotesFromDb).then(() => syncListWithDb(appState.activeListId));
+    resyncWatchlistFromDb();
+    // Возврат на раздел: перезапуск таймеров графика (wlChartSuspend снял их
+    // при уходе; при первом открытии — идемпотентно)
+    if (typeof window.wlChartResume === 'function') window.wlChartResume();
     const currentList = getCurrentList();
     if (currentList.activeSymbol && !currentList.activeSymbol.startsWith('SECTION:')) {
       // createChart идемпотентна (wlChartIsCurrent): повтор вызова при показе
