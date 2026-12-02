@@ -182,6 +182,9 @@
     if (metric.unit === 'share') return '₽/акция';
     if (metric.unit === 'pct') return '%';
     if (metric.unit === 'x') return '×';
+    // Натуральные показатели (мощность, выработка, персонал…): единицы
+    // входят в подпись строки («Установл. мощность, ГВт»).
+    if (metric.unit === 'count') return '';
     for (let i = 0; i < columns.length; i += 1) {
       const cell = cellForMetric(metric.key, columns[i]);
       if (cell) return cell.u === 'bn' ? 'млрд ₽' : 'как в отчёте';
@@ -249,6 +252,17 @@
     if (metricKey === 'ps') {
       const revenue = pick('revenue');
       if (revenue && revenue.v !== 0) return { v: capBn / (revenue.v * factor), u: 'x' };
+      return null;
+    }
+    // Энергетика: P/FCF и доходность FCF — как P/S, но от годового FCF.
+    if (metricKey === 'p_fcf') {
+      const fcf = pick('fcf');
+      if (fcf && fcf.v !== 0) return { v: capBn / (fcf.v * factor), u: 'x' };
+      return null;
+    }
+    if (metricKey === 'fcf_yield') {
+      const fcf = pick('fcf');
+      if (fcf && fcf.v !== 0) return { v: (fcf.v * factor) / capBn * 100, u: 'pct' };
       return null;
     }
     return null;
@@ -778,13 +792,19 @@
     const columns = Array.isArray(detail.columns) ? detail.columns : [];
     const docs = Array.isArray(detail.documents) ? detail.documents : [];
     const subtitleParts = [];
-    // Сектор и подтипы финансового сектора (см. SECTOR_* в
-    // report_metrics_service.py): состав строк таблицы подтипа.
+    // Сектор и подтипы финансового сектора, подгруппы энергетики
+    // (см. SECTOR_* в report_metrics_service.py): состав строк таблицы.
     if (detail.sector === 'bank') subtitleParts.push('банки');
     if (detail.sector === 'exchange') subtitleParts.push('биржи');
     if (detail.sector === 'insurance') subtitleParts.push('страховщик');
     if (detail.sector === 'holding') subtitleParts.push('холдинг');
-    if (detail.sector === 'energy') subtitleParts.push('Энергетика');
+    if (detail.sector === 'energy_generation') {
+      subtitleParts.push('энергетика — электрогенерация');
+    }
+    if (detail.sector === 'energy_oilgas') subtitleParts.push('энергетика — нефтегаз');
+    if (detail.sector === 'energy_surgut') {
+      subtitleParts.push('энергетика — Сургутнефтегаз (без EBITDA)');
+    }
     if (docs.length) subtitleParts.push(`документов: ${docs.length}`);
     if (columns.length) subtitleParts.push(`периодов: ${columns.length}`);
     if (!detail.ticker || detail.ticker === '__orphans__') {
@@ -1404,7 +1424,8 @@
   window.reportsFormatChange = formatChange;
   window.reportsChangeFor = changeFor;
   window.reportsCanChangeView = canChangeView;
-  // Мультипликатор по текущей капитализации (pe/pb/ev_ebitda/ps) — для тестов.
+  // Мультипликатор по текущей капитализации (pe/pb/ev_ebitda/ps/p_fcf/
+  // fcf_yield) — для тестов.
   window.reportsMarketCell = marketCell;
   // Резолвер ячейки (отчёт → живая капитализация) и сеттер капитализации —
   // для тестов строки «Капитализация».

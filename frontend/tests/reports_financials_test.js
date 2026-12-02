@@ -137,6 +137,19 @@ const peBank = R.reportsMarketCell('pe', {
 assert(Math.abs(peBank.v - 6230 / (200 * 4)) < 1e-9,
   'у банка P/E считается от прибыли акционерам');
 
+// Энергетика: P/FCF и доходность FCF — от годового FCF, как P/S от выручки.
+const fcfColumn = { kind: 'quarter', values: { fcf: { v: 500, u: 'bn' } } };
+const pFcfQ = R.reportsMarketCell('p_fcf', fcfColumn, CAP);
+assert(Math.abs(pFcfQ.v - 6230 / (500 * 4)) < 1e-9 && pFcfQ.u === 'x',
+  'P/FCF квартала: капитализация / (FCF × 4)');
+const fcfYieldQ = R.reportsMarketCell('fcf_yield', fcfColumn, CAP);
+assert(Math.abs(fcfYieldQ.v - (500 * 4) / 6230 * 100) < 1e-9 && fcfYieldQ.u === 'pct',
+  'доходность FCF: годовой FCF / капитализация × 100');
+assert(R.reportsMarketCell('p_fcf', { kind: 'quarter', values: {} }, CAP) === null,
+  'нет FCF — P/FCF не выдумывается');
+assert(R.reportsMarketCell('fcf_yield', { kind: 'quarter', values: {} }, CAP) === null,
+  'нет FCF — доходность FCF не выдумывается');
+
 // === 4. Строка «Капитализация» (живое значение во всех колонках) ===
 const col2026 = { kind: 'quarter', values: { net_profit: { v: 100, u: 'bn' } } };
 const col2025 = { kind: 'quarter', values: { net_profit: { v: 90, u: 'bn' } } };

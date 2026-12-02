@@ -49,6 +49,9 @@ GROUP_PER_SHARE = "per_share"
 GROUP_CASHFLOW = "cashflow"
 GROUP_BALANCE = "balance"
 GROUP_RATIOS = "ratios"
+# Натуральные (физические) показатели: мощность, выработка, добыча —
+# из презентаций и годовых отчетов, в МСФО-таблицах их не бывает.
+GROUP_PHYSICAL = "physical"
 
 GROUP_LABELS = {
     GROUP_INCOME: "Прибыль и убытки",
@@ -56,6 +59,7 @@ GROUP_LABELS = {
     GROUP_CASHFLOW: "Денежный поток",
     GROUP_BALANCE: "Баланс",
     GROUP_RATIOS: "Мультипликаторы",
+    GROUP_PHYSICAL: "Натуральные показатели",
 }
 
 # =============================================================================
@@ -64,7 +68,7 @@ GROUP_LABELS = {
 # Набор строк таблицы зависит от сектора компании: у банка свои статьи
 # (ЧПД, комиссионные, резервы…), у остальных — общий шаблон. Сектор пока
 # определяется статичным списком тикеров Мосбиржи; расширяется по мере
-# необходимости (нефтегаз и прочие — следующие шаблоны).
+# необходимости.
 SECTOR_DEFAULT = "default"
 SECTOR_BANK = "bank"
 # Биржи: отчетность финансовая, как у банков (ЧПД, комиссионные), но есть
@@ -109,14 +113,39 @@ HOLDING_TICKERS = frozenset({
     "AFKS",            # АФК «Система» (диверсифицированный холдинг)
 })
 
-# Энергетика: свой сектор — как на smart-lab («Э/ГЕНЕРАЦИЯ» у Интер РАО),
-# но шаблон строк пока общий: статьи МСФО генерирующих компаний те же,
-# что у дефолтного каталога. Выделен ради подписи в интерфейсе и будущих
-# электроэнергетических строк (мощность, выработка, КИУМ) из презентаций.
-SECTOR_ENERGY = "energy"
+# Энергетика — сектор с подгруппами по типу бизнеса (как подтипы
+# финансового сектора): внутри сектора у генерации и нефтегаза свой набор
+# натуральных показателей (мощность, выработка, добыча), а строки денег —
+# общий блок энергетики (ENERGY_COMMON_KEYS). У Сургутнефтегаза EBITDA в
+# таблице нет (на smart-lab строки EBITDA/EV/EBITDA отсутствуют) — подгруппа
+# строится из общего блока без этих строк.
+SECTOR_ENERGY_GENERATION = "energy_generation"
 
-ENERGY_TICKERS = frozenset({
+# Электрогенерация: Интер РАО, РусГидро, Ленэнерго (ао/ап).
+ENERGY_GENERATION_TICKERS = frozenset({
     "IRAO",            # Интер РАО
+    "HYDR",            # РусГидро
+    "LSNG", "LSNGP",   # Ленэнерго (ао/ап)
+})
+
+# Нефтегаз: Газпром (ао/ап), ЛУКОЙЛ, Новатэк, Роснефть, СИБУР,
+# Транснефть (ап — единственный обращающийся выпуск).
+SECTOR_ENERGY_OILGAS = "energy_oilgas"
+
+ENERGY_OILGAS_TICKERS = frozenset({
+    "GAZP", "GAZPP",   # Газпром (ао/ап)
+    "LKOH",            # ЛУКОЙЛ
+    "NVTK",            # Новатэк
+    "ROSN",            # Роснефть
+    "SIBN",            # СИБУР Холдинг
+    "TRNFP",           # Транснефть (ап)
+})
+
+# Сургутнефтегаз (ао/ап): тот же нефтегазовый бизнес, но без EBITDA-строк.
+SECTOR_ENERGY_SURGUT = "energy_surgut"
+
+ENERGY_SURGUT_TICKERS = frozenset({
+    "SNGS", "SNGSP",   # Сургутнефтегаз (ао/ап)
 })
 
 # Признак банковской отчетности в распознанных колонках: если ЧПД
@@ -127,7 +156,8 @@ BANK_SENTINEL_METRIC = "net_interest_income"
 
 def sector_for_symbol(symbol: object) -> str:
     """Сектор компании по тикеру: банк, биржа, страховщик, холдинг,
-    энергетика или общий."""
+    подгруппа энергетики (генерация / нефтегаз / Сургутнефтегаз) или
+    общий."""
     value = str(symbol or "").strip().upper()
     code = value.split(":", 1)[1] if ":" in value else value
     if code in EXCHANGE_TICKERS:
@@ -136,17 +166,21 @@ def sector_for_symbol(symbol: object) -> str:
         return SECTOR_INSURANCE
     if code in HOLDING_TICKERS:
         return SECTOR_HOLDING
-    if code in ENERGY_TICKERS:
-        return SECTOR_ENERGY
+    if code in ENERGY_GENERATION_TICKERS:
+        return SECTOR_ENERGY_GENERATION
+    if code in ENERGY_OILGAS_TICKERS:
+        return SECTOR_ENERGY_OILGAS
+    if code in ENERGY_SURGUT_TICKERS:
+        return SECTOR_ENERGY_SURGUT
     return SECTOR_BANK if code in BANK_TICKERS else SECTOR_DEFAULT
 
 
 def sector_for_columns(symbol: object, columns: list) -> str:
     """Сектор по тикеру, а при отсутствии в списках — по отчету.
 
-    Тикерный сектор (банк, биржа, энергетика) главнее содержимого: у
-    Мосбиржи в отчете есть ЧПД, но её шаблон строк — биржевой, а не
-    банковский.
+    Тикерный сектор (банк, биржа, подгруппы энергетики) главнее
+    содержимого: у Мосбиржи в отчете есть ЧПД, но её шаблон строк —
+    биржевой, а не банковский.
     """
     by_ticker = sector_for_symbol(symbol)
     if by_ticker != SECTOR_DEFAULT:
@@ -184,6 +218,42 @@ class MetricDef:
     derived: bool = False
     hint: str = ""
 
+
+# Шаблоны «Долга»: итоговые строки секции долга и — ниже, с низшим
+# приоритетом — отдельные строки долго- и краткосрочных кредитов/займов
+# для балансов без строки «Итого» (РусГидро: «Долгосрочные заемные
+# средства» + «Краткосрочные заемные средства и краткосрочная часть
+# долгосрочной задолженности»; Газпром, ЛУКОЙЛ — «кредиты и займы…»).
+# Части суммируются только когда итог не распознан — иначе задвоение
+# (см. выбор кандидатов debt в _collect_metrics).
+_DEBT_TOTAL_PATTERNS = (
+    r"^итого .*кредит.*займ",
+    r"^итого (?:кредиты и займы|заемн\w* средства|долг|долгов\w* обязательств)$",
+    r"^итого кредит\w*",
+    r"^итого заемн\w*",
+    r"кредиты и займы",
+    r"^заемн\w* средства",
+    r"^долгосрочн\w* задолженность по кредитам",
+    r"^долгов\w* обязательств",
+    r"^долг$",
+    r"^total debt",
+    r"^total borrowings",
+    r"^loans and borrowings",
+)
+_DEBT_PART_PATTERNS = (
+    r"^долгосрочн\w* (?:кредит\w*|займ\w*|заемн\w*)",
+    r"^краткосрочн\w* (?:кредит\w*|займ\w*|заемн\w*)",
+)
+_DEBT_PART_PRIORITY = len(_DEBT_TOTAL_PATTERNS)
+
+# Отдельные статьи-итоги долга (без «Итого» в начале): выбор «best» вместо
+# суммы частей — но только когда статья встречается один раз; повторная
+# статья (долго- и краткосрочная секции) — части долга.
+_DEBT_TOTAL_LABELS = frozenset({
+    "заемные средства",
+    "долг",
+    "долговые обязательства",
+})
 
 METRICS = (
     MetricDef(
@@ -235,10 +305,12 @@ METRICS = (
             r"^(?!.*(?:небанковской|доля в прибыли|неконтрол))чист\w*.*прибыл\w*",
             # Итог ПУС без слова «чистая»: «(Убыток)/прибыль [за период]»
             # (Интер РАО 9м2026; «за период» может уйти в отдельную строку
-            # переноса или в строку раздела совокупного дохода). В банковском
+            # переноса или в строку раздела совокупного дохода). «Прибыль /
+            # (убыток) за период» (РусГидро) после нормализации — «прибыль
+            # убыток за период»: дробь превращается в пробел. В банковском
             # ОПиУ та же строка — «Прибыль за период» (net_profit_total),
             # тут она понижена: сначала пробуем более специфичные «чистые».
-            r"^(?:убыток )?прибыл\w*(?: за период)?$",
+            r"^(?:убыток )?прибыл\w*(?: убыток)?(?: за период)?$",
         ),
         core=True,
         hint="Прибыль, относящаяся к акционерам; если её нет — прибыль за период.",
@@ -367,20 +439,7 @@ METRICS = (
     ),
     MetricDef(
         "debt", "Долг", UNIT_MONEY, GROUP_BALANCE, "balance",
-        patterns=(
-            r"^итого .*кредит.*займ",
-            r"^итого (?:кредиты и займы|заемн\w* средства|долг|долгов\w* обязательств)$",
-            r"^итого кредит\w*",
-            r"^итого заемн\w*",
-            r"кредиты и займы",
-            r"^заемн\w* средства",
-            r"^долгосрочн\w* задолженность по кредитам",
-            r"^долгов\w* обязательств",
-            r"^долг$",
-            r"^total debt",
-            r"^total borrowings",
-            r"^loans and borrowings",
-        ),
+        patterns=_DEBT_TOTAL_PATTERNS + _DEBT_PART_PATTERNS,
         combine="sum",
         core=True,
         hint="Краткосрочные + долгосрочные кредиты и займы (строка «Итого», если есть).",
@@ -1069,10 +1128,359 @@ FIN_ONLY_METRICS = (
     ),
 )
 
-# Единый каталог разбора: банковские и подтиповые статьи распознаются
-# всегда, а какой шаблон строк показывать — решает сектор компании при
-# выдаче.
-PARSING_METRICS = METRICS + BANK_ONLY_METRICS + FIN_ONLY_METRICS
+# =============================================================================
+# ЭНЕРГЕТИКА: ИНДИВИДУАЛЬНЫЕ И ОБЩИЕ СТРОКИ
+# =============================================================================
+# Общие строки энергетики, которых нет в каталогах выше (порядок — по
+# колонке «Общие показатели» таблицы энергетики), и натуральные
+# показатели подгрупп (электрогенерация, нефтегаз). В МСФО-таблицах
+# натуральных строк не бывает: значения попадают из производственных
+# таблиц загруженных файлов и справочника годовых значений (см.
+# ENERGY_REFERENCE_VALUES); единицы измерения — в подписи строки.
+ENERGY_ONLY_METRICS = (
+    # --- общие строки энергетики --------------------------------------------
+    MetricDef(
+        "fcf_per_share", "FCF/акцию", UNIT_PER_SHARE, GROUP_PER_SHARE, "any",
+        core=True,
+        hint="FCF на акцию; раздел пока не подтягивает число акций.",
+    ),
+    # Баланс-стоимость = собственный капитал: та же статья баланса, что
+    # «Капитал» (и «Чистые активы»), поэтому своих шаблонов у строки нет —
+    # значение выводится из капитала (см. _derive_column).
+    MetricDef(
+        "book_value", "Баланс-стоимость", UNIT_MONEY, GROUP_BALANCE, "balance",
+        core=True,
+        hint="Собственный капитал (балансовая стоимость) — та же статья, что «Капитал».",
+    ),
+    MetricDef(
+        "bv_per_share", "BV/акцию", UNIT_PER_SHARE, GROUP_PER_SHARE, "any",
+        core=True,
+        hint="Баланс-стоимость на акцию; раздел пока не подтягивает число акций.",
+    ),
+    MetricDef(
+        "p_fcf", "P/FCF", UNIT_RATIO, GROUP_RATIOS, "any",
+        core=True,
+        derived=True,
+        hint="Капитализация / годовой FCF по текущей капитализации.",
+    ),
+    MetricDef(
+        "capex_revenue", "CAPEX/Выручка", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        derived=True,
+        hint="CAPEX / выручка × 100 за тот же период.",
+    ),
+    MetricDef(
+        "fcf_yield", "Доходность FCF", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        derived=True,
+        hint="Годовой FCF / капитализация × 100 по текущей капитализации.",
+    ),
+    MetricDef(
+        "rd_capex", "R&D/CAPEX", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        hint="R&D / CAPEX × 100; статьи R&D раздел пока не распознает — заготовка.",
+    ),
+    # --- электрогенерация (Интер РАО, РусГидро, Ленэнерго) -------------------
+    # Строк из МСФО-таблиц обычно нет: значения попадают из производственных
+    # таблиц загруженных файлов и справочника годовых значений (см.
+    # ENERGY_REFERENCE_VALUES). Единицы — в подписи строки, как на smart-lab.
+    MetricDef(
+        "installed_capacity", "Установл. мощность, ГВт", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^установленн\w* электрическ\w* мощность",
+            r"^установленн\w* мощность",
+        ),
+        core=True,
+        hint="Установленная электрическая мощность (Интер РАО, РусГидро).",
+    ),
+    MetricDef(
+        "heat_capacity", "Установл. тепл. мощность, Гкал/ч", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^установленн\w* тепл\w* мощность",
+            r"^установленн\w* гкал",
+        ),
+        core=True,
+        hint="Установленная тепловая мощность (Интер РАО, РусГидро).",
+    ),
+    MetricDef(
+        "electricity_output", "Выработка э/э, млрд кВт·ч", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            # «э/э» после нормализации — «э э».
+            r"^выработка э э",
+            r"^выработка (?:электрическ\w* |электро)?энергии",
+        ),
+        core=True,
+        hint="Выработка электроэнергии за период (Интер РАО, РусГидро).",
+    ),
+    MetricDef(
+        "electricity_supply", "Отпуск э/э из сети, млрд кВт·ч", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^отпуск э э",
+            r"^отпуск (?:электрическ\w* |электро)?энергии",
+            # «Полезный отпуск электроэнергии» (Ленэнерго).
+            r"отпуск (?:электрическ\w* |электро)?энергии",
+        ),
+        core=True,
+        hint="Отпуск электроэнергии потребителям из сети за период.",
+    ),
+    MetricDef(
+        "heat_supply", "Отпуск тепл. энергии, млн Гкал", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            # «Отпуск тепловой/тепло- энергии», «полезный отпуск…».
+            r"^отпуск тепл",
+            r"отпуск тепл",
+        ),
+        core=True,
+        hint="Отпуск тепловой энергии за период (Интер РАО, РусГидро).",
+    ),
+    MetricDef(
+        "capacity_factor", "КИУМ", UNIT_PERCENT, GROUP_PHYSICAL, "any",
+        patterns=(
+            r"^киум",
+            r"^коэффициент использован\w* установленн\w* мощности",
+        ),
+        core=True,
+        hint="Коэффициент использования установленной мощности (Интер РАО).",
+    ),
+    MetricDef(
+        "power_lines_length", "Протяженность ЛЭП, тыс. км", UNIT_COUNT,
+        GROUP_PHYSICAL, "balance",
+        patterns=(
+            r"^протяженност\w* лэп",
+            r"^протяженност\w* линий электропередач",
+        ),
+        core=True,
+        hint="Протяженность линий электропередачи (Ленэнерго).",
+    ),
+    MetricDef(
+        "capacity_price", "Цена/мощность, ₽/кВт", UNIT_COUNT,
+        GROUP_PHYSICAL, "any",
+        patterns=(r"^цена (?:на )?мощност",),
+        core=True,
+        hint="EV / установленная мощность — как на smart-lab.",
+    ),
+    # --- нефтегаз (Газпром, ЛУКОЙЛ, Новатэк, Роснефть, СИБУР, Транснефть) ---
+    MetricDef(
+        "oil_production", "Добыча нефти, млн т", UNIT_COUNT, GROUP_PHYSICAL,
+        "income",
+        patterns=(r"^добыч\w* нефти",),
+        core=True,
+        hint="Добыча нефти за период (как в презентации/отчете).",
+    ),
+    MetricDef(
+        "oil_refining", "Переработка нефти, млн т", UNIT_COUNT, GROUP_PHYSICAL,
+        "income",
+        patterns=(
+            r"^переработк\w* нефти",
+            r"^нефтепереработк",
+        ),
+        core=True,
+        hint="Переработка нефти за период.",
+    ),
+    MetricDef(
+        "gas_production", "Добыча газа, млрд м³", UNIT_COUNT, GROUP_PHYSICAL,
+        "income",
+        patterns=(
+            r"^добыч\w* газа",
+            r"^добыч\w* естественн\w* газа",
+        ),
+        core=True,
+        hint="Добыча газа за период.",
+    ),
+)
+
+# =============================================================================
+# СПРАВОЧНИК НАТУРАЛЬНЫХ ПОКАЗАТЕЛЕЙ ЭНЕРГЕТИКИ
+# =============================================================================
+# Раздел распознает пять финансовых таблиц (ОПиУ, ОСД, ОДДС, ОИК, баланс);
+# производственные таблицы презентаций он пока не извлекает. Натуральные
+# показатели (мощность, выработка, КИУМ…) подставляются из статичного
+# справочника — источник: страницы smart-lab (/q/ТИКЕР/f/y/ — годы,
+# /q/ТИКЕР/f/q/MSFO/ — кварталы; на странице последних пять кварталов).
+# Ключ значения — период колонки раздела «<дата>:<тип>»: мощность — запас
+# на конец квартала/года, выработка и отпуск — поток за квартал/год.
+# Колонки раздела дополняются, не перетирая распознанное из отчетов;
+# недостающие периоды — отдельными колонками (финансовые строки в них
+# прочерк).
+ENERGY_REFERENCE_VALUES = {
+    "IRAO": {  # Интер РАО — smart-lab.ru/q/IRAO/f/y/ и /q/IRAO/f/q/MSFO/
+        "installed_capacity": {
+            "2020-12-31:year": 31.1, "2021-12-31:year": 30.7,
+            "2022-12-31:year": 30.7, "2023-12-31:year": 30.8,
+            "2024-12-31:year": 31.2,
+            "2024-03-31:quarter": 30.9, "2024-06-30:quarter": 31.2,
+            "2024-09-30:quarter": 31.2, "2024-12-31:quarter": 31.2,
+            "2025-03-31:quarter": 31.2, "2025-09-30:quarter": 31.2,
+            "2025-12-31:quarter": 31.2, "2026-03-31:quarter": 31.3,
+            "2026-06-30:quarter": 31.3, "2026-09-30:quarter": 28.5,
+        },
+        "heat_capacity": {
+            "2020-12-31:year": 25.0, "2021-12-31:year": 25.0,
+            "2022-12-31:year": 25.0, "2023-12-31:year": 25.0,
+            "2024-12-31:year": 25.0,
+            "2024-03-31:quarter": 25.0, "2024-06-30:quarter": 25.0,
+            "2024-09-30:quarter": 25.0, "2024-12-31:quarter": 25.0,
+            "2025-03-31:quarter": 25.0, "2025-09-30:quarter": 25.0,
+            "2025-12-31:quarter": 25.0, "2026-03-31:quarter": 25.0,
+            "2026-06-30:quarter": 25.1, "2026-09-30:quarter": 25.0,
+        },
+        "electricity_output": {
+            "2020-12-31:year": 106.1, "2021-12-31:year": 120.8,
+            "2022-12-31:year": 123.0, "2023-12-31:year": 126.7,
+            "2024-12-31:year": 131.6,
+            "2024-03-31:quarter": 36.0, "2024-06-30:quarter": 30.3,
+            "2024-09-30:quarter": 30.9, "2024-12-31:quarter": 34.5,
+            "2025-03-31:quarter": 36.2, "2025-09-30:quarter": 29.6,
+            "2025-12-31:quarter": 32.8, "2026-03-31:quarter": 35.5,
+            "2026-06-30:quarter": 27.0, "2026-09-30:quarter": 25.9,
+        },
+        "electricity_supply": {
+            "2020-12-31:year": 191.6, "2021-12-31:year": 208.7,
+            "2022-12-31:year": 217.0, "2023-12-31:year": 221.5,
+            "2024-12-31:year": 229.4,
+            "2024-03-31:quarter": 64.7, "2024-06-30:quarter": 53.1,
+            "2024-09-30:quarter": 49.3, "2024-12-31:quarter": 68.2,
+            "2025-03-31:quarter": 63.0, "2025-09-30:quarter": 52.1,
+            "2025-12-31:quarter": 59.9, "2026-03-31:quarter": 61.1,
+            "2026-06-30:quarter": 54.9, "2026-09-30:quarter": 45.7,
+        },
+        "heat_supply": {
+            "2020-12-31:year": 39.1, "2021-12-31:year": 41.4,
+            "2022-12-31:year": 40.1, "2023-12-31:year": 40.0,
+            "2024-12-31:year": 41.6,
+            "2024-03-31:quarter": 16.7, "2024-06-30:quarter": 6.83,
+            "2024-09-30:quarter": 4.60, "2024-12-31:quarter": 13.5,
+            "2025-03-31:quarter": 15.3, "2025-09-30:quarter": 4.45,
+            "2025-12-31:quarter": 13.5, "2026-03-31:quarter": 16.6,
+            "2026-06-30:quarter": 6.23, "2026-09-30:quarter": 4.29,
+        },
+        # КИУМ за 2024Q4 и 2025Q4 на smart-lab не указан.
+        "capacity_factor": {
+            "2020-12-31:year": 39.0, "2021-12-31:year": 47.0,
+            "2022-12-31:year": 48.2, "2023-12-31:year": 47.1,
+            "2024-12-31:year": 48.2,
+            "2024-03-31:quarter": 53.4, "2024-06-30:quarter": 49.0,
+            "2024-09-30:quarter": 47.6, "2025-03-31:quarter": 53.7,
+            "2025-09-30:quarter": 50.4, "2026-03-31:quarter": 52.5,
+            "2026-06-30:quarter": 46.0, "2026-09-30:quarter": 47.3,
+        },
+        "capacity_price": {
+            "2020-12-31:year": 7326.0, "2021-12-31:year": 4755.0,
+            "2022-12-31:year": -3147.0, "2023-12-31:year": -4059.0,
+            "2024-12-31:year": -3971.0,
+            "2024-03-31:quarter": -2702.0, "2024-06-30:quarter": -2057.0,
+            "2024-09-30:quarter": -2558.0, "2024-12-31:quarter": -3970.0,
+            "2025-03-31:quarter": -3358.0, "2025-09-30:quarter": -3671.0,
+            "2025-12-31:quarter": -4009.0, "2026-03-31:quarter": -2478.0,
+            "2026-06-30:quarter": -2370.0, "2026-09-30:quarter": -1093.0,
+        },
+    },
+    "HYDR": {  # РусГидро — smart-lab.ru/q/HYDR/f/y/ и /q/HYDR/f/q/MSFO/
+        "installed_capacity": {
+            "2021-12-31:year": 38.2, "2022-12-31:year": 38.4,
+            "2023-12-31:year": 38.5, "2024-12-31:year": 38.6,
+            "2025-12-31:year": 38.7,
+            "2025-12-31:quarter": 38.7, "2026-03-31:quarter": 38.7,
+            "2026-06-30:quarter": 38.7, "2026-09-30:quarter": 38.7,
+        },
+        "heat_capacity": {
+            "2021-12-31:year": 19.0, "2022-12-31:year": 19.0,
+            "2023-12-31:year": 19.0, "2024-12-31:year": 19.0,
+            "2025-12-31:year": 19.0,
+            "2025-12-31:quarter": 19.0,
+        },
+        "electricity_output": {
+            "2021-12-31:year": 126.5, "2022-12-31:year": 115.6,
+            "2023-12-31:year": 120.8, "2024-12-31:year": 124.4,
+            "2025-12-31:year": 125.2,
+            "2025-09-30:quarter": 29.9, "2025-12-31:quarter": 31.8,
+            "2026-03-31:quarter": 31.7, "2026-06-30:quarter": 36.0,
+            "2026-09-30:quarter": 35.5,
+        },
+        "electricity_supply": {
+            "2021-12-31:year": 122.0, "2022-12-31:year": 111.1,
+            "2023-12-31:year": 116.2, "2024-12-31:year": 120.0,
+            "2025-12-31:year": 120.7,
+            "2025-09-30:quarter": 29.1, "2025-12-31:quarter": 30.4,
+            "2026-03-31:quarter": 30.3, "2026-06-30:quarter": 35.0,
+            "2026-09-30:quarter": 34.7,
+        },
+        "heat_supply": {
+            "2021-12-31:year": 30.1, "2022-12-31:year": 29.3,
+            "2023-12-31:year": 29.8, "2024-12-31:year": 29.1,
+            "2025-12-31:year": 29.3,
+            "2025-09-30:quarter": 1.90, "2025-12-31:quarter": 10.4,
+            "2026-03-31:quarter": 12.2, "2026-06-30:quarter": 4.70,
+            "2026-09-30:quarter": 2.00,
+        },
+        # КИУМ smart-lab для РусГидро не публикует — строка остается прочерком.
+        "capacity_price": {
+            "2021-12-31:year": 11259.0, "2022-12-31:year": 13498.0,
+            "2023-12-31:year": 16592.0, "2024-12-31:year": 18302.0,
+            "2025-12-31:year": 4793.0,
+            "2025-12-31:quarter": 23043.0, "2026-03-31:quarter": 24048.0,
+            "2026-06-30:quarter": 23548.0, "2026-09-30:quarter": 25868.0,
+        },
+    },
+}
+
+
+def _reference_column(period_key: str) -> Optional[dict]:
+    """Колонка справочника по ключу периода «<дата>:<тип>»."""
+    end_text, _, kind = str(period_key).rpartition(":")
+    try:
+        end = date.fromisoformat(end_text)
+    except ValueError:
+        return None
+    if kind not in ("year", "quarter"):
+        return None
+    quarter = end.month // 3 if kind == "quarter" else None
+    label = f"{end.year}Q{quarter}" if quarter else str(end.year)
+    return {
+        "key": f"{end.isoformat()}:{kind}",
+        "label": label,
+        "full_label": f"{label} · справочник энергетики (smart-lab)",
+        "kind": kind,
+        "year": end.year,
+        "quarter": quarter,
+        "end": end.isoformat(),
+        "sort": end.year * 10000 + end.month * 100 + end.day,
+        "values": {},
+    }
+
+
+def _apply_reference_values(columns: list[dict], symbol: object) -> None:
+    """Дополняет колонки натуральными показателями из справочника."""
+    reference = ENERGY_REFERENCE_VALUES.get(_bare_ticker(str(symbol or "")))
+    if not reference:
+        return
+    by_key = {str(column.get("key") or ""): column for column in columns}
+    for metric_key, per_period in reference.items():
+        for period_key, value in per_period.items():
+            column = by_key.get(period_key)
+            if column is None:
+                column = _reference_column(period_key)
+                if column is None:
+                    continue
+                columns.append(column)
+                by_key[column["key"]] = column
+            values = column.setdefault("values", {})
+            # Распознанное из загруженного отчета главнее справочника.
+            if metric_key not in values:
+                unit = "pct" if metric_key == "capacity_factor" else "raw"
+                values[metric_key] = {"v": float(value), "u": unit}
+
+# Единый каталог разбора: банковские, подтиповые и энергетические статьи
+# распознаются всегда, а какой шаблон строк показывать — решает сектор
+# компании при выдаче.
+PARSING_METRICS = (
+    METRICS + BANK_ONLY_METRICS + FIN_ONLY_METRICS + ENERGY_ONLY_METRICS
+)
 PARSING_BY_KEY = {metric.key: metric for metric in PARSING_METRICS}
 
 # =============================================================================
@@ -1204,12 +1612,134 @@ FIN_HOLDING_TEMPLATE = (
     *_FIN_COMMON_KEYS,
 )
 
+# =============================================================================
+# ШАБЛОНЫ ПОДГРУПП ЭНЕРГЕТИКИ
+# =============================================================================
+# Состав каждой таблицы = натуральные показатели подгруппы (по типу
+# бизнеса: электрогенерация, нефтегаз) + общий блок энергетики — порядок
+# строк по колонке «Общие показатели»: выручка → опер. прибыль → EBITDA →
+# чистая прибыль → опер. ДП → CAPEX → FCF → FCF/акцию → EPS → активы →
+# чистые активы → долг → чистый долг → капитализация → EV → EV/EBITDA →
+# баланс-стоимость → BV/акцию → рентаб. EBITDA → чистая рентаб. → ROE →
+# ROA → P/E → P/FCF → P/S → P/BV → R&D/CAPEX → CAPEX/Выручка → доходность
+# FCF → див. доход (ао) → дивиденды/прибыль → амортизация → опер. расходы.
+# В общий блок вплетены строки default-каталога, которых в списке нет:
+# «Чистая прибыль», «Процентные расходы», расшифровка долга (долго- и
+# краткосрочные обязательства), «Денежные средства», «Долг / EBITDA».
+# Все строки подгрупп обязательные (core): показываются даже без данных —
+# недостающее — прочерк (как у подтипов финансового сектора).
+_ENERGY_COMMON_KEYS = (
+    "revenue",
+    "operating_profit",
+    "ebitda",                  # у 9/10 (нет у Сургутнефтегаза)
+    "net_profit",
+    "interest_expense",
+    "operating_cash_flow",
+    "capex",
+    "fcf",
+    "fcf_per_share",
+    "eps",
+    "total_assets",
+    "net_assets",
+    "debt",
+    "long_term_liabilities",
+    "short_term_liabilities",
+    "net_debt",
+    "cash",
+    "market_cap",
+    "ev",
+    "ev_ebitda",               # у 9/10 (нет у Сургутнефтегаза)
+    "book_value",
+    "bv_per_share",
+    "ebitda_margin",
+    "net_margin",
+    "debt_ebitda",
+    "roe",
+    "roa",
+    "pe",
+    "p_fcf",
+    "ps",
+    "pb",
+    "rd_capex",
+    "capex_revenue",
+    "fcf_yield",
+    "div_income",
+    "dividend_payout",
+    "amortization",
+    "operating_expenses",
+)
 
-def _fin_metric(key: str) -> MetricDef:
-    """Метрика подтипа финансового сектора по ключу.
+# Сургутнефтегаз: строки EBITDA и EV/EBITDA из общего блока выпадают
+# (остальные EBITDA-зависимые — рентаб. EBITDA, Долг/EBITDA — остаются
+# по таблице и при отсутствии EBITDA показываются прочерком).
+_ENERGY_WITHOUT_EBITDA = frozenset({"ebitda", "ev_ebitda"})
+
+# Электрогенерация: из общего блока выпадают строки, у которых у
+# генерирующих компаний источников нет (FCF/акцию, P/FCF, Доходность FCF,
+# CAPEX/Выручка, R&D/CAPEX, Долг / EBITDA, див. доход (ао),
+# Дивиденды/прибыль, EV, EV/EBITDA, BV/акцию, Рентаб. EBITDA) — у нефтегаза
+# они остаются.
+_ENERGY_GENERATION_WITHOUT = frozenset({
+    "fcf_per_share",
+    "p_fcf",
+    "fcf_yield",
+    "capex_revenue",
+    "rd_capex",
+    "debt_ebitda",
+    "div_income",
+    "dividend_payout",
+    "ev",
+    "ev_ebitda",
+    "bv_per_share",
+    "ebitda_margin",
+})
+
+ENERGY_GENERATION_TEMPLATE = (
+    # Натуральные показатели электрогенерации (КИУМ и ЛЭП в строках
+    # подгруппы не выводятся: КИУМ на smart-lab есть только у Интер РАО,
+    # ЛЭП — у Ленэнерго; статьи и справочник сохраняются — строки можно
+    # вернуть в шаблон, когда понадобится).
+    "installed_capacity",
+    "heat_capacity",
+    "electricity_output",
+    "electricity_supply",
+    "heat_supply",
+    "capacity_price",
+    # Общий блок энергетики без строк-исключений.
+    *(
+        key for key in _ENERGY_COMMON_KEYS
+        if key not in _ENERGY_GENERATION_WITHOUT
+    ),
+)
+
+ENERGY_OILGAS_TEMPLATE = (
+    # Натуральные показатели нефтегаза (добыча нефти — Газпром, Новатэк,
+    # СИБУР, Роснефть; переработка — Газпром, ЛУКОЙЛ, СИБУР; добыча газа —
+    # Газпром, Новатэк, Роснефть; подгруппа общая).
+    "oil_production",
+    "oil_refining",
+    "gas_production",
+    # Общий блок энергетики.
+    *_ENERGY_COMMON_KEYS,
+)
+
+ENERGY_SURGUT_TEMPLATE = (
+    # Сургутнефтегаз (ао/ап): тот же нефтегазовый набор без EBITDA-строк.
+    "oil_production",
+    "oil_refining",
+    "gas_production",
+    *(
+        key for key in _ENERGY_COMMON_KEYS
+        if key not in _ENERGY_WITHOUT_EBITDA
+    ),
+)
+
+
+def _template_metric(key: str) -> MetricDef:
+    """Метрика шаблона сектора/подгруппы по ключу.
 
     Приоритет общего каталога (подписи «P/E», «P/B», живая капитализация),
-    затем банковский и подтиповый; все строки подтипов обязательные.
+    затем банковский и подтиповый; все строки шаблонов обязательные.
     """
     metric = METRICS_BY_KEY.get(key) or PARSING_BY_KEY[key]
     if metric.core:
@@ -1217,13 +1747,16 @@ def _fin_metric(key: str) -> MetricDef:
     return replace(metric, core=True)
 
 
-# Шаблон строк по сектору: подтипы финансового сектора, энергетика и
-# остальные компании — общий каталог (METRICS).
+# Шаблон строк по сектору: подтипы финансового сектора и подгруппы
+# энергетики — свои шаблоны, остальные компании — общий каталог (METRICS).
 SECTOR_TEMPLATES = {
     SECTOR_BANK: FIN_BANK_TEMPLATE,
     SECTOR_EXCHANGE: FIN_EXCHANGE_TEMPLATE,
     SECTOR_INSURANCE: FIN_INSURANCE_TEMPLATE,
     SECTOR_HOLDING: FIN_HOLDING_TEMPLATE,
+    SECTOR_ENERGY_GENERATION: ENERGY_GENERATION_TEMPLATE,
+    SECTOR_ENERGY_OILGAS: ENERGY_OILGAS_TEMPLATE,
+    SECTOR_ENERGY_SURGUT: ENERGY_SURGUT_TEMPLATE,
 }
 
 # Ключи, считающиеся из исходных статей колонки (см. _derive_column).
@@ -1671,6 +2204,10 @@ def _wrap_value(number: float, metric: MetricDef,
         return {"v": round(number, 6), "u": "pct"}
     if metric.unit == UNIT_RATIO:
         return {"v": round(number, 6), "u": "x"}
+    # Натуральные показатели (персонал, мощность, выработка): без
+    # пересчета масштаба — значение как в источнике.
+    if metric.unit == UNIT_COUNT:
+        return {"v": round(number, 6), "u": "raw"}
     return None
 
 
@@ -1730,7 +2267,19 @@ def _section_continuation_raw(rows: list[dict], header_index: int,
     header_indent = int(rows[header_index].get("indent") or 0)
     for next_row in rows[header_index + 1:]:
         if next_row.get("section"):
-            return None
+            # Секция без ячеек и без своей статьи — перенос названия
+            # (РусГидро 1кв 2026: «Прибыль на обыкновенную акцию…» +
+            # «ПАО «РусГидро», – базовая и разводненная» + строка значения
+            # «(в российских рублях на акцию)») — поиск продолжается.
+            # Секция с данными или со своей статьей закрывает блок.
+            next_cells = next_row.get("cells") or []
+            next_label = str(next_row.get("label") or "")
+            if any(str(cell or "").strip() for cell in next_cells) or any(
+                _match_priority(metric, next_label) is not None
+                for metric in PARSING_METRICS
+            ):
+                return None
+            continue
         if int(next_row.get("indent") or 0) < header_indent:
             continue
         next_label = str(next_row.get("label") or "")
@@ -1857,6 +2406,30 @@ def _collect_metrics(rows: list[dict], column_index: int, source: str,
             # итог) и smart-lab берёт именно последнюю. У остальных банков
             # («Чистые денежные средства…») строка одна — выбор не меняет.
             chosen = min(items, key=lambda item: (item["priority"], -item["order"]))
+        elif key == "debt":
+            # Итог секции долга главнее суммы частей: строка «Итого …» или
+            # ЕДИНСТВЕННАЯ отдельная статья («Долг», «Заемные средства»)
+            # закрывают блок — части игнорируются без задвоения. Повторная
+            # статья («Долговые обязательства» в долго- и краткосрочной
+            # секциях, Интер РАО) — это части, они суммируются (РусГидро:
+            # «Долгосрочные заемные средства» + «Краткосрочные заемные
+            # средства и краткосрочная часть …»; Газпром, ЛУКОЙЛ).
+            label_counts: dict[str, int] = {}
+            for item in items:
+                label = _norm(item["label"])
+                label_counts[label] = label_counts.get(label, 0) + 1
+            totals = [
+                item for item in items
+                if _norm(item["label"]).startswith("итого")
+                or (
+                    _norm(item["label"]) in _DEBT_TOTAL_LABELS
+                    and label_counts[_norm(item["label"])] == 1
+                )
+            ]
+            if totals:
+                chosen = _choose_candidate(totals, "best")
+            else:
+                chosen = _choose_candidate(items, "sum")
         else:
             chosen = _choose_candidate(items, PARSING_BY_KEY[key].combine)
         if not chosen:
@@ -2073,6 +2646,14 @@ def _derive_column(values: dict, kind: str = "") -> None:
                 "u": assets["u"],
             }
 
+    # «Баланс-стоимость» — тот же итог капитала, что и строка «Капитал»:
+    # строки с точным шаблоном («Итого капитал») достаются equity с
+    # приоритетом 0, и book_value их не видит — выводим из капитала.
+    if "book_value" not in values:
+        equity = values.get("equity")
+        if equity:
+            values["book_value"] = dict(equity)
+
     if ebitda and revenue and _same_unit(ebitda, revenue) and revenue["v"]:
         values["ebitda_margin"] = {
             "v": round(ebitda["v"] / revenue["v"] * 100, 4), "u": "pct",
@@ -2084,6 +2665,12 @@ def _derive_column(values: dict, kind: str = "") -> None:
     if debt and ebitda and _same_unit(debt, ebitda) and ebitda["v"]:
         values["debt_ebitda"] = {
             "v": round(debt["v"] / ebitda["v"], 4), "u": "x",
+        }
+    # CAPEX/Выручка — отношение двух потоков одного периода, доля выручки,
+    # направленная в инвестиции (энергетика: общий блок).
+    if capex and revenue and _same_unit(capex, revenue) and revenue["v"]:
+        values["capex_revenue"] = {
+            "v": round(abs(capex["v"]) / revenue["v"] * 100, 4), "u": "pct",
         }
 
     # Банковский шаблон: рентабельности считаем только из статей одной
@@ -2625,16 +3212,18 @@ def list_companies() -> dict:
 # =============================================================================
 
 def metrics_catalog(sector: str = SECTOR_DEFAULT) -> list[dict]:
-    """Строки таблицы по сектору: подтипы финансового сектора или общий.
+    """Строки таблицы по сектору: подтипы финансового сектора, подгруппы
+    энергетики или общий.
 
     Финансовый сектор разобран на подтипы (банки, биржи, страховщик,
-    холдинг) — у каждого свой шаблон: индивидуальные строки + общий блок
-    сектора. Подписи из общего каталога предпочтительнее банковских
-    («P/E», а не «PE»). Энергетика и остальные компании используют общий
-    каталог (METRICS).
+    холдинг), энергетика — на подгруппы (электрогенерация, нефтегаз,
+    Сургутнефтегаз) — у каждого свой шаблон: индивидуальные строки +
+    общий блок. Подписи из общего каталога предпочтительнее подтиповых
+    («P/E», а не «PE»). Остальные компании используют общий каталог
+    (METRICS).
     """
     template = SECTOR_TEMPLATES.get(sector)
-    defs = [_fin_metric(key) for key in template] if template else METRICS
+    defs = [_template_metric(key) for key in template] if template else METRICS
     return [
         {
             "key": metric.key,
@@ -2725,6 +3314,11 @@ def company_financials(ticker: str) -> Optional[dict]:
     # накопленных колонок того же года, если строк за отдельный квартал
     # в отчетах не было.
     _derive_quarter_flows(ordered)
+
+    # Натуральные показатели энергетики (мощность, выработка, КИУМ…) —
+    # из справочника годовых значений: существующие годовые колонки
+    # дополняются, недостающие годы — отдельными колонками.
+    _apply_reference_values(ordered, symbol)
 
     # Сектор: сначала по тикеру, при отсутствии в списке — по содержимому
     # отчета (ЧПД в колонках значит банковский отчет).
