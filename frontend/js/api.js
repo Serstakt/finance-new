@@ -42,6 +42,18 @@ window.CACHE_KEY = window.CACHE_KEY || 'ticker_cache';
 // 'price_cache', из-за чего в localStorage могли остаться «осиротевшие» записи.
 try { localStorage.removeItem('price_cache'); } catch(e) {}
 
+// Кладёт ответ /api/prices в общий кэш цен (ticker_cache). Единая точка записи:
+// вызывается из fetchTickerData и из графика (fetchSymbolQuote в
+// watchlist_chart.js) — котировка, полученная для легенды графика, не
+// запрашивается строкой списка вторым ходом, и наоборот.
+window.cacheTickerData = function(symbol, data) {
+  if (!symbol || !data) return;
+  let cache = {};
+  try { cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch(e) {}
+  cache[symbol] = { data, timestamp: Date.now() };
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch(e) {}
+};
+
 window.fetchTickerData = async function(symbol) {
   if (symbol.startsWith('SECTION:')) return null;
 
@@ -61,8 +73,7 @@ window.fetchTickerData = async function(symbol) {
     // Сохраняем логотип крипты в отдельный долгий кэш (переживает очистку цен)
     if (data && data.logo) rememberCryptoLogo(symbol, data.logo);
 
-    cache[symbol] = { data, timestamp: Date.now() };
-    try { localStorage.setItem(CACHE_KEY, JSON.stringify(cache)); } catch(e) {}
+    cacheTickerData(symbol, data);
 
     return data;
   } catch (e) {

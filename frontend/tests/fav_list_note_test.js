@@ -104,6 +104,13 @@ const sandbox = {
   document: {
     getElementById: (id) => (id === 'notes-editor' ? editor : id === 'notes-editor-status' ? status : null),
   },
+  // Глобалы заметок из ui.js/state.js: метки «грязных» ключей и таймер
+  // дебаунса (тест проверяет сетевой вызов, а не прунинг/баннер — для них
+  // хватает живого Set/текущего значения)
+  __notesPendingKeys: new Set(),
+  __notesSaveTimer: null,
+  noteDbFailure: () => {},
+  noteDbRecover: () => {},
   // Заглушка сети объявлена в Node-скоупе: замыкание на noteRequests из vm-
   // контекста не работает (там свободные переменные резолвятся глобалом).
   fetchWithTimeout: async (url, opts) => {

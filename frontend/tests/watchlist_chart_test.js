@@ -481,6 +481,13 @@ const sandbox = {
     prompt: () => null,
   },
   localStorage, klinecharts,
+  // Отсчёт до закрытия бара стартует на init только при открытой странице
+  // watchlist (navigateTo переоткрывает его через wlChartResume/wlChartSuspend).
+  // Тесты эмулируют раздел watchlist — отсчёт стартует, как в живом терминале.
+  sessionStorage: {
+    getItem: k => (k === 'activePage' ? 'watchlist' : null),
+    setItem: () => {},
+  },
   API_BASE: '',
   console, setInterval, clearInterval,
   setTimeout: setTimeoutCapturing, clearTimeout: clearTimeoutCapturing,
