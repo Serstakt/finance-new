@@ -1604,7 +1604,19 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
                 best_run, best_score = candidate, score
         run = best_run
 
-        base_page_idx, base_heading_idx, base = run[0]
+        # База цепочки — лучший фрагмент (периоды, ячейки), а не обязательно
+        # первый: страница обзорной проверки аудитора перед самим балансом
+        # (РусГидро 1п 2026) тоже матчится по упоминанию отчетов во
+        # «Введении» — её строки без периодов не должны становиться базой,
+        # к которой приклеивается настоящая таблица.
+        base_index = 0
+        base_score = None
+        for offset, item in enumerate(run):
+            fragment_score = run_score([item])
+            if base_score is None or fragment_score > base_score:
+                base_index, base_score = offset, fragment_score
+
+        base_page_idx, base_heading_idx, base = run[base_index]
         base_columns = _build_columns(
             pages[base_page_idx][base_heading_idx + 1:],
             pages[base_page_idx][base_heading_idx].page_width,
@@ -1612,7 +1624,9 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
         base_keep = base.get("_keep") or list(range(len(base_columns)))
         base_pages = [base["page"]]
 
-        for page_idx, heading_idx, fragment in run[1:]:
+        for offset, (page_idx, heading_idx, fragment) in enumerate(run):
+            if offset == base_index:
+                continue
             # Продолжение режем по геометрии колонок базовой страницы —
             # шапка на продолжении может распознаться иначе (без «Прим.»).
             alt_rows = (

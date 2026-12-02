@@ -35,10 +35,10 @@ check(svc.sector_for_symbol("MOEX:RENI") == svc.SECTOR_INSURANCE,
       "Ренессанс страхование — страховщик (было: общий шаблон)")
 check(svc.sector_for_symbol("MOEX:AFKS") == svc.SECTOR_HOLDING,
       "АФК «Система» — холдинг (было: общий шаблон)")
-check(svc.sector_for_symbol("MOEX:IRAO") == svc.SECTOR_ENERGY,
-      "Интер РАО — энергетика")
-check(svc.sector_for_symbol("MOEX:GAZP") == svc.SECTOR_DEFAULT,
-      "Газпром — общий шаблон")
+check(svc.sector_for_symbol("MOEX:IRAO") == svc.SECTOR_ENERGY_GENERATION,
+      "Интер РАО — электрогенерация (энергетика)")
+check(svc.sector_for_symbol("MOEX:GAZP") == svc.SECTOR_ENERGY_OILGAS,
+      "Газпром — нефтегаз (энергетика)")
 # Биржевой тикер главнее содержимого отчета: у СПБ Биржи в отчете есть ЧПД,
 # но шаблон строк биржевой.
 check(
@@ -101,14 +101,19 @@ for sector in (svc.SECTOR_BANK, svc.SECTOR_EXCHANGE, svc.SECTOR_INSURANCE,
 bank_labels = catalog_labels(svc.SECTOR_BANK)
 for label in (
     "Чистый операц. доход", "Чистый процентный доход", "Чистые комиссионные",
-    "Доходы по ЦБ", "Активы", "Капитал", "Кредитный портфель",
-    "Кредиты юрлицам", "Кредиты физлицам", "Депозиты", "Депозиты юрлиц",
-    "Депозиты физлиц", "Создание резервов", "Резервы под обесценивание",
-    "CoR", "CIR", "Loan-to-Deposit", "NIM", "ROA", "Рентабельность банка",
-    "P/B", "Дост. осн. капитала", "Дост. общ. капитала", "Число клиентов",
-    "Неработающие кредиты",
+    "Активы", "Капитал", "Кредитный портфель", "Депозиты",
+    "Создание резервов", "CoR", "CIR", "NIM", "ROA", "P/B",
 ):
     check(label in bank_labels, f"банки: строка «{label}»")
+# Строки, убранные из таблицы банков (см. комментарий после
+# FIN_BANK_TEMPLATE): статьи распознаются, но строками не выводятся.
+for label in (
+    "Доходы по ЦБ", "Кредиты юрлицам", "Кредиты физлицам",
+    "Депозиты юрлиц", "Депозиты физлиц", "Резервы под обесценивание",
+    "Loan-to-Deposit", "Рентабельность банка", "Дост. осн. капитала",
+    "Дост. общ. капитала", "Число клиентов", "Неработающие кредиты",
+):
+    check(label not in bank_labels, f"банки: строка «{label}» убрана")
 check("NPL" not in bank_labels, "банки: строка «NPL» убрана")
 
 exchange_labels = catalog_labels(svc.SECTOR_EXCHANGE)
