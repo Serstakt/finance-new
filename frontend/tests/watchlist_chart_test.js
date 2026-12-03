@@ -15,7 +15,10 @@
 // в главном окне (вкл. по умолчанию, draw с нормировкой по видимой области,
 // метка на оси под курсором, ×-закрытие в строке «Объем» легенды),
 // поллинг, сохранение разметки по тикеру
-// в localStorage, note бэкенда о деградации источника, диалог настроек
+// в БД (watchlist_items.markup через POST /api/watchlist/markup во все
+// списки, где лежит тикер; кэш appState.markups; write-through буфер
+// wl_chart_markup в localStorage — legacy-снимки и тикеры вне списков),
+// note бэкенда о деградации источника, диалог настроек
 // вместо window.prompt (заметка на графике и периоды индикатора: Enter
 // применяет, отмена/ошибки inline), тип графика (свечи/бары/линия/области
 // через candle.type) и режим шкалы цены (normal/log/percentage, спрятанный
@@ -200,6 +203,24 @@ const store = new Map();
 const localStorage = {
   getItem: k => (store.has(k) ? store.get(k) : null),
   setItem: (k, v) => store.set(k, String(v)),
+};
+
+// ---------- Fake appState + ручка разметки БД (state.js) ----------
+// График читает кэш снимков БД (appState.markups) и пишет разметку через
+// window.setMarkupInDb — обе сущности живут в state.js; в песочнице —
+// упрощённые двойники. Тикеры в списках хранятся с префиксом («MOEX:SBER») —
+// график нормализует их срезом 'MOEX:' (normalizeTicker).
+const fakeApp = {
+  activeListId: 'default',
+  markups: {},
+  lists: { default: { name: 'Основной', tickers: ['MOEX:SBER', 'MOEX:GAZP'] } },
+};
+const markupDbCalls = []; // {listId, symbol, json} — все POST /api/watchlist/markup
+const fakeSetMarkupInDb = async (listId, symbol, json) => {
+  markupDbCalls.push({ listId, symbol, json });
+  if (json) fakeApp.markups[`${listId}|${symbol}`] = json;
+  else delete fakeApp.markups[`${listId}|${symbol}`];
+  return true;
 };
 
 // ---------- Fake klinecharts ----------
@@ -493,6 +514,11 @@ const sandbox = {
   setTimeout: setTimeoutCapturing, clearTimeout: clearTimeoutCapturing,
 };
 vm.createContext(sandbox);
+// Двойники state.js для разметки (см. fakeApp выше): график читает
+// window.appState и пишет через window.setMarkupInDb во время работы,
+// а не при загрузке скрипта — добавляем в контекст после createContext.
+sandbox.window.appState = fakeApp;
+sandbox.window.setMarkupInDb = fakeSetMarkupInDb;
 const SRC = path.join(__dirname, '..', 'js', 'watchlist_chart.js');
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox);
 
@@ -590,7 +616,8 @@ const candle = (day, close, month = 11) => ({
   assert(customApi.formatDate(null, NaN, 'YYYY-MM-DD') === '',
     'ось времени: битый timestamp — пустая строка вместо «Invalid Date»');
 
-  // 0b) Разметка на SBER: onDrawEnd сохраняет в localStorage; иконка
+  // 0b) Разметка на SBER: onDrawEnd пишет снимок в буфер localStorage
+  //     (write-through) и заводит отложенную запись в БД; иконка
   //     инструмента на вертикальной панели активна до конца рисования
   const toolBtn = new El('button');
   sandbox.window.tcDrawOverlay('segment', toolBtn);
@@ -604,7 +631,25 @@ const candle = (day, close, month = 11) => ({
   assert(!toolBtn._classes.has('active'), 'панель разметки: подсветка снята после построения фигуры');
   const saved0 = JSON.parse(store.get('wl_chart_markup'));
   assert(saved0['SBER'] && saved0['SBER'].length === 1 && saved0['SBER'][0].name === 'segment',
-    'onDrawEnd сохранил разметку SBER в localStorage');
+    'onDrawEnd сохранил разметку SBER в буфер localStorage (write-through)');
+
+  // 0b2) Запись разметки в БД: после дебаунса 400 мс POST уходит в
+  //      родительский список (symbol — как в записи списка, «MOEX:SBER»,
+  //      а не срезанный тикер графика); кэш appState.markups обновлён;
+  //      буфер localStorage почищен после успешной записи
+  const markupTimer = timeouts.filter(t => t.ms === 400 && !t.done).pop();
+  assert(markupTimer, 'разметка в БД: после правки запланирован дебаунс 400 мс');
+  markupTimer.cb();
+  await flush();
+  assert(markupDbCalls.length === 1
+    && markupDbCalls[0].listId === 'default' && markupDbCalls[0].symbol === 'MOEX:SBER'
+    && JSON.parse(markupDbCalls[0].json).length === 1
+    && JSON.parse(markupDbCalls[0].json)[0].name === 'segment',
+    'разметка в БД: POST /api/watchlist/markup ушёл в родительский список (symbol «MOEX:SBER»)');
+  assert(fakeApp.markups['default|MOEX:SBER'] === markupDbCalls[0].json,
+    'разметка в БД: кэш appState.markups обновлён записанным снимком');
+  assert(!JSON.parse(store.get('wl_chart_markup'))['SBER'],
+    'разметка в БД: буфер localStorage почищен после успешной записи');
 
   // 1) Срез пуст → фолбэк на полный запрос через хранилище с note
   //    (котировка легенды не отвечает — дельта остаётся расчётом по свечам)
@@ -667,9 +712,17 @@ const candle = (day, close, month = 11) => ({
   assert(/^\d+д\d{1,2}ч$/.test(els['tc-sym-countdown'].textContent),
     'отсчёт: секундный тик пересчитывает остаток');
 
-  // 3) Разметка: у SBER уже сохранена (шаг 0b), у GAZP пока пусто
+  // 3) Разметка: у SBER сохранена в БД (0b2), у GAZP пока пусто. Смена
+  //    тикера вернула снимок SBER в буфер (write-through) — запись в БД
+  //    снова в отложенном полёте; дренаж отправляет её
   const saved = JSON.parse(store.get('wl_chart_markup'));
-  assert(saved['SBER'] && saved['SBER'].length === 1, 'разметка SBER в localStorage перед сменой тикера');
+  assert(saved['SBER'] && saved['SBER'].length === 1, 'смена тикера: снимок SBER вернулся в буфер localStorage');
+  const markupTimer2 = timeouts.filter(t => t.ms === 400 && !t.done).pop();
+  assert(markupTimer2, 'смена тикера: для разметки SBER запланирована запись в БД');
+  markupTimer2.cb();
+  await flush();
+  assert(markupDbCalls.length === 2 && markupDbCalls[1].symbol === 'MOEX:SBER',
+    'смена тикера: разметка прежнего тикера ушла в БД');
 
   // 4) Пользователь настроил вид: зум и сдвиг от правого края
   barSpace = 15; offsetRight = 120;
@@ -680,8 +733,9 @@ const candle = (day, close, month = 11) => ({
   await sandbox.window.wlChartLoad('SBER');
   await flush();
   assert(liveOverlays().length === 1, 'смена тикера: разметка SBER восстановлена с графика');
-  assert(JSON.parse(store.get('wl_chart_markup'))['SBER'].length === 1,
-    'смена тикера: разметка SBER осталась в localStorage');
+  assert(!JSON.parse(store.get('wl_chart_markup') || '{}')['SBER']
+    && !!fakeApp.markups['default|MOEX:SBER'],
+    'смена тикера: разметка SBER восстановлена из БД (буфер пуст — источник appState.markups)');
   const applyIdx = callOrder.map(c => c[0]).lastIndexOf('applyNewData');
   const bsIdx = callOrder.map(c => c[0]).indexOf('setBarSpace');
   const orIdx = callOrder.map(c => c[0]).indexOf('setOffsetRightDistance');
@@ -2241,6 +2295,7 @@ const candle = (day, close, month = 11) => ({
   // (неверное значение LineType до фикса — в klinecharts 9.6
   // LineType.Dashed = 'dashed', с 'dash' линия рисуется сплошной)
   // нормализуется в 'dashed' при восстановлении И при записи
+  delete fakeApp.markups['default|MOEX:SBER']; // в БД пусто — legacy-снимок только в буфере
   fetchQueue = [{ symbol: 'MOEX:GAZP', interval: 24, name: 'Газпром',
     candles: [candle(18, 103), candle(19, 104)] }];
   await sandbox.window.wlChartLoad('GAZP'); // уходим с SBER — его хранилище пусто
@@ -2372,6 +2427,27 @@ const candle = (day, close, month = 11) => ({
   assert(els['tc-sym-price'].textContent === '205.50'
     && applied[applied.length - 1].close === 205.5,
     'цена строки: на тике поллинга свеча «тикнула» из источника, а цена осталась из списка');
+
+  // ---- 20) Тикер вне списков: разметка живёт в буфере localStorage ----
+  // LKOH отсутствует во всех списках (fakeApp.lists): строк watchlist_items
+  // для него нет — писать в БД некуда. Разметка из буфера восстанавливается,
+  // POST не уходит, буферная запись сохраняется (иначе разметка терялась бы).
+  store.set('wl_chart_markup', JSON.stringify({
+    LKOH: [{ name: 'segment', points: [
+      { timestamp: Date.UTC(2026, 10, 18), value: 500 },
+      { timestamp: Date.UTC(2026, 10, 19), value: 520 },
+    ] }],
+  }));
+  fetchQueue = [{ symbol: 'MOEX:LKOH', interval: 24, name: 'ЛУКОЙЛ',
+    candles: [candle(18, 600), candle(19, 610)] }];
+  await sandbox.window.wlChartLoad('LKOH');
+  await flush();
+  assert(liveOverlays().length === 1 && statusOf().text.includes('разметка восстановлена: 1'),
+    'тикер вне списков: разметка восстановлена из буфера localStorage');
+  assert(markupDbCalls.every(c => c.symbol !== 'MOEX:LKOH'),
+    'тикер вне списков: POST разметки не уходит (в БД нет строки тикера)');
+  assert(JSON.parse(store.get('wl_chart_markup'))['LKOH'],
+    'тикер вне списков: буферная запись сохраняется');
 
   if (failures) { console.error(`\n${failures} FAILURES`); process.exit(1); }
   console.log('\nALL PASS');

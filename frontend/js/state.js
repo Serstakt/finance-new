@@ -158,6 +158,12 @@ window.appState = {
   // Заметки к тикерам: {"list_id|SYMBOL": "текст"}. Кэш колонки БД
   // watchlist_items.note (источник истины — БД, см. loadNotesFromDb/syncListWithDb).
   notes: {},
+  // Разметка графиков: {"list_id|SYMBOL": "json-массив фигур"}. Кэш колонки БД
+  // watchlist_items.markup (источник истины — БД, см. loadMarkupsFromDb /
+  // setMarkupInDb / syncListWithDb); читает watchlist_chart.js при отрисовке
+  // тикера. Разметка — свойство тикера: пишется во все списки, где он лежит
+  // (см. комментарий у setMarkupInDb).
+  markups: {},
   lists: {
     'default': { name: 'Основной', tickers: ['MOEX:SBER', 'MOEX:IMOEX'], activeSymbol: 'MOEX:SBER', collapsedSections: [] }
   }
@@ -174,6 +180,13 @@ window.noteKey = function(listId, symbol) { return `${listId}|${symbol}`; };
 // снимок сервера старше локального ввода, и стирание до завершения сохранения
 // теряло бы набранный текст. Метки ставит/снимает ui.js (notesOnInput/notesDoSave).
 window.__notesPendingKeys = window.__notesPendingKeys || new Set();
+
+// === НЕСОХРАНЁННАЯ РАЗМЕТКА (метки «грязных» ключей) ===
+// Аналог __notesPendingKeys для разметки графиков: ключи «list_id|SYMBOL»,
+// чей POST /api/watchlist/markup ещё в полёте (дебаунс в watchlist_chart.js).
+// Прунеры снимков БД (loadMarkupsFromDb, syncListWithDb) такие ключи не
+// перетирают: снимок сервера старше только что нарисованной фигуры.
+window.__markupPendingKeys = window.__markupPendingKeys || new Set();
 
 // === ОФЛАЙН-ИНДИКАТОР БД ===
 // Раньше отказ load*FromDb/syncListWithDb писался только в скрытый debug-лог:
@@ -426,6 +439,14 @@ window.syncListWithDb = async function(listId) {
         if (!window.__notesPendingKeys.has(nk)) {
           if (dbNote) appState.notes[nk] = dbNote;
           else delete appState.notes[nk];
+        }
+        // разметка графика элемента — кэш для watchlist_chart.js, тот же
+        // приём, что у заметок: pending-ключи (POST ещё в полёте) не трогаем
+        const mk = noteKey(listId, sym);
+        const dbMarkup = it.markup || null;
+        if (!window.__markupPendingKeys.has(mk)) {
+          if (dbMarkup) appState.markups[mk] = dbMarkup;
+          else delete appState.markups[mk];
         }
       }
       if (flagsChanged) rebuildFavoriteLists();
@@ -834,6 +855,41 @@ window.setNoteInDb = async function(listId, symbol, note) {
   }
 };
 
+// Сохраняет/очищает разметку графика тикера в БД (watchlist_items.markup).
+// Возвращает true при успешной записи, false — сохранить не удалось
+// (сеть/элемента нет) — вызывающий watchlist_chart.js оставит снимок
+// в localStorage-буфере.
+// Разметка — свойство ТИКЕРА (уровни/линии на его графике), а не списка:
+// в отличие от заметок пишем во ВСЕ списки, где тикер лежит, чтобы снимок
+// не «плавал» между списками (как вело себя localStorage). Списки-кандидаты
+// (включая этот listId) собирает watchlist_chart.js (markupListCandidates) —
+// на каждый уходит отдельный вызов этой функции.
+// Кэш appState.markups обновляем сразу: график читает его синхронно,
+// без перезагрузки из БД.
+window.setMarkupInDb = async function(listId, symbol, markup) {
+  if (!listId || listId.startsWith('fav_')) return false;
+  const key = noteKey(listId, symbol);
+  window.__markupPendingKeys.add(key);
+  try {
+    const res = await fetchWithTimeout(`${API_BASE}/api/watchlist/markup`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ list_id: listId, symbol: symbol, markup: markup || null })
+    }, 15000);
+    if (res.status === 404) return false; // элемента нет (удалили из списка) — не ошибка, но и не сохранено
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    window.noteDbRecover();
+    if (markup) appState.markups[key] = markup;
+    else delete appState.markups[key];
+    return true;
+  } catch (e) {
+    window.noteDbFailure('Не удалось сохранить разметку графика в БД: ' + e.message);
+    return false;
+  } finally {
+    window.__markupPendingKeys.delete(key);
+  }
+};
+
 // Запоминает выбранный тикер списка в БД (watchlists.active_symbol).
 // Раньше activeSymbol был частью appState -> localStorage — второй источник
 // истины; теперь выбор живёт на сервере и возвращается GET /api/watchlist/{id}.
@@ -971,6 +1027,43 @@ window.loadNotesFromDb = async function() {
   } catch (e) {
     // null (а не {}) — чтобы вызывающий код отличал отказ БД от «заметок нет»
     window.noteDbFailure('Не удалось загрузить заметки из БД: ' + e.message);
+    return null;
+  }
+};
+
+// Загружает ВСЕ разметки графиков из БД (GET /api/watchlist-markups) в кэш
+// appState.markups. Вызывается при старте, чтобы разметка графика
+// (watchlist_chart.js) восстановилась в новом браузере без localStorage
+// (аналог loadNotesFromDb).
+window.loadMarkupsFromDb = async function() {
+  try {
+    const res = await fetchWithTimeout(`${API_BASE}/api/watchlist-markups`, {}, 15000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    window.noteDbRecover();
+    const markups = data.markups || {};
+    // Убираем локальные записи обычных списков, которых больше нет в БД
+    // (источник истины — БД). Ключи с сохранением в полёте
+    // (__markupPendingKeys) НЕ трогаем: их снимок новее ответа сервера.
+    for (const key of Object.keys(appState.markups)) {
+      const sep = key.indexOf('|');
+      if (sep === -1) continue;
+      const listId = key.slice(0, sep);
+      if (listId.startsWith('fav_')) continue;
+      if (!(key in markups) && !window.__markupPendingKeys.has(key)) delete appState.markups[key];
+    }
+    for (const [key, json] of Object.entries(markups)) {
+      const sep = key.indexOf('|');
+      if (sep === -1) continue;
+      const listId = key.slice(0, sep);
+      if (listId.startsWith('fav_')) continue; // служебные списки — производные
+      if (window.__markupPendingKeys.has(key)) continue;
+      appState.markups[key] = json;
+    }
+    return markups;
+  } catch (e) {
+    // null (а не {}) — чтобы вызывающий код отличал отказ БД от «разметок нет»
+    window.noteDbFailure('Не удалось загрузить разметки графиков из БД: ' + e.message);
     return null;
   }
 };

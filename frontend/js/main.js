@@ -57,6 +57,10 @@ document.addEventListener('DOMContentLoaded', async () => {
   // Заметки к тикерам — из колонки watchlist_items.note (GET /api/watchlist-notes),
   // чтобы иконки 📝 отрисовались сразу при первой перерисовке списка.
   await loadNotesFromDb();
+  // Разметка графиков — из колонки watchlist_items.markup
+  // (GET /api/watchlist-markups), чтобы график восстановил фигуры тикера
+  // из БД ещё до первой отрисовки (watchlist_chart.js).
+  await loadMarkupsFromDb();
   syncListWithDb(appState.activeListId);
 
   // Избранные новости: подтягиваем флажки из БД (news_favorites) — и общий
@@ -82,6 +86,7 @@ window.resyncWatchlistFromDb = async function() {
   await loadListNamesFromDb();
   await loadFlagsFromDb();
   await loadNotesFromDb();
+  await loadMarkupsFromDb();
   await syncListWithDb(appState.activeListId);
 };
 

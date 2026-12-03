@@ -18,8 +18,8 @@
 //     MOEX 60 с) с инкрементом from от даты последней свечи;
 //   - масштаб и сдвиг от правого края переживают смену тикера/ТФ
 //     (getBarSpace/getOffsetRightDistance → set… после applyNewData);
-//   - разметка (overlay) хранится по тикеру в localStorage и
-//     восстанавливается при возврате к тикеру;
+//   - разметка (overlay) хранится в БД (watchlist_items.markup) по тикеру и
+//     восстанавливается при возврате к тикеру — переживает смену браузера;
 //   - выбранный в списке тикер загружается сразу при показе раздела,
 //     выбранный ТФ переживает перезагрузку (localStorage);
 //   - облик TradingView: вертикальная панель инструментов разметки слева
@@ -156,7 +156,10 @@
   // известен из ответа бэкенда (source: 'apim'|'iss') и может смениться
   // на ходу (отказ токена → откат на ISS) — pollOnce перезапускает поллинг.
   const POLL_MS = { binance: 5000, moex: 60000, moexApim: 15000 };
-  // Разметка в localStorage: { TICKER: [{ name, extendData, points: [{timestamp, value}] }] }
+  // Разметка: источник истины — БД (watchlist_items.markup, POST
+  // /api/watchlist/markup). localStorage-ключ — write-through буфер: откат
+  // при смене тикера до записи в БД и тикеры вне всех списков (см. блок
+  // «Разметка: сохранение/восстановление» ниже).
   const MARKUP_LS_KEY = 'wl_chart_markup';
   // Начальное окно истории в днях (~600 баров; дозагрузка старых — loadMore)
   const TF_LOOKBACK_DAYS = { 60: 40, 24: 600, 7: 4200, 31: 18000 };
@@ -909,7 +912,7 @@
   // «ждёт» второго клика.
   const BRUSH_COLOR = '#2962ff';
   // Минимальная дистанция между соседними точками кисти (px) —
-  // ограничивает размер массива points при хранении в localStorage
+  // ограничивает размер массива points в сохраняемой разметке (БД)
   const BRUSH_MIN_STEP_PX = 2;
   const registerBrushOverlay = () => {
     if (typeof klinecharts === 'undefined') return;
@@ -961,7 +964,7 @@
   // по направлению движения. Ставится программно тем же press-drag
   // захватом, что и кисть. Постоянной разметкой не становится: клик по
   // графику после измерения его убирает (поведение TradingView), в
-  // localStorage он не пишется (см. serializeOverlays).
+  // сериализацию разметки он не попадает (см. serializeOverlays).
   const MEASURE_COLORS = {
     up: { fill: 'rgba(38, 166, 154, 0.18)', border: '#26a69a' },
     down: { fill: 'rgba(239, 83, 80, 0.18)', border: '#ef5350' },
@@ -1937,15 +1940,74 @@
     });
   };
 
-  // ---- Разметка: сохранение/восстановление по тикеру (localStorage) ----
+  // ---- Разметка: сохранение/восстановление по тикеру ----
+
+  // Источник истины — БД (колонка watchlist_items.markup через POST
+  // /api/watchlist/markup): разметка переживает смену браузера/устройства
+  // и попадает в бэкап БД. Синхронный кэш снимков БД — appState.markups
+  // (ключи «list_id|SYMBOL»; наполняют loadMarkupsFromDb/syncListWithDb/
+  // setMarkupInDb в state.js) — график читает без запроса.
+  // Разметка — свойство ТИКЕРА (линии/уровни на его графике), а не списка:
+  // пишем во ВСЕ списки, где тикер лежит (fav_-списки пропускаем — строки
+  // производные, хранение в родительском), читаем первый непустой снимок.
+  // Так поведение не меняется относительно прежнего localStorage, но теперь
+  // оно переживает смену браузера. localStorage (wl_chart_markup) остаётся
+  // write-through буфером: мгновенное восстановление при смене тикера до
+  // записи в БД, запас на сбой сети и тикеры, которых нет ни в одном списке
+  // (введённые в шапке графика вручную — строк watchlist_items для них нет).
+
+  // Кандидаты записи разметки: [{listId, symbol}] — списки, где тикер реально
+  // лежит (первым — активный: обычная работа из списка; затем остальные;
+  // fav_-списки пропускаются — строки производные). symbol возвращается КАК
+  // В ЗАПИСИ СПИСКА («MOEX:SBER»/«BINANCE:BTCUSDT») — именно его ждёт колонка
+  // watchlist_items.symbol, тогда как график работает со срезанным тикером
+  // («SBER», normalizeTicker). Пусто — тикер есть только в шапке графика.
+  const markupListCandidates = (ticker) => {
+    const out = [];
+    const st = window.appState;
+    if (!st || !st.lists) return out;
+    const norm = (s) => String(s || '').trim().toUpperCase().replace('MOEX:', '');
+    const inList = (list) =>
+      Array.isArray(list.tickers) ? list.tickers.find(t => norm(t) === ticker) : null;
+    const push = (id, sym) => {
+      if (id && !id.startsWith('fav_') && !out.some(c => c.listId === id)) out.push({ listId: id, symbol: sym });
+    };
+    const activeId = String(st.activeListId || '');
+    const activeSym = st.lists[activeId] ? inList(st.lists[activeId]) : null;
+    if (activeSym) push(activeId, activeSym);
+    for (const [id, list] of Object.entries(st.lists)) {
+      const sym = inList(list);
+      if (sym) push(id, sym);
+    }
+    return out;
+  };
 
   const loadSavedOverlays = (ticker) => {
+    // БД (кэш appState.markups): первый непустой снимок среди списков с тикером
+    const st = window.appState;
+    if (st && st.markups) {
+      for (const c of markupListCandidates(ticker)) {
+        const json = st.markups[`${c.listId}|${c.symbol}`];
+        if (!json) continue;
+        try {
+          const parsed = JSON.parse(json);
+          if (Array.isArray(parsed) && parsed.length) return parsed;
+        } catch (e) { /* битый JSON в кэше — пробуем следующий список/буфер */ }
+      }
+    }
+    // localStorage-буфер: legacy-снимки (до первой записи в БД) и тикеры
+    // вне всех списков
     try {
       const all = JSON.parse(localStorage.getItem(MARKUP_LS_KEY) || '{}');
       return Array.isArray(all[ticker]) ? all[ticker] : [];
     } catch (e) { return []; }
   };
 
+  // Write-through в localStorage-буфер: актуальный снимок всегда и там
+  // (восстановление при смене тикера не ждёт POST; при сбое сети разметка
+  // не теряется). Запись после успешного сохранения в БД чистится
+  // (см. flushMarkupSave) — буфер остаётся только для legacy и тикеров
+  // вне списков.
   const saveOverlaysToStorage = (ticker, specs) => {
     try {
       const all = JSON.parse(localStorage.getItem(MARKUP_LS_KEY) || '{}');
@@ -1954,11 +2016,49 @@
     } catch (e) { /* localStorage недоступен/переполнен — разметка не сохранится */ }
   };
 
+  // Отложенная запись в БД: снимок фиксируется в момент последней правки
+  // (к моменту дебаунса на холсте может быть уже другой тикер — поэтому
+  // тикер и specs захватываются, а не перечитываются). 400 мс — как у
+  // выбранного тикера списка (setActiveSymbolInDb): серии правок фигуры
+  // (перетаскивание, панель стилей) не плодят запросы.
+  let markupSaveTimer = null;
+  let markupSavePending = null; // { ticker, specs } на момент последней правки
+
+  const flushMarkupSave = () => {
+    if (markupSaveTimer) { clearTimeout(markupSaveTimer); markupSaveTimer = null; }
+    const pending = markupSavePending;
+    markupSavePending = null;
+    if (!pending || typeof window.setMarkupInDb !== 'function') return;
+    const { ticker, specs } = pending;
+    const ids = markupListCandidates(ticker);
+    if (!ids.length) return; // тикер вне списков — живёт только в буфере localStorage
+    const json = specs.length ? JSON.stringify(specs) : null; // null — очистка разметки в БД
+    Promise.all(ids.map(c => window.setMarkupInDb(c.listId, c.symbol, json)))
+      .then(results => {
+        // Буфер чистим, только если он до сих пор равен сохранённому снимку:
+        // иначе там уже новая правка, чей POST ещё в полёте
+        if (!results.every(Boolean)) return;
+        try {
+          const all = JSON.parse(localStorage.getItem(MARKUP_LS_KEY) || '{}');
+          if (JSON.stringify(all[ticker] || []) === JSON.stringify(specs)) {
+            delete all[ticker];
+            localStorage.setItem(MARKUP_LS_KEY, JSON.stringify(all));
+          }
+        } catch (e) { /* буфер недоступен — не критично */ }
+      });
+  };
+
+  const scheduleMarkupSave = (ticker, specs) => {
+    markupSavePending = { ticker, specs };
+    if (markupSaveTimer) clearTimeout(markupSaveTimer);
+    markupSaveTimer = setTimeout(flushMarkupSave, 400);
+  };
+
   // Сериализация через публичный API: getOverlayStore в v9.6 — внутренний
   // метод ChartStore, наружу отданы createOverlay/getOverlayById/removeOverlay.
   // Собираем specs и заодно чистим overlayIds от уже удалённых объектов.
 
-  // Сериализованный вид одной фигуры (для localStorage и стека undo/redo)
+  // Сериализованный вид одной фигуры (для БД/буфера localStorage и стека undo/redo)
   const overlaySpec = (o) => {
     if (!o) return null;
     const points = (o.points || [])
@@ -1995,7 +2095,9 @@
 
   const persistOverlays = () => {
     if (!lastTicker) return;
-    saveOverlaysToStorage(lastTicker, serializeOverlays());
+    const specs = serializeOverlays();
+    saveOverlaysToStorage(lastTicker, specs); // буфер — мгновенно
+    scheduleMarkupSave(lastTicker, specs);    // БД — с дебаунсом
   };
 
   // Активный инструмент на вертикальной панели (иконка подсвечена синим,
@@ -2114,8 +2216,8 @@
     let restored = 0;
     for (const s of loadSavedOverlays(ticker)) {
       if (!s || !s.name || !Array.isArray(s.points) || !s.points.length) continue;
-      // Измеритель — временнЫй объект, в localStorage попадать не должен
-      // (страховка на случай разметки из старых сборок)
+      // Измеритель — временнЫй объект, в сериализацию разметки попадать
+      // не должен (страховка на случай разметки из старых сборок)
       if (s.name === 'tc-measure') continue;
       const points = convertSpecPoints(s.points);
       if (!points.length) continue;
@@ -3009,12 +3111,12 @@
       // Смена тикера: сохранить разметку старого и снять объекты перед
       // новыми данными (applyNewData их не удаляет — они «переехали» бы на
       // чужой график; смену ТФ в пределах тикера разметка переживает —
-      // точки привязаны к времени, как рисунки в TradingView). lastTicker
-      // сбрасываем ДО removeOverlay: сработавшие при удалении onRemoved
+      // точки привязаны к времени, как рисунки в TradingView). persistOverlays
+      // зовём ДО обнуления lastTicker — сработавшие при удалении onRemoved
       // не должны перезаписать только что сохранённое.
       const symbolChanged = lastTicker !== ticker;
       if (lastTicker && symbolChanged) {
-        saveOverlaysToStorage(lastTicker, serializeOverlays());
+        persistOverlays();
         lastTicker = null;
         instance.removeOverlay();
         overlayIds = [];
@@ -3265,7 +3367,7 @@
     if (!hit) return;
     if (armedStageTool === 'tc-brush') {
       // Пишем точку не чаще, чем раз в BRUSH_MIN_STEP_PX — иначе
-      // массив points в localStorage распухает на каждый пиксель
+      // массив points в сохраняемой разметке распухает на каждый пиксель
       const dx = hit.x - lastCaptureXY.x, dy = hit.y - lastCaptureXY.y;
       if (dx * dx + dy * dy < BRUSH_MIN_STEP_PX * BRUSH_MIN_STEP_PX) return;
       lastCaptureXY = { x: hit.x, y: hit.y };
@@ -5049,9 +5151,12 @@
     // Страховочные сохранения разметки: перед выгрузкой вкладки и при
     // сворачивании/переключении вкладки (перетаскивание точек без
     // onPressedMoveEnd всё равно попадёт в один из этих моментов).
-    window.addEventListener('beforeunload', () => persistOverlays());
+    // persistOverlays пишет буфер и ставит отложенную запись в БД — здесь
+    // она сбрасывается немедленно (fetch на hidden обычно успевает уйти,
+    // а ждать unload уже некому).
+    window.addEventListener('beforeunload', () => { persistOverlays(); flushMarkupSave(); });
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) persistOverlays();
+      if (document.hidden) { persistOverlays(); flushMarkupSave(); }
     });
   });
 })();
