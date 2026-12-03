@@ -396,7 +396,36 @@ function renderBarChart(positions) {
 // showModal() ловит фокус внутри, Esc и ::backdrop работают из коробки;
 // закрытие через closeModal — 'close'-слушатель вернёт фокус и вызовет
 // очистку состояния (см. initModalDialogs в ui.js).
+
+// P8: submit форм = кнопка «Добавить/Сохранить» или Enter (нативная
+// валидация required/min отсекает пустые/отрицательные значения до
+// savePosition/savePositionEdit). Без preventDefault <form> без action
+// уходит в НАТИВНЫЙ сабмит: страница перезагружается, POST /api/portfolio
+// обрывается на навигации — позиция не записывается («добавил тикер,
+// а он не отображается»). Раньше кнопка вызывала savePosition через
+// onclick; миграция модалок на <dialog>+<form> её сняла, а обработчик
+// submit не повесился (deals-form вела себя корректно — см. ниже).
+function wirePortfolioModalForms() {
+  const addForm = document.getElementById('add-position-form');
+  if (addForm && !addForm.dataset.submitWired) {
+    addForm.dataset.submitWired = '1';
+    addForm.addEventListener('submit', (e) => {
+      e.preventDefault(); // AJAX-запрос вместо перезагрузки страницы
+      savePosition();
+    });
+  }
+  const editForm = document.getElementById('edit-position-form');
+  if (editForm && !editForm.dataset.submitWired) {
+    editForm.dataset.submitWired = '1';
+    editForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      savePositionEdit();
+    });
+  }
+}
+
 window.openAddPositionModal = function() {
+  wirePortfolioModalForms();
   openModal(document.getElementById('add-position-modal'));
   document.getElementById('position-symbol').value = '';
   document.getElementById('position-quantity').value = '';
@@ -448,6 +477,7 @@ window.savePosition = async function() {
 let editModalSymbol = null;
 
 window.openEditPositionModal = function(symbol) {
+  wirePortfolioModalForms(); // submit обеих форм (см. wirePortfolioModalForms)
   const pos = ((window.lastPortfolioData || {}).positions || [])
     .find(p => p.symbol === symbol);
   if (!pos) {

@@ -122,7 +122,17 @@ window.navigateTo = function(pageName) {
       // createChart идемпотентна (wlChartIsCurrent): повтор вызова при показе
       // раздела не перезагружает уже открытый график — страховка на случай,
       // когда render() ещё не создал график (например, после сбоя загрузки).
-      setTimeout(() => { createChart(currentList.activeSymbol); }, 100);
+      // Символ перечитываем ВНУТРИ колбэка: на старте раздела syncListWithDb
+      // ещё не завершён, и здесь захвачен символ ЗАГЛУШКИ (activeSymbol из
+      // state.js, 'MOEX:SBER'). Если БД-синхронизация успевает раньше таймера,
+      // загрузка выбранного тикера (GAZP) уже началась — а устаревший таймер
+      // затем ПЕРЕЗАПУСКАЛ загрузку заглушечного тикера, и его свечи приезжали
+      // последними: «график сбросился после F5» при верном выделении строки.
+      setTimeout(() => {
+        const cur = getCurrentList();
+        const sym = cur ? cur.activeSymbol : '';
+        if (sym && !sym.startsWith('SECTION:')) createChart(sym);
+      }, 100);
     }
   }
   if (pageName === 'home') {

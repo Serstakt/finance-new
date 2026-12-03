@@ -38,6 +38,19 @@ def _normalize_symbol(symbol: str) -> str:
     return (symbol or "").strip().upper()
 
 
+def _symbol_base(symbol: str) -> str:
+    """Базовый тикер без префикса источника ('MOEX:SBER' -> 'SBER').
+
+    В watchlist (и, как следствие, в создаваемых алертах) выбор бывает и с
+    префиксом, и без него — старые записи price_alerts хранят 'MOEX:GAZP',
+    новые могут приходить как 'GAZP'. Лимиты и поиск дублей считаем по базе,
+    чтобы «MOEX:GAZP» и «GAZP» не плодили два одинаковых алерта.
+    """
+    s = (symbol or "").strip().upper()
+    i = s.find(":")
+    return s[i + 1:] if i >= 0 else s
+
+
 def _to_dict(a: PriceAlert) -> dict:
     return {
         "id": a.id,
@@ -115,11 +128,16 @@ def create_alert(symbol: str, condition: str, target: float,
     _validate_direction(condition, target, price_at_creation)
 
     with get_session() as db:
-        active_count = (
+        # Лимит и дубли считаем по базовому тикеру: в таблице возможны обе
+        # формы написания ('MOEX:GAZP' из старых записей и 'GAZP' из списка
+        # без префиксов) — это один и тот же тикер.
+        base = _symbol_base(symbol)
+        active_rows = (
             db.query(PriceAlert)
-            .filter(PriceAlert.symbol == symbol, PriceAlert.status == "active")
-            .count()
+            .filter(PriceAlert.status == "active")
+            .all()
         )
+        active_count = sum(1 for r in active_rows if _symbol_base(r.symbol) == base)
         if active_count >= MAX_ALERTS_PER_SYMBOL:
             raise ValueError(f"Слишком много активных алертов для {symbol} (максимум {MAX_ALERTS_PER_SYMBOL})")
 
@@ -170,17 +188,17 @@ def update_alert(alert_id: int, condition: str | None = None,
         _validate_direction(new_condition, new_target, price_at_creation)
 
         # Дубликат среди ДРУГИХ активных алертов символа (как в create_alert,
-        # где одинаковые условия не плодятся)
-        duplicate = (
-            db.query(PriceAlert)
-            .filter(
-                PriceAlert.symbol == alert.symbol,
-                PriceAlert.status == "active",
-                PriceAlert.id != alert.id,
-                PriceAlert.condition == new_condition,
-                PriceAlert.target == new_target,
-            )
-            .first()
+        # где одинаковые условия не плодятся). Сравнение по базовому тикеру:
+        # 'MOEX:GAZP' и 'GAZP' — один тикер в двух написаниях.
+        base = _symbol_base(alert.symbol)
+        duplicate = next(
+            (r for r in db.query(PriceAlert)
+                .filter(PriceAlert.status == "active", PriceAlert.id != alert.id)
+                .all()
+             if _symbol_base(r.symbol) == base
+             and r.condition == new_condition
+             and abs(float(r.target) - new_target) < 1e-9),
+            None,
         )
         if duplicate:
             raise ValueError("Такой активный алерт уже существует")

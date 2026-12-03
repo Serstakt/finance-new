@@ -165,7 +165,13 @@ window.appState = {
   // (см. комментарий у setMarkupInDb).
   markups: {},
   lists: {
-    'default': { name: 'Основной', tickers: ['MOEX:SBER', 'MOEX:IMOEX'], activeSymbol: 'MOEX:SBER', collapsedSections: [] }
+    // Заглушка ДО первой синхронизации с БД (syncListWithDb). Тикеры здесь
+    // НЕ задаются: раньше это были 'MOEX:SBER'/'MOEX:IMOEX' — при открытии
+    // страницы сразу в Watchlist первый render() успевал нарисовать эти два
+    // «чужих» тикера без секций списка («секции пропали, тикеры перепутались»),
+    // плюс запускал свечи/новости не по выбранному тикеру. Состав и выбор
+    // приходят из БД; пустой список до синхронизации честнее чужих тикеров.
+    'default': { name: 'Основной', tickers: [], activeSymbol: '', collapsedSections: [] }
   }
 };
 

@@ -1700,14 +1700,45 @@ window.migrateAlertsToDb = async function() {
   }
 };
 
+// Базовый тикер без префикса источника ('MOEX:SBER' -> 'SBER') — ключ
+// сопоставления алертов с тикером (зеркало portfolioBaseTicker в
+// js/portfolio.js). Старые записи price_alerts хранятся С префиксом
+// ('MOEX:GAZP'), а выбор в watchlist бывает без него ('GAZP') — точное
+// сравнение строк не находило алерты («Нет алертов» без колокольчиков).
+window.alertSymbolKey = function(symbol) {
+  const s = String(symbol || '').replace(/\s+/g, '').toUpperCase();
+  const i = s.lastIndexOf(':');
+  return i >= 0 ? s.slice(i + 1) : s;
+};
+
+// Приводит символ к написанию, принятому в ТЕКУЩЕМ списке: карточки старых
+// алертов передают 'MOEX:GMKN', а строка watchlist называется 'GMKN'
+// (возможно и наоборот). Совпадение ищется по базовому тикеру; без совпадения
+// символ возвращается как есть. SECTION:-строки не сопоставляем: у раздела
+// и тикера может совпасть «база» (имя раздела).
+window.matchListSymbol = function(symbol) {
+  const raw = String(symbol || '');
+  if (!raw || raw.startsWith('SECTION:')) return raw;
+  const key = window.alertSymbolKey(raw);
+  try {
+    const cur = typeof getCurrentList === 'function' ? getCurrentList() : null;
+    if (cur && Array.isArray(cur.tickers)) {
+      const hit = cur.tickers.find(t => window.alertSymbolKey(t) === key);
+      if (hit) return hit;
+    }
+  } catch (e) { /* состояние списков ещё не готово — символ как есть */ }
+  return raw;
+};
+
 // Единая функция определения состояния колокольчика для символа.
 // Читает кеш dbAlerts (заполняется из БД), поэтому результат отражает
 // серверные статусы: active / triggered / cancelled.
 window.getBellStatusForSymbol = function(symbol) {
   const alerts = window.dbAlerts || [];
+  const key = window.alertSymbolKey(symbol);
   let hasTriggered = false;
   for (const a of alerts) {
-    if (a.symbol !== symbol) continue;
+    if (window.alertSymbolKey(a.symbol) !== key) continue;
     if (a.status === 'active') return 'active';
     if (a.status === 'triggered') hasTriggered = true;
   }
@@ -1991,6 +2022,10 @@ window.clearAlertError = function() {
 window.openAlertModal = async function(symbol, alertId) {
   wireAlertModalControls();
   initAlertModalShortcuts();
+  // Карточки старых алертов передают хранимый символ ('MOEX:GMKN'), а строка
+  // списка может называться 'GMKN' — работаем в написании списка, чтобы цена
+  // в модалке и выбор тикера не «отклеивались» от строки watchlist.
+  symbol = typeof window.matchListSymbol === 'function' ? window.matchListSymbol(symbol) : symbol;
   currentAlertSymbol = symbol;
   const nameEl = document.getElementById('alert-symbol-name');
   if (nameEl) nameEl.textContent = symbol;
@@ -2009,7 +2044,7 @@ window.openAlertModal = async function(symbol, alertId) {
   // показываем пустую форму для нового.
   await loadAlertsFromDb();
   if (currentAlertSymbol !== symbol) return; // модалку успели закрыть/переключить
-  const allForSymbol = (window.dbAlerts || []).filter(a => a.symbol === symbol);
+  const allForSymbol = (window.dbAlerts || []).filter(a => window.alertSymbolKey(a.symbol) === window.alertSymbolKey(symbol));
   const existingAlert = alertId != null
     ? allForSymbol.find(a => a.id === alertId && a.status === 'active')
     : null;
@@ -2159,7 +2194,8 @@ window.deleteAlert = async function() {
   if (!currentAlertSymbol) return;
   const active = window.editingAlertId
     ? { id: window.editingAlertId }
-    : (window.dbAlerts || []).find(a => a.symbol === currentAlertSymbol && a.status === 'active');
+    : (window.dbAlerts || []).find(a => a.status === 'active'
+        && window.alertSymbolKey(a.symbol) === window.alertSymbolKey(currentAlertSymbol));
   const deletedSymbol = currentAlertSymbol;
   closeAlertModal();
   if (active) {
@@ -2204,13 +2240,13 @@ window.renderAlertsTab = async function(symbol) {
   // рисуем сразу (иначе пересозданный/новый алерт мог «исчезать» до ответа
   // сервера и колонка показывала «Нет алертов»).
   const alerts = window.dbAlerts || [];
-  const hasCacheForSymbol = alerts.some(a => a.symbol === sym);
+  const hasCacheForSymbol = alerts.some(a => window.alertSymbolKey(a.symbol) === window.alertSymbolKey(sym));
   if (sym && (!alerts.length || !hasCacheForSymbol)) await loadAlertsFromDb();
   // Пока грузили данные, выбранный тикер мог смениться — не рисуем устаревшее
   const cur = getCurrentList();
   const activeSymRaw = (cur && cur.activeSymbol) || '';
   const activeSym = activeSymRaw.startsWith('SECTION:') ? '' : activeSymRaw;
-  if (activeSym !== sym) return;
+  if (window.alertSymbolKey(activeSym) !== window.alertSymbolKey(sym)) return;
   renderAlertsList(symbol);
 };
 
@@ -2221,11 +2257,18 @@ const _seenAlertIds = new Set();
 const _prevAlertStatus = new Map();
 
 window.renderAlertsList = function(symbol) {
+  // Старые алерты приходят с хранимым символом ('MOEX:GMKN'), а строки списка
+  // могут называться 'GMKN': приводим к написанию списка — заголовок колонки,
+  // id цен (#price-...) и колокольчики совпадают со строками watchlist.
+  symbol = typeof window.matchListSymbol === 'function' ? window.matchListSymbol(symbol) : symbol;
   const alerts = window.dbAlerts || [];
   // Только алерты выбранного тикера — карточки: иконка направления,
   // цель, статус-пилюля, мета-строка и прогресс до цели.
   const sym = (!symbol || String(symbol).startsWith('SECTION:')) ? '' : symbol;
-  const allAlerts = alerts.filter(a => a.symbol === sym);
+  const symKey = window.alertSymbolKey(sym);
+  const allAlerts = sym
+    ? alerts.filter(a => window.alertSymbolKey(a.symbol) === symKey)
+    : [];
   const container = document.getElementById('alerts-list');
   if (!container) return;
   container.innerHTML = '';
@@ -2369,7 +2412,10 @@ window.renderAlertsList = function(symbol) {
     // Полоса — оставшееся расстояние в % от текущей цены: тает по мере
     // приближения к цели. Без доступной цены строка скрывается.
     if (status === 'active') {
-      const cur = getCurrentPriceForSymbol(alertData.symbol);
+      // Цена строки watchlist: алерты колонки сопоставлены тикеру по базе,
+      // а #price-... построен из написания списка (у старой записи alertData.symbol
+      // может быть 'MOEX:GMKN' — по ней цена строки не найдётся).
+      const cur = getCurrentPriceForSymbol(symbol);
       if (Number.isFinite(cur) && cur > 0) {
         const distPct = cond === 'above'
           ? (alertData.target - cur) / cur * 100
