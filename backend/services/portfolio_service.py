@@ -1,3 +1,4 @@
+import asyncio
 from datetime import datetime
 
 from sqlalchemy import Column, String, Float, Integer, DateTime
@@ -71,51 +72,66 @@ def _txn_to_dict(t: PortfolioTransaction) -> dict:
     }
 
 
+async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
+    """Цены для символов позиций — батчами, а не по запросу на тикер.
+
+    Символы группируются по источникам (та же логика, что у /api/prices/batch):
+    MOEX-тикеры — с префиксом 'MOEX:' и без (позиция хранит символ как ввели,
+    обычно без префикса) — одним снапшотом доски через fetch_moex_prices_batch,
+    крипта ('BINANCE:...') — одним батчем CoinGecko; группы идут параллельно.
+    Возвращает {clean_symbol: price}; символы без ответа (источник упал,
+    тикер не найден) в словаре отсутствуют — вызывающий оставит avg_price.
+    """
+    moex_tickers: dict[str, str] = {}   # тикер без префикса -> clean_symbol
+    crypto_pairs: dict[str, str] = {}   # пара без префикса -> clean_symbol
+    for sym in clean_symbols:
+        if sym.startswith("BINANCE:"):
+            crypto_pairs.setdefault(sym.replace("BINANCE:", ""), sym)
+        else:
+            moex_tickers.setdefault(sym.replace("MOEX:", ""), sym)
+
+    coros = []
+    if moex_tickers:
+        coros.append(moex_service.fetch_moex_prices_batch(list(moex_tickers)))
+    if crypto_pairs:
+        coros.append(crypto_service.fetch_crypto_prices_batch(list(crypto_pairs)))
+
+    results = await asyncio.gather(*coros, return_exceptions=True)
+    out: dict[str, float] = {}
+    for batch_map, res in zip((moex_tickers, crypto_pairs), results):
+        if isinstance(res, BaseException):
+            continue  # упал весь источник — его позиции останутся на avg_price
+        if not isinstance(res, dict):
+            continue
+        for ticker, clean_symbol in batch_map.items():
+            data = res.get(ticker)
+            if isinstance(data, dict) and data.get("price"):
+                out[clean_symbol] = data["price"]
+    return out
+
+
 async def get_portfolio_with_pnl() -> dict:
     with get_session() as db:
         positions = db.query(Position).all()
+
+    # Цены — максимум два батч-запроса (MOEX-снапшот + батч CoinGecko)
+    # вместо последовательного запроса на каждую позицию
+    clean_symbols = [pos.symbol.replace(" ", "").upper() for pos in positions]
+    prices = await _fetch_position_prices(clean_symbols)
 
     result = []
     total_value = 0
     total_invested = 0
 
-    print("\n=== НАЧАЛО РАСЧЕТА ПОРТФЕЛЯ ===")
-    for pos in positions:
-        # 1. Очищаем символ от пробелов и приводим к верхнему регистру
-        clean_symbol = pos.symbol.replace(" ", "").upper()
-        print(f"➡️ Обработка: {clean_symbol} | Кол-во: {pos.quantity} | Ср. цена: {pos.avg_price}")
+    for pos, clean_symbol in zip(positions, clean_symbols):
+        # Нет живой цены (внешний API недоступен, тикер не найден) —
+        # оставляем среднюю: позиция покажет P&L = 0, а не сломает страницу
+        current_price = prices.get(clean_symbol, pos.avg_price)
 
-        current_price = pos.avg_price  # Заглушка по умолчанию
-
-        try:
-            if clean_symbol.startswith("MOEX:"):
-                ticker = clean_symbol.replace("MOEX:", "")
-                price_data = await moex_service.fetch_moex_price(ticker)
-            elif clean_symbol.startswith("BINANCE:"):
-                ticker = clean_symbol.replace("BINANCE:", "")
-                price_data = await crypto_service.fetch_crypto_price(ticker)
-            else:
-                # Yahoo Finance не используется — считаем тикером Мосбиржи
-                price_data = await moex_service.fetch_moex_price(clean_symbol)
-
-            print(f"   📡 Ответ от API: {price_data}")
-
-            if price_data and price_data.get("price"):
-                current_price = price_data["price"]
-                print(f"   ✅ Успех! Текущая цена установлена: {current_price}")
-            else:
-                print(f"   ⚠️ В ответе API нет ключа 'price'. Используем среднюю цену.")
-
-        except Exception as e:
-            print(f"   ❌ ОШИБКА получения цены для {clean_symbol}: {e}")
-
-        # 2. Считаем метрики
         invested = pos.quantity * pos.avg_price
         current_val = pos.quantity * current_price
         pnl = current_val - invested
         pnl_pct = (pnl / invested * 100) if invested > 0 else 0
-
-        print(f"   🧮 Инвестировано: {invested} | Текущая ст-сть: {current_val} | P&L: {pnl} ({pnl_pct}%)")
 
         total_value += current_val
         total_invested += invested
@@ -132,8 +148,6 @@ async def get_portfolio_with_pnl() -> dict:
 
     total_pnl = total_value - total_invested
     total_pnl_pct = (total_pnl / total_invested * 100) if total_invested > 0 else 0
-
-    print(f"=== ИТОГО: P&L = {total_pnl} ({total_pnl_pct}%) ===\n")
 
     return {
         "positions": result,
@@ -154,7 +168,12 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
                 total_qty = existing.quantity + quantity
                 existing.avg_price = ((existing.quantity * existing.avg_price + quantity * avg_price) / total_qty)
                 existing.quantity = total_qty
-                existing.sector = sector
+                # Сектор при доливке не трогаем: форма присылает «Не указан»
+                # по умолчанию, который стирал бы категорию существующей
+                # позиции. Меняем только если в форме явно выбран сектор —
+                # или правкой через модалку «Изменить позицию» (update_position)
+                if sector and sector != "Не указан":
+                    existing.sector = sector
             else:
                 db.add(Position(symbol=clean_symbol, quantity=quantity, avg_price=avg_price, sector=sector))
 
@@ -198,6 +217,58 @@ async def remove_position(symbol: str) -> dict:
             all_positions = db.query(Position).all()
             print(f"   📋 Все позиции в базе: {[p.symbol for p in all_positions]}")
             return {"status": "error", "message": f"Position {clean_symbol} not found"}
+
+
+def update_position(symbol: str, quantity: float | None = None,
+                    avg_price: float | None = None,
+                    sector: str | None = None) -> dict:
+    """Правит позицию напрямую (ручная сверка с брокером).
+
+    Количество/средняя цена перезаписываются как введено — без средневзвешенного
+    долива и без записи в журнал сделок: это корректировка, а не рыночная
+    сделка (журнал — история сделок, метки на графике от неё не растут).
+    None = поле не менять; так редактируется и сектор, который доливка
+    через модалку сделок ставит в «Не указан».
+
+    Raises:
+        LookupError: позиции с таким символом нет.
+        ValueError: не передано ни одного поля, количество/цена <= 0
+            или сектор — пустая строка.
+    """
+    clean_symbol = symbol.replace(" ", "").upper()
+    if quantity is None and avg_price is None and sector is None:
+        raise ValueError("Не указаны поля для изменения")
+    try:
+        if quantity is not None:
+            quantity = float(quantity)
+        if avg_price is not None:
+            avg_price = float(avg_price)
+    except (TypeError, ValueError):
+        raise ValueError("Количество и цена должны быть числами")
+    if quantity is not None and quantity <= 0:
+        raise ValueError("Количество должно быть больше нуля")
+    if avg_price is not None and avg_price <= 0:
+        raise ValueError("Цена должна быть больше нуля")
+    if sector is not None and not str(sector).strip():
+        raise ValueError("Сектор не может быть пустым — выберите «Не указан»")
+
+    with get_session() as db:
+        position = db.query(Position).filter_by(symbol=clean_symbol).first()
+        if position is None:
+            raise LookupError(f"Позиция {clean_symbol} не найдена")
+        if quantity is not None:
+            position.quantity = quantity
+        if avg_price is not None:
+            position.avg_price = avg_price
+        if sector is not None:
+            position.sector = str(sector).strip()
+        db.commit()
+        return {
+            "symbol": clean_symbol,
+            "quantity": position.quantity,
+            "avg_price": position.avg_price,
+            "sector": position.sector,
+        }
 
 
 def add_transaction(symbol: str, side: str, quantity: float, price: float,

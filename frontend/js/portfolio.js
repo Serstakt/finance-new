@@ -184,6 +184,12 @@ function renderPortfolio(data) {
               <line x1="8" y1="13" x2="12" y2="13"></line>
             </svg>
           </button>
+          <button class="btn-icon edit" onclick="openEditPositionModal('${pos.symbol}')" title="Изменить позицию (количество, средняя цена, сектор)">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>
+              <path d="m15 5 4 4"></path>
+            </svg>
+          </button>
           <button class="btn-icon delete" onclick="deletePosition('${pos.symbol}')" title="Удалить">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"></polyline>
@@ -402,6 +408,77 @@ window.savePosition = async function() {
   } catch (error) {
     console.error('Ошибка добавления позиции:', error);
     alert('Ошибка при добавлении позиции');
+  }
+};
+
+// === ИЗМЕНЕНИЕ ПОЗИЦИИ (ручная сверка с брокером) ===
+// Правит количество/среднюю цену/сектор напрямую (PUT /api/portfolio/{symbol}).
+// В отличие от сделки, журнал не пополняется и меток на графике не создаётся:
+// это корректировка. Состав символов не меняется — кеш бейджа «в портфеле»
+// перечитывать не нужно, достаточно перерисовать портфель.
+
+let editModalSymbol = null;
+
+window.openEditPositionModal = function(symbol) {
+  const pos = ((window.lastPortfolioData || {}).positions || [])
+    .find(p => p.symbol === symbol);
+  if (!pos) {
+    alert('Позиция не найдена — обновите портфель и попробуйте снова');
+    return;
+  }
+  editModalSymbol = symbol;
+  document.getElementById('edit-position-symbol-name').textContent = symbol;
+  document.getElementById('edit-position-quantity').value = pos.quantity;
+  document.getElementById('edit-position-avg-price').value = pos.avg_price;
+  // Сектор из справочника; у старых позиций он мог быть свободным текстом —
+  // такой вариант добавляем в список, чтобы select не молча показывал первый
+  const sectorSelect = document.getElementById('edit-position-sector');
+  const sectorValue = pos.sector || 'Не указан';
+  if (![...sectorSelect.options].some(o => o.value === sectorValue)) {
+    sectorSelect.add(new Option(sectorValue, sectorValue));
+  }
+  sectorSelect.value = sectorValue;
+  document.getElementById('edit-position-modal').classList.add('active');
+};
+
+window.closeEditPositionModal = function() {
+  document.getElementById('edit-position-modal').classList.remove('active');
+  editModalSymbol = null;
+};
+
+window.savePositionEdit = async function() {
+  if (!editModalSymbol) return;
+  const symbol = editModalSymbol;
+  const quantity = parseFloat(document.getElementById('edit-position-quantity').value);
+  const avgPrice = parseFloat(document.getElementById('edit-position-avg-price').value);
+  const sector = document.getElementById('edit-position-sector').value;
+
+  if (isNaN(quantity) || quantity <= 0) {
+    alert('Количество должно быть положительным числом');
+    return;
+  }
+  if (isNaN(avgPrice) || avgPrice <= 0) {
+    alert('Средняя цена должна быть положительным числом');
+    return;
+  }
+
+  try {
+    const response = await window.fetchWithTimeout(
+      `${API_BASE}/api/portfolio/${encodeURIComponent(symbol)}`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ quantity, avg_price: avgPrice, sector })
+      }, 15000);
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${response.status}`);
+    }
+    closeEditPositionModal();
+    await loadPortfolio();
+    log(`Позиция изменена: ${symbol}`, 'success');
+  } catch (error) {
+    console.error('Ошибка изменения позиции:', error);
+    alert('Ошибка при изменении позиции: ' + error.message);
   }
 };
 

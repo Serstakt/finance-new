@@ -592,6 +592,24 @@ async def add_position_endpoint(position: schemas.PositionCreate):
     )
 
 
+@app.put("/api/portfolio/{symbol}")
+async def update_position_endpoint(symbol: str, payload: schemas.PositionUpdate):
+    """Правит позицию напрямую (ручная сверка с брокером).
+
+    Количество/средняя цена/сектор — каждое поле опционально (None = не
+    менять). Журнал сделок не пополняется: правка — корректировка, а не
+    рыночная сделка, меток на графике она не создаёт.
+    404 — позиции нет; 400 — некорректные поля.
+    """
+    try:
+        return portfolio_service.update_position(
+            symbol, payload.quantity, payload.avg_price, payload.sector)
+    except LookupError as le:
+        raise HTTPException(status_code=404, detail=str(le))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
 @app.get("/api/portfolio/transactions")
 async def get_transactions_endpoint(symbol: str | None = Query(default=None)):
     """Журнал сделок портфеля (portfolio_transactions), новые сверху.
