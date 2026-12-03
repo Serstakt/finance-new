@@ -223,8 +223,9 @@ assert(window.classifyAssetType('MOEX:SBER') === 'stock', 'тип: SBER -> ак�
 assert(window.hmColor(null, 'day') === '#454b59', 'цвет: нет данных — нейтральный серый');
 assert(window.hmColor(0, 'day') === 'rgb(62, 67, 79)', 'цвет: 0 — нейтральный базовый');
 const up = window.hmColor(2, 'day'), down = window.hmColor(-2, 'day');
-assert(up.includes('166') && up.startsWith('rgb(38'), 'цвет: +lim — зелёный #26a69a');
-assert(down.startsWith('rgb(239'), 'цвет: -lim — красный #ef5350');
+// Максимум шкалы смягчён (soften 0.15 к нейтрали базы): не чистые #26a69a/#ef5350
+assert(up.startsWith('rgb(42'), 'цвет: +lim — смягчённый зелёный rgb(42,151,143)');
+assert(down.startsWith('rgb(212'), 'цвет: -lim — смягчённый красный rgb(212,81,80)');
 assert(window.hmColor(99, 'day') === window.hmColor(2, 'day'), 'цвет: clamp по размаху периода');
 assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: размах зависит от периода');
 

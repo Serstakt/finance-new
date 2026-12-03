@@ -208,10 +208,11 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf
     'Клик по новости не ведёт на внешний сайт: в строке нет ссылки (a[href])');
   assert(byId['news-list'].innerHTML.includes('class="news-row"'),
     'Строка новости — некликабельный div.news-row');
-  // Серый текст ленты читаемый: тело новости и время — #b2b5be, не тусклый #787b86
-  assert(/\.news-body\s*\{[^}]*color:\s*#b2b5be/.test(cssText)
-         && /\.news-time\s*\{[^}]*color:\s*#b2b5be/.test(cssText),
-    'Текст и время новости — светло-серые #b2b5be (прежний #787b86 плохо читался)');
+  // Серый текст ленты читаемый: тело новости и время — var(--text-2)
+  // (вторичный цвет темы; раньше здесь был литерал #b2b5be, не тусклый #787b86)
+  assert(/\.news-body\s*\{[^}]*color:\s*var\(--text-2\)/.test(cssText)
+         && /\.news-time\s*\{[^}]*color:\s*var\(--text-2\)/.test(cssText),
+    'Текст и время новости — вторичный цвет темы var(--text-2)');
   assert(!cssText.includes('.news-row-link'),
     'Стили ссылки-строки .news-row-link удалены (строка больше не кликабельна)');
   // Группировка по дням + короткое время с полной датой в title

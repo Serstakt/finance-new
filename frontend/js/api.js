@@ -495,7 +495,7 @@ window.loadTickerNews = async function(symbol, forceRefresh = false) {
   // Показываем скелетон только если это принудительное обновление или первый запуск
   if (forceRefresh || newsList.children.length === 0) {
       newsList.innerHTML = `
-        <div style="text-align: center; color: #787b86; padding: 40px;">
+        <div style="text-align: center; color: var(--muted); padding: 40px;">
           <div style="font-size: 24px; margin-bottom: 12px;">⏳</div>
           <div>${forceRefresh ? 'Принудительное обновление новостей...' : 'Загрузка новостей...'}</div>
         </div>

@@ -3,6 +3,23 @@
 <head>
     <meta charset="UTF-8">
     <title>Финансовый терминал</title>
+    <!-- Тема применяется до первой отрисовки (иначе — вспышка не той темы, FOUC):
+         localStorage перекрывает системную настройку, дефолт — как в ОС. -->
+    <script>
+      (function () {
+        var saved = null;
+        try { saved = localStorage.getItem('theme'); } catch (e) { /* приватный режим */ }
+        var theme = (saved === 'light' || saved === 'dark')
+          ? saved
+          : (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+        document.documentElement.dataset.theme = theme;
+      })();
+    </script>
+    <!-- Единый шрифт проекта — Inter (кириллица + латиница, переменные веса).
+         display=swap: пока шрифт грузится, текст показывается системным фолбэком. -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400..700&display=swap">
     <!-- Версионный параметр — одноразовый сброс эвристического кэша браузеров,
          закэшировавших статику до включения Cache-Control: no-cache на бэкенде;
          дальше ревалидация по etag держит файлы свежими без него -->
@@ -11,7 +28,7 @@
          (.ql-toolbar/.ql-container) должны идти последними.
          Версия запинена: кастомная тёмная тема рассчитана на разметку 2.0.x. -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
-    <link rel="stylesheet" href="css/styles.css?v=20261126">
+    <link rel="stylesheet" href="css/styles.css?v=20261203">
     <!-- DOMPurify — санитайзер HTML заметок (whitelist тегов/атрибутов).
          Загружается до js/ui.js: renderNotesTab/notesDoSave используют его
          при каждом чтении/сохранении. Если CDN недоступен — в ui.js остаётся
@@ -42,6 +59,10 @@
          таблица показателей по периодам и загрузка PDF/ZIP — js/reports.js. -->
     <button class="nav-btn" data-page="reports" onclick="navigateTo('reports')">Отчетность</button>
     <button class="nav-btn" data-page="portfolio" onclick="navigateTo('portfolio')">Портфель</button>
+    <!-- Переключатель тёмной/светлой темы: прижат к правому краю (margin-left:auto
+         в CSS), иконка меняется в js/theme.js по текущему состоянию -->
+    <button id="theme-toggle" class="nav-icon-btn" onclick="toggleTheme()"
+            title="Переключить тему (сейчас: тёмная)" aria-label="Переключить тему"></button>
 </nav>
 
 <div id="main-content">
@@ -59,37 +80,55 @@
             <script>
               // Внешние виджеты вставляются ПОСЛЕ загрузки документа, чтобы зависший
               // доступ к tradingview.com / investing.com не блокировал открытие страницы.
-              window.addEventListener('load', function () {
-                try {
-                  var tvBox = document.getElementById('tv-market-overview');
-                  if (tvBox) {
-                    var mod = document.createElement('script');
-                    mod.type = 'module';
-                    mod.src = 'https://widgets.tradingview-widget.com/w/ru/tv-market-data.js';
-                    mod.onerror = function () { tvBox.innerHTML = '<div class="widget-fallback">⚠️ Виджет TradingView недоступен (заблокирован сетью)</div>'; };
-                    var el = document.createElement('tv-market-data');
-                    el.setAttribute('symbol-sectors', '[{"sectionName":"Indices","symbols":["FOREXCOM:SPXUSD","FOREXCOM:NSXUSD","FOREXCOM:DJI","INDEX:NKY","RUS:IRUS","RUS:RTSI","RUS:RGBI","CAPITALCOM:DXY","OANDA:XAUUSD","BLACKBULL:BRENT","NASDAQ:TLT","BITSTAMP:BTCUSD"]}]');
-                    el.setAttribute('view', 'performance');
-                    el.setAttribute('heatmaptheme', 'dark');
-                    tvBox.appendChild(mod);
-                    tvBox.appendChild(el);
-                  }
-                } catch (e) { console.warn('TradingView overview widget failed:', e); }
+              // Тема виджетов следует за темой терминала (js/theme.js): при
+              // 'themechange' виджеты пересоздаются с новым значением theme.
+              function widgetTheme() {
+                return (window.getTheme && window.getTheme() === 'light') ? 'light' : 'dark';
+              }
 
-                try {
-                  var invBox = document.getElementById('investing-widget-container');
-                  if (invBox) {
-                    var frame = document.createElement('iframe');
-                    frame.src = 'https://ru.widgets.investing.com/live-currency-cross-rates?theme=darkTheme&roundedCorners=true&cols=last,change,changePerc,time&pairs=1,3,1073360,1073358,9530';
-                    frame.width = '100%';
-                    frame.height = '100%';
-                    frame.frameBorder = '0';
-                    frame.allowTransparency = true;
-                    frame.marginWidth = '0';
-                    frame.marginHeight = '0';
-                    invBox.appendChild(frame);
-                  }
-                } catch (e) { console.warn('Investing widget failed:', e); }
+              function buildTvWidget() {
+                var tvBox = document.getElementById('tv-market-overview');
+                if (!tvBox) return;
+                tvBox.innerHTML = '';
+                var mod = document.createElement('script');
+                mod.type = 'module';
+                mod.src = 'https://widgets.tradingview-widget.com/w/ru/tv-market-data.js';
+                mod.onerror = function () { tvBox.innerHTML = '<div class="widget-fallback">⚠️ Виджет TradingView недоступен (заблокирован сетью)</div>'; };
+                var el = document.createElement('tv-market-data');
+                el.setAttribute('symbol-sectors', '[{"sectionName":"Indices","symbols":["FOREXCOM:SPXUSD","FOREXCOM:NSXUSD","FOREXCOM:DJI","INDEX:NKY","RUS:IRUS","RUS:RTSI","RUS:RGBI","CAPITALCOM:DXY","OANDA:XAUUSD","BLACKBULL:BRENT","NASDAQ:TLT","BITSTAMP:BTCUSD"]}]');
+                el.setAttribute('view', 'performance');
+                el.setAttribute('heatmaptheme', widgetTheme());
+                tvBox.appendChild(mod);
+                tvBox.appendChild(el);
+              }
+
+              function buildInvestingWidget() {
+                var invBox = document.getElementById('investing-widget-container');
+                if (!invBox) return;
+                // iframe пересоздаём: смена theme в src перезагружает его содержимое
+                invBox.innerHTML = '';
+                var frame = document.createElement('iframe');
+                frame.src = 'https://ru.widgets.investing.com/live-currency-cross-rates?theme='
+                  + (widgetTheme() === 'light' ? 'lightTheme' : 'darkTheme')
+                  + '&roundedCorners=true&cols=last,change,changePerc,time&pairs=1,3,1073360,1073358,9530';
+                frame.width = '100%';
+                frame.height = '100%';
+                frame.frameBorder = '0';
+                frame.allowTransparency = true;
+                frame.marginWidth = '0';
+                frame.marginHeight = '0';
+                invBox.appendChild(frame);
+              }
+
+              window.addEventListener('load', function () {
+                try { buildTvWidget(); } catch (e) { console.warn('TradingView overview widget failed:', e); }
+                try { buildInvestingWidget(); } catch (e) { console.warn('Investing widget failed:', e); }
+              });
+              // Виджеты — «тёмные острова»: при смене темы пересоздаются
+              // (слушатель сразу, а не в load — переключение возможно и до него)
+              document.addEventListener('themechange', function () {
+                try { buildTvWidget(); } catch (e) { console.warn('TradingView rebuild failed:', e); }
+                try { buildInvestingWidget(); } catch (e) { console.warn('Investing rebuild failed:', e); }
               });
             </script>
 
@@ -900,9 +939,9 @@
                 <div class="chart-container">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                         <h3 class="chart-title" style="margin-bottom: 0;">Распределение портфеля</h3>
-                        <div style="background: #2a2e39; border-radius: 6px; padding: 4px; display: flex; gap: 4px;">
-                            <button id="chart-mode-ticker" class="btn-secondary" style="padding: 6px 12px; font-size: 12px;" onclick="setChartMode('ticker')">По тикерам</button>
-                            <button id="chart-mode-sector" class="btn-secondary" style="padding: 6px 12px; font-size: 12px;" onclick="setChartMode('sector')">По секторам</button>
+                        <div class="chart-mode-switch">
+                            <button id="chart-mode-ticker" class="btn-secondary active" onclick="setChartMode('ticker')">По тикерам</button>
+                            <button id="chart-mode-sector" class="btn-secondary" onclick="setChartMode('sector')">По секторам</button>
                         </div>
                     </div>
                     <div class="chart-wrapper">
@@ -1149,6 +1188,9 @@
 
 <!-- defer: скрипты выполсятся строго в этом порядке после разбора HTML,
      но не будут блокировать отрисовку страницы -->
+<!-- Тема — первым: навбар и слушатели 'themechange' у остальных модулей
+     рассчитывают на window.getTheme/toggleTheme из него -->
+<script defer src="js/theme.js"></script>
 <script defer src="js/state.js"></script>
 <script defer src="js/api.js"></script>
 <!-- Поиск символов с автодополнением (выпадающие подсказки /api/search/symbols).

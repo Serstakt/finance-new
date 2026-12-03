@@ -214,6 +214,61 @@
     line: { type: 'area', priceMark: { high: { show: false }, low: { show: false }, last: { show: true, line: { show: true }, tag: { show: false } } }, area: areaStyles(true) },
     area: { type: 'area', priceMark: { high: { show: false }, low: { show: false }, last: { show: true, line: { show: true }, tag: { show: false } } }, area: areaStyles(false) },
   };
+  // Хром холста: сетка, свечи, оси, перекрестие. Зависит от темы
+  // (фолбэк — тёмные литералы: тесты/рендер вне браузера). Смена темы
+  // пере-применяет chartStyles() через setStyles (частичное слияние).
+  function chartChrome() {
+    return (window.getTheme && window.getTheme() === 'light')
+      ? { grid: '#e8ecf3', up: '#089981', down: '#f23645', tickText: '#6a6d78', tickLine: '#e0e3eb', crosshairTag: '#434651', snapshotBg: '#ffffff' }
+      : { grid: '#1e222d', up: '#26a69a', down: '#ef5350', tickText: '#787b86', tickLine: '#2a2e39', crosshairTag: '#434651', snapshotBg: '#131722' };
+  }
+
+  // Стили, передаваемые klinecharts.init. Вынесены в фабрику, чтобы
+  // переключение темы могло применить их заново (setStyles мержит частично).
+  function chartStyles() {
+    const ch = chartChrome();
+    return {
+      // Горизонтальная сетка едва заметна, вертикальный пунктир
+      // (линии по меткам дат оси времени) отключён совсем
+      grid: {
+        horizontal: { color: ch.grid },
+        vertical: { show: false },
+      },
+      candle: {
+        bar: {
+          upColor: ch.up, downColor: ch.down,
+          upBorderColor: ch.up, downBorderColor: ch.down,
+          upWickColor: ch.up, downWickColor: ch.down,
+        },
+        // Пунктир текущей цены виден, встроенный тег на шкале выключен:
+        // своё поле «цена + отсчёт» рисует syncAxisPriceTag поверх холста
+        priceMark: { last: { show: true, line: { show: true }, tag: { show: false } } },
+        // Встроенную строку OHLC гасим: в 9.6 standard-tooltip рисуется
+        // безусловно, подавить его можно только парой showType 'rect' +
+        // showRule 'none' (isDrawTooltip = false). Вместо него — своя
+        // легенда .tc-legend в левом верхнем углу, как в TradingView.
+        tooltip: { showType: 'rect', showRule: 'none' },
+      },
+      indicator: {
+        // Встроенный тултип индикаторов (shortName + значения на холсте,
+        // showRule 'none' → isDrawTooltip=false) отключён: вместо него
+        // свои HTML-легенды на каждой панели — «ИМЯ(параметры)
+        // значения ×» с кнопкой закрытия рядом с названием
+        // (см. renderIndicatorLegends)
+        tooltip: { showRule: 'none' },
+      },
+      // Границы осей без линии: у библиотеки axisLine по умолчанию
+      // светло-серый (#DDDDDD) — на тёмном фоне читался как белая
+      // полоса вдоль осей даты и цены. В TradingView рамки осей нет.
+      xAxis: { axisLine: { show: false }, tickText: { color: ch.tickText }, tickLine: { color: ch.tickLine } },
+      yAxis: { axisLine: { show: false }, tickText: { color: ch.tickText }, tickLine: { color: ch.tickLine } },
+      crosshair: {
+        horizontal: { text: { backgroundColor: ch.crosshairTag } },
+        vertical: { text: { backgroundColor: ch.crosshairTag } },
+      },
+    };
+  }
+
   const SCALE_MODES = ['normal', 'log', 'percentage'];
   const SCALE_LABELS = { normal: 'обычная', log: 'логарифмическая', percentage: 'проценты' };
 
@@ -1335,48 +1390,7 @@
     if (!chartInstance) {
       // Убираем заглушку «Введите тикер…» — контейнер теперь под canvas графика
       el.querySelectorAll('.widget-fallback').forEach(f => f.remove());
-      chartInstance = klinecharts.init(el, {
-        styles: {
-          // Горизонтальная сетка едва заметна, вертикальный пунктир
-          // (линии по меткам дат оси времени) отключён совсем
-          grid: {
-            horizontal: { color: '#1e222d' },
-            vertical: { show: false },
-          },
-          candle: {
-            bar: {
-              upColor: '#26a69a', downColor: '#ef5350',
-              upBorderColor: '#26a69a', downBorderColor: '#ef5350',
-              upWickColor: '#26a69a', downWickColor: '#ef5350',
-            },
-            // Пунктир текущей цены виден, встроенный тег на шкале выключен:
-            // своё поле «цена + отсчёт» рисует syncAxisPriceTag поверх холста
-            priceMark: { last: { show: true, line: { show: true }, tag: { show: false } } },
-            // Встроенную строку OHLC гасим: в 9.6 standard-tooltip рисуется
-            // безусловно, подавить его можно только парой showType 'rect' +
-            // showRule 'none' (isDrawTooltip = false). Вместо него — своя
-            // легенда .tc-legend в левом верхнем углу, как в TradingView.
-            tooltip: { showType: 'rect', showRule: 'none' },
-          },
-          indicator: {
-            // Встроенный тултип индикаторов (shortName + значения на холсте,
-            // showRule 'none' → isDrawTooltip=false) отключён: вместо него
-            // свои HTML-легенды на каждой панели — «ИМЯ(параметры)
-            // значения ×» с кнопкой закрытия рядом с названием
-            // (см. renderIndicatorLegends)
-            tooltip: { showRule: 'none' },
-          },
-          // Границы осей без линии: у библиотеки axisLine по умолчанию
-          // светло-серый (#DDDDDD) — на тёмном фоне читался как белая
-          // полоса вдоль осей даты и цены. В TradingView рамки осей нет.
-          xAxis: { axisLine: { show: false }, tickText: { color: '#787b86' }, tickLine: { color: '#2a2e39' } },
-          yAxis: { axisLine: { show: false }, tickText: { color: '#787b86' }, tickLine: { color: '#2a2e39' } },
-          crosshair: {
-            horizontal: { text: { backgroundColor: '#434651' } },
-            vertical: { text: { backgroundColor: '#434651' } },
-          },
-        },
-      });
+      chartInstance = klinecharts.init(el, { styles: chartStyles() });
       // Доступ к instance извне замыкания — для отладки. Сериализация
       // разметки живёт в этом замыкании (overlayIds), наружу не торчит.
       window.watchlistChartInstance = chartInstance;
@@ -1572,7 +1586,7 @@
       setStatus('Снимок: canvas недоступен в этом браузере', true);
       return;
     }
-    ctx.fillStyle = '#131722';
+    ctx.fillStyle = chartChrome().snapshotBg;
     ctx.fillRect(0, 0, out.width, out.height);
     for (const c of canvases) {
       ctx.drawImage(c, (c.offsetLeft || 0) * dpr, (c.offsetTop || 0) * dpr,
@@ -5331,6 +5345,11 @@
     window.addEventListener('beforeunload', () => { persistOverlays(); flushMarkupSave(); });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { persistOverlays(); flushMarkupSave(); }
+    });
+    // Смена темы: заново применить хром холста (сетка/оси/свечи/кроссхейр).
+    // setStyles мержит частично — цвета пользовательских фигур не трогаем.
+    document.addEventListener('themechange', () => {
+      if (chartInstance) chartInstance.setStyles(chartStyles());
     });
   });
 })();
