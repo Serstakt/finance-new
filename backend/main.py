@@ -684,6 +684,17 @@ async def get_watchlist_notes():
     return {"notes": watchlist_service.get_all_notes()}
 
 
+@app.get("/api/watchlist-markups")
+async def get_watchlist_markups():
+    """Все непустые разметки графиков из БД: {"list_id|SYMBOL": json-массив}.
+
+    Аналог /api/watchlist-notes: фронтенд вызывает при загрузке раздела
+    WATCHLIST, чтобы разметка графика (watchlist_chart.js) восстановилась
+    в новом браузере без localStorage.
+    """
+    return {"markups": watchlist_service.get_all_markups()}
+
+
 @app.post("/api/watchlist/create")
 async def create_watchlist(payload: schemas.WatchlistRename):
     """Создаёт список в таблице watchlists с указанным названием.
@@ -857,12 +868,13 @@ async def set_watchlist_note(payload: schemas.WatchlistNote):
 
 @app.post("/api/watchlist/markup")
 async def set_watchlist_markup(payload: schemas.WatchlistMarkup):
-    """Сохраняет разметку графика тикера (см. frontend/js/chart_overlay.js).
+    """Сохраняет разметку графика тикера (см. frontend/js/watchlist_chart.js).
 
-    Разметка — JSON-массив объектов (уровни/отметки по дате/текст), рисуемых
-    на canvas-оверлее поверх TradingView-виджета. Хранится в колонке
-    watchlist_items.markup — переживает смену браузера/устройства.
-    Пустой массив/null очищает разметку; невалидный JSON -> 400.
+    Разметка — JSON-массив сериализованных фигур (уровни/отметки/текст),
+    рисуемых поверх графика; сериализует её watchlist_chart.js
+    (overlaySpec). Хранится в колонке watchlist_items.markup — переживает
+    смену браузера/устройства. Пустой массив/null очищает разметку;
+    невалидный JSON -> 400.
     """
     try:
         result = watchlist_service.set_markup(payload.list_id, payload.symbol, payload.markup)

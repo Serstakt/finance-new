@@ -567,7 +567,7 @@ def normalize_markup(markup: str | None) -> str | None:
     """Проверяет, что разметка — корректный JSON-массив, и возвращает его
     канонический вид. Пустой массив/None/'' очищает разметку (возвращает None).
 
-    Храним только массивы — чтобы фронтенд (chart_overlay.js) никогда не
+    Храним только массивы — чтобы фронтенд (watchlist_chart.js) никогда не
     получал битый JSON; всё остальное считаем ошибкой ввода.
     """
     if markup is None:
@@ -589,8 +589,8 @@ def normalize_markup(markup: str | None) -> str | None:
 def set_markup(list_id: str, symbol: str, markup: str | None) -> dict:
     """Сохраняет разметку графика тикера в колонку watchlist_items.markup.
 
-    Разметка (уровни/отметки/текст поверх TradingView-виджета) живёт в БД,
-    поэтому переживает смену браузера/устройства так же, как заметки.
+    Разметка (уровни/отметки/текст поверх графика) живёт в БД, поэтому
+    переживает смену браузера/устройства так же, как заметки.
     markup=None/""/'[]' очищает разметку. status=not_found — если элемента нет.
     """
     symbol = _normalize_symbol(symbol)
@@ -606,6 +606,18 @@ def set_markup(list_id: str, symbol: str, markup: str | None) -> dict:
         row.markup = cleaned
         db.commit()
         return {"status": "ok", "list_id": list_id, "symbol": symbol}
+
+
+def get_all_markups() -> dict[str, str]:
+    """Все непустые разметки графиков из БД: {"list_id|SYMBOL": json-массив}.
+
+    Аналог get_all_notes: фронтенд получает их разом при старте (кэш
+    appState.markups), чтобы разметка графика восстановилась в новом браузере
+    без localStorage — watchlist_chart.js читает кэш при отрисовке тикера.
+    """
+    with get_session() as db:
+        rows = db.query(WatchlistItem).filter(WatchlistItem.markup.isnot(None)).all()
+        return {f"{r.list_id}|{r.symbol}": r.markup for r in rows if r.markup}
 
 
 def add_symbol(list_id: str, symbol: str, list_name: str | None = None) -> dict:

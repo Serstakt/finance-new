@@ -128,9 +128,10 @@ class WatchlistNote(BaseModel):
 class WatchlistMarkup(BaseModel):
     """Сохранение разметки графика (уровни/отметки/текст) для тикера.
 
-    markup — JSON-массив объектов вида [{id,type,price|time|text,color}]
-    (формат см. frontend/js/chart_overlay.js); хранится как текст в
-    watchlist_items.markup. None/""/"[]" очищает разметку.
+    markup — JSON-массив сериализованных фигур вида
+    [{name, extendData, styles, points: [{timestamp, value, f}]}]
+    (формат сериализует watchlist_chart.js, overlaySpec); хранится как текст
+    в watchlist_items.markup. None/""/"[]" очищает разметку.
     """
     list_id: str = "default"
     symbol: str
