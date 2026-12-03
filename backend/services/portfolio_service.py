@@ -375,6 +375,80 @@ def delete_transaction(txn_id: int) -> dict:
         return {"status": "ok", "id": txn_id, "symbol": symbol}
 
 
+def recalculate_positions_from_journal() -> dict:
+    """Пересобирает позиции из журнала сделок (кнопка «Пересчитать по журналу»).
+
+    Позиция = нетто по журналу (покупки минус продажи), средняя =
+    средневзвешенная цена покупок — то, чем позиция была бы, если бы
+    заводилась только сделками. Нетто в нуле или меньше — позиция
+    удаляется (полный выход). Тикер с положительным нетто, которого нет
+    в позициях, создаётся (сектор «Не указан»).
+
+    Позиции без записей в журнале не трогаются: по тикерам, заведённым
+    до появления журнала, он неполон — пересчёт стёр бы их историю.
+
+    Returns:
+        Сводка для лога: updated (символ/новые количество и средняя +
+        прежние значения), created, deleted — списки изменённых тикеров.
+    """
+    with get_session() as db:
+        net: dict[str, float] = {}
+        buy_qty: dict[str, float] = {}
+        buy_cost: dict[str, float] = {}
+        for t in db.query(PortfolioTransaction).all():
+            if t.side == "buy":
+                net[t.symbol] = net.get(t.symbol, 0.0) + t.quantity
+                if t.price > 0:  # защитно: валидация сделки требует price > 0
+                    buy_qty[t.symbol] = buy_qty.get(t.symbol, 0.0) + t.quantity
+                    buy_cost[t.symbol] = buy_cost.get(t.symbol, 0.0) + t.quantity * t.price
+            elif t.side == "sell":
+                net[t.symbol] = net.get(t.symbol, 0.0) - t.quantity
+
+        positions = {p.symbol: p for p in db.query(Position).all()}
+        updated: list[dict] = []
+        created: list[dict] = []
+        deleted: list[str] = []
+
+        for symbol in sorted(net):
+            quantity = round(net[symbol], 10)
+            position = positions.get(symbol)
+
+            if quantity <= 1e-9:
+                if position is not None:
+                    db.delete(position)
+                    deleted.append(symbol)
+                continue
+
+            if buy_qty.get(symbol, 0.0) > 0:
+                avg_price = round(buy_cost[symbol] / buy_qty[symbol], 10)
+            elif position is not None:
+                # Покупок с валидной ценой нет — сохраняем текущую среднюю
+                avg_price = position.avg_price
+            else:
+                continue  # создавать позицию не с чем
+
+            if position is None:
+                db.add(Position(symbol=symbol, quantity=quantity,
+                                avg_price=avg_price, sector="Не указан"))
+                created.append({"symbol": symbol, "quantity": quantity,
+                                "avg_price": avg_price})
+            elif (abs(position.quantity - quantity) > 1e-9
+                    or abs(position.avg_price - avg_price) > 1e-9):
+                updated.append({
+                    "symbol": symbol,
+                    "old_quantity": position.quantity,
+                    "old_avg_price": position.avg_price,
+                    "quantity": quantity,
+                    "avg_price": avg_price,
+                })
+                position.quantity = quantity
+                position.avg_price = avg_price
+
+        db.commit()
+        return {"status": "ok", "updated": updated,
+                "created": created, "deleted": deleted}
+
+
 def list_position_symbols() -> list[str]:
     """Символы всех позиций — лёгкий запрос без котировок.
 

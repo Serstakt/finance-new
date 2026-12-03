@@ -678,6 +678,18 @@ async def delete_transaction_endpoint(txn_id: int):
         raise HTTPException(status_code=404, detail="Сделка не найдена")
 
 
+@app.post("/api/portfolio/recalculate")
+async def recalculate_positions_endpoint():
+    """Пересобирает позиции из журнала сделок (кнопка «Пересчитать по журналу»).
+
+    Количество = нетто сделок тикера (покупки минус продажи), средняя =
+    средневзвешенная покупок; ноль в журнале удаляет позицию, положительное
+    нетто без позиции создаёт её. Позиции без сделок в журнале (заведённые
+    до его появления) не изменяются.
+    """
+    return portfolio_service.recalculate_positions_from_journal()
+
+
 @app.get("/api/portfolio-symbols")
 async def get_portfolio_symbols():
     """Символы позиций без котировок: {"symbols": [...]}.

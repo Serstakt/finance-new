@@ -578,6 +578,60 @@ window.refreshPortfolio = async function() {
   log('Портфель обновлен', 'success');
 };
 
+// Пересборка позиций из журнала сделок (кнопка в шапке таблицы «Позиции»).
+// Лечит расхождения «позиция vs журнал» — например, задвоенный ввод истории,
+// заведённой до появления журнала: количество = нетто сделок тикера,
+// средняя = средневзвешенная покупок, ноль удаляет позицию. Позиции без
+// сделок в журнале бэкенд не трогает (журнал по ним неполон).
+window.recalculateFromJournal = async function() {
+  if (!confirm(
+      'Пересчитать позиции по журналу сделок?\n\n'
+      + 'Количество = нетто сделок, средняя = средневзвешенная покупок.\n'
+      + 'Ноль по тикеру — позиция удаляется.\n'
+      + 'Позиции без сделок в журнале останутся без изменений.')) {
+    return;
+  }
+  try {
+    const response = await window.fetchWithTimeout(API_BASE + '/api/portfolio/recalculate', {
+      method: 'POST'
+    }, 15000);
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${response.status}`);
+    }
+    const data = await response.json();
+    const updated = Array.isArray(data.updated) ? data.updated : [];
+    const created = Array.isArray(data.created) ? data.created : [];
+    const deleted = Array.isArray(data.deleted) ? data.deleted : [];
+    await loadPortfolio();
+    window.loadPortfolioSymbols(true); // состав позиций мог смениться — кеш бейджа «в портфеле»
+    const changed = updated.length + created.length + deleted.length;
+    if (changed === 0) {
+      log('Пересчёт по журналу: позиции уже соответствуют сделкам', 'success');
+      return;
+    }
+    const parts = [];
+    if (updated.length) parts.push(`обновлено ${updated.length}`);
+    if (created.length) parts.push(`создано ${created.length}`);
+    if (deleted.length) parts.push(`удалено ${deleted.length}`);
+    log(`Позиции пересчитаны по журналу: ${parts.join(', ')}`, 'success');
+    // Детали изменений — в консоль: тикер, прежние и новые значения
+    if (updated.length && console.table) {
+      console.table(updated.map(u => ({
+        'тикер': u.symbol,
+        'кол-во было': u.old_quantity,
+        'кол-во стало': u.quantity,
+        'средняя была': u.old_avg_price,
+        'средняя стала': u.avg_price,
+      })));
+    }
+    if (deleted.length) console.log('Удалены позиции (ноль по журналу):', deleted.join(', '));
+  } catch (error) {
+    console.error('Ошибка пересчёта позиций:', error);
+    alert('Ошибка при пересчёте позиций: ' + error.message);
+  }
+};
+
 // Инициализация при загрузке страницы портфеля
 const originalNavigateTo = window.navigateTo;
 window.navigateTo = function(pageName) {

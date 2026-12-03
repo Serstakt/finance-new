@@ -447,7 +447,9 @@ body {
 /* ==========================================================================
    5. 💼 СТРАНИЦА ПОРТФЕЛЯ
    ========================================================================== */
-#portfolio-page { flex-direction: column; align-items: center; padding: 20px; }
+/* overflow-y: auto — страница со скроллом (как #home-page): при большом
+   числе позиций таблица уезжает за нижний край экрана (body overflow hidden) */
+#portfolio-page { flex-direction: column; align-items: center; padding: 20px; overflow-y: auto; }
 .coming-soon { text-align: center; }
 .coming-soon h2 { font-size: 32px; margin-bottom: 15px; }
 .coming-soon p { color: var(--muted); font-size: 16px; }
@@ -2150,6 +2152,19 @@ dialog.modal-overlay::backdrop {
   color: var(--text);
   margin-bottom: 16px;
 }
+
+/* Шапка блока «Позиции»: заголовок + кнопка «Пересчитать по журналу» */
+.table-header-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+.table-header-row .table-title { margin-bottom: 0; }
+
+/* Компактный вариант .btn-secondary для второстепенных действий */
+.btn-small { padding: 6px 12px; font-size: 12px; }
 
 .portfolio-table {
   width: 100%;

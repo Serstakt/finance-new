@@ -1,0 +1,130 @@
+"""Пересчёт позиций из журнала сделок (recalculate_positions_from_journal).
+
+Сценарии (по реальным кейсам пользователя):
+  • расхождение «позиция vs журнал» — позиция, задвоенная вводом истории
+    до появления журнала (кейс RTKM 80 vs 70), пересчёт приводит её
+    к нетто и средневзвешенной покупок;
+  • ноль по тикеру при живой позиции — позиция удаляется (кейс IRAO);
+  • тикер есть в журнале, но позиции нет — создаётся;
+  • позиция без записей в журнале — не трогается;
+  • повторный пересчёт идемпотентен (изменений больше нет).
+
+Запуск: python -m backend.tests_portfolio_recalculate
+"""
+from datetime import datetime
+
+from backend.database.database import get_session
+from backend.services import portfolio_service as svc
+from backend.services.portfolio_service import PortfolioTransaction, Position
+
+TEST_SYMBOLS = ["RECALCA", "RECALCB", "RECALCC", "RECALCD"]
+
+failures = 0
+
+
+def check(cond, msg):
+    global failures
+    print(("PASS: " if cond else "FAIL: ") + msg)
+    if not cond:
+        failures += 1
+
+
+# --- Чистим таблицы, которые трогаем ---------------------------------------
+with get_session() as db:
+    db.query(PortfolioTransaction).filter(
+        PortfolioTransaction.symbol.in_(TEST_SYMBOLS)).delete(synchronize_session=False)
+    db.query(Position).filter(
+        Position.symbol.in_(TEST_SYMBOLS)).delete(synchronize_session=False)
+    db.commit()
+
+
+# 1. Кейс RTKM: позиция заведена до журнала (10 @ 36.56), затем история
+#    внесена в журнал повторно (10 + 90 - 30) — позиция раздулаcь до 80.
+with get_session() as db:
+    db.add(Position(symbol="RECALCA", quantity=10, avg_price=36.56,
+                    sector="Не указан"))
+    db.commit()
+svc.add_transaction("RECALCA", "buy", 10, 36.56)   # повторный ввод первой покупки
+svc.add_transaction("RECALCA", "buy", 90, 36.56)
+svc.add_transaction("RECALCA", "sell", 30, 42.65)  # позиция стала 80 @ 36.56
+
+# 2. Кейс IRAO: в журнале полный выход, но позиция осталась (воркер со
+#    старым кодом записал сделку без синхронизации позиции).
+svc.add_transaction("RECALCB", "buy", 5, 100)      # создал позицию 5 @ 100
+with get_session() as db:
+    db.add(PortfolioTransaction(symbol="RECALCB", side="sell", quantity=5,
+                                price=110, traded_at=datetime.utcnow()))
+    db.commit()  # продажа в журнал без обновления позиции
+
+# 3. Тикер есть в журнале, позиции нет: net 7 - 2 = 5, средняя 10.
+with get_session() as db:
+    db.add(PortfolioTransaction(symbol="RECALCC", side="buy", quantity=7,
+                                price=10, traded_at=datetime.utcnow()))
+    db.add(PortfolioTransaction(symbol="RECALCC", side="sell", quantity=2,
+                                price=12, traded_at=datetime.utcnow()))
+    db.commit()
+
+# 4. Позиция без записей в журнале (заведена до его появления).
+with get_session() as db:
+    db.add(Position(symbol="RECALCD", quantity=3, avg_price=55, sector="Другое"))
+    db.commit()
+
+
+# --- Пересчёт ---------------------------------------------------------------
+result = svc.recalculate_positions_from_journal()
+
+by_symbol = {u["symbol"]: u for u in result["updated"]}
+check("RECALCA" in by_symbol, "RECALCA: расхождение найдено и пересчитано")
+recalca = by_symbol.get("RECALCA", {})
+check(recalca.get("old_quantity") == 80 and recalca.get("old_avg_price") == 36.56,
+      "RECALCA: прежние значения в сводке (80 @ 36.56)")
+check(recalca.get("quantity") == 70, "RECALCA: количество = нетто сделок (70)")
+check(abs(recalca.get("avg_price", 0) - 36.56) < 1e-9,
+      "RECALCA: средняя = средневзвешенная покупок (36.56)")
+
+check("RECALCB" in result["deleted"], "RECALCB: ноль по журналу удалил позицию")
+check("RECALCC" in [c["symbol"] for c in result["created"]],
+      "RECALCC: тикер из журнала без позиции создан")
+reccalcc = next((c for c in result["created"] if c["symbol"] == "RECALCC"), {})
+check(reccalcc.get("quantity") == 5 and reccalcc.get("avg_price") == 10,
+      "RECALCC: создан с нетто 5 и средней 10")
+check("RECALCD" not in by_symbol and "RECALCD" not in result["deleted"]
+      and "RECALCD" not in [c["symbol"] for c in result["created"]],
+      "RECALCD: позиция без записей в журнале не тронута")
+
+# --- Состояние БД после пересчёта -------------------------------------------
+with get_session() as db:
+    from backend.services.portfolio_service import Position as P
+    row = db.query(P).filter_by(symbol="RECALCA").first()
+    check(row is not None and abs(row.quantity - 70) < 1e-9
+          and abs(row.avg_price - 36.56) < 1e-9,
+          "RECALCA в БД: 70 @ 36.56")
+    check(db.query(P).filter_by(symbol="RECALCB").first() is None,
+          "RECALCB в БД: позиции нет")
+    row = db.query(P).filter_by(symbol="RECALCC").first()
+    check(row is not None and abs(row.quantity - 5) < 1e-9
+          and row.sector == "Не указан",
+          "RECALCC в БД: позиция 5 @ 10, сектор «Не указан»")
+    row = db.query(P).filter_by(symbol="RECALCD").first()
+    check(row is not None and row.quantity == 3 and row.avg_price == 55
+          and row.sector == "Другое",
+          "RECALCD в БД: значения и сектор сохранены")
+
+# 5. Повторный пересчёт идемпотентен: менять больше нечего.
+again = svc.recalculate_positions_from_journal()
+check(not again["updated"] and not again["created"] and not again["deleted"],
+      "повторный пересчёт: изменений нет")
+
+# --- Уборка за собой --------------------------------------------------------
+with get_session() as db:
+    db.query(PortfolioTransaction).filter(
+        PortfolioTransaction.symbol.in_(TEST_SYMBOLS)).delete(synchronize_session=False)
+    db.query(Position).filter(
+        Position.symbol.in_(TEST_SYMBOLS)).delete(synchronize_session=False)
+    db.commit()
+
+print()
+if failures:
+    print(f"ИТОГО: {failures} проверок провалено")
+    raise SystemExit(1)
+print("ИТОГО: все проверки пройдены")
