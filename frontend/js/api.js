@@ -531,7 +531,13 @@ window.loadTickerNews = async function(symbol, forceRefresh = false) {
 
   try {
     let news = [];
-    if (symbol.startsWith("MOEX:")) {
+    // Лента ведётся по бумагам Мосбиржи, крипта (BINANCE:...) — без новостей.
+    // Проверяем НЕ префикс MOEX:, а отсутствие крипто-префикса: старые записи
+    // watchlist хранятся без префикса ('SBER', 'GAZP'), и по гейту
+    // startsWith('MOEX:') лента для них не грузилась вовсе («Нет новостей
+    // по тикеру» при работающем бэкенде). tickerNorm уже срезает 'MOEX:',
+    // а бэкенд принимает и голый тикер, и prefixed-форму.
+    if (!symbol.startsWith("BINANCE:")) {
       const ticker = tickerNorm;
 
       // Добавляем параметр force_refresh в URL запроса

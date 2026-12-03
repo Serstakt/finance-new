@@ -365,6 +365,30 @@ const contentText = () => {
   assert(contentText().includes('сработает при проверке'),
     'Достигнутая цель активного алерта помечена «сработает при проверке»');
 
+  // --- Сценарий 4д: СТАРАЯ запись в БД хранит символ С префиксом ('MOEX:SBER'),
+  // а выбор в watchlist — без него ('SBER'). Сопоставление идёт по базовому
+  // тикеру (alertSymbolKey): карточка видна, шапка — в написании списка,
+  // колокольчик строки находит свой статус.
+  sandbox.dbAlerts = [{
+    id: 901, symbol: 'MOEX:SBER', condition: 'below', target: 260, status: 'active',
+    price_at_creation: 300, triggered_price: null, created_at: '2026-11-26T10:00:00'
+  }];
+  sandbox.renderAlertsList('SBER');
+  assert(contentText().includes('260') && contentText().includes('В работе'),
+    'Алерты из БД с префиксом (MOEX:SBER) видны у безпрефиксного тикера SBER');
+  const prefixHeader = alertsContainer.children.find(c => c._classes.has('alerts-col-header'));
+  assert(prefixHeader && prefixHeader.textContent.includes('SBER') && !prefixHeader.textContent.includes('MOEX:'),
+    'Шапка колонки показывает написание списка (SBER), а не хранимый MOEX:SBER');
+  assert(sandbox.getBellStatusForSymbol('SBER') === 'active',
+    'Колокольчик безпрефиксной строки видит статус старого алерта MOEX:SBER');
+  assert(sandbox.matchListSymbol('MOEX:SBER') === 'SBER' && sandbox.matchListSymbol('SBER') === 'SBER',
+    'matchListSymbol приводит MOEX:SBER к написанию списка и не трогает SBER');
+  // Обратное направление: выбор с префиксом, строка/алерты без него
+  assert(sandbox.alertSymbolKey('BINANCE:BTCUSDT') === 'BTCUSDT'
+      && sandbox.alertSymbolKey('BTCUSDT') === 'BTCUSDT',
+    'alertSymbolKey срезает любой префикс источника');
+  sandbox.dbAlerts = [];
+
   // --- Сценарий 5: смена выбранного тикера обновляет вкладку
   cur.activeSymbol = 'GAZP';
   sandbox.dbAlerts = []; // пусть renderAlertsTab сам сходит в БД
