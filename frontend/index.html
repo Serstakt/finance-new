@@ -1047,6 +1047,9 @@
             <span class="btn-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H4s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>
             <span id="alert-modal-title-text">Ценовое уведомление</span>
             <span class="alert-symbol-badge" id="alert-symbol-name"></span>
+            <!-- Бейдж «в портфеле»: тикер из алерта есть среди позиций
+                 (связка по базовому тикеру, см. portfolio.js) -->
+            <span class="alert-portfolio-badge" id="alert-portfolio-badge" hidden title="Тикер есть в портфеле">в портфеле</span>
             <button type="button" class="modal-close" onclick="closeAlertModal()" title="Закрыть (Esc)" aria-label="Закрыть">&#10005;</button>
         </div>
         <div class="alert-current-line">Текущая цена: <b id="alert-current-price">—</b></div>
@@ -1081,6 +1084,38 @@
 
 <!-- Модалка «📋 Алерты для …» удалена: список алертов выбранного тикера
      перенесён во вкладку «Алерты» нижней панели (см. #alerts-list) -->
+
+<!-- Модалка «История сделок» позиции (раздел Портфель): журнал покупок/
+     продаж из таблицы portfolio_transactions + форма записи сделки.
+     Сделка синхронно обновляет позицию (покупка доливает по средневзвешенной,
+     продажа уменьшает количество, ноль удаляет позицию) и появляется меткой
+     на графике watchlist (js/watchlist_chart.js, оверлей tc-trade).
+     Стилизация повторяет модалку алерта: сегмент Покупка/Продажа — тот же
+     .alert-seg, inline-ошибка вместо window.alert, Enter/Esc (js/portfolio.js). -->
+<div class="modal-overlay" id="deals-modal">
+    <div class="modal-box modal-box--alert">
+        <div class="modal-title modal-title--alert">
+            <span class="alert-symbol-badge" id="deals-symbol-name"></span>
+            <span>История сделок</span>
+            <button type="button" class="modal-close" onclick="closeDealsModal()" title="Закрыть (Esc)" aria-label="Закрыть">&#10005;</button>
+        </div>
+        <div class="deals-position-line" id="deals-position-line"></div>
+        <div class="alert-seg" id="deal-side-seg">
+            <button type="button" class="alert-seg-btn active" data-side="buy">Покупка</button>
+            <button type="button" class="alert-seg-btn" data-side="sell">Продажа</button>
+        </div>
+        <input type="hidden" id="deal-side" value="buy" />
+        <input type="number" step="any" class="modal-input" id="deal-quantity" placeholder="Количество, шт (например, 10)" />
+        <input type="number" step="any" class="modal-input" id="deal-price" placeholder="Цена сделки (например, 250.5)" />
+        <input type="date" class="modal-input" id="deal-date" />
+        <div class="alert-error" id="deals-error" style="display: none;"></div>
+        <div class="modal-buttons">
+            <button class="modal-btn modal-btn-cancel" onclick="closeDealsModal()">Отмена</button>
+            <button class="modal-btn modal-btn-save" id="deal-save-btn" onclick="saveDeal()">Записать сделку</button>
+        </div>
+        <div class="deals-list" id="deals-list"></div>
+    </div>
+</div>
 
 <!-- defer: скрипты выполсятся строго в этом порядке после разбора HTML,
      но не будут блокировать отрисовку страницы -->

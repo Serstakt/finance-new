@@ -1555,6 +1555,9 @@ window.loadAlertsFromDb = async function() {
     console.error('Ошибка загрузки алертов из БД:', e);
   }
   refreshAllBells();
+  // Отметки «есть алерт» в таблице портфеля (js/portfolio.js): тот же снимок
+  // dbAlerts — строки с активным алертом получают колокольчик без запроса
+  if (typeof window.applyPortfolioAlertMarks === 'function') window.applyPortfolioAlertMarks();
   return window.dbAlerts;
 };
 
@@ -1775,6 +1778,11 @@ window.openAlertModal = async function(symbol, alertId) {
   const modal = document.getElementById('alert-modal');
   if (modal) modal.classList.add('active');
   updateAlertCurrentPrice();
+  // Бейдж «в портфеле» рядом с тикером (js/portfolio.js): показывает, что
+  // тикер из алерта есть среди позиций; грузится из лёгкого кеша символов
+  if (typeof window.updateAlertPortfolioBadge === 'function') {
+    window.updateAlertPortfolioBadge(symbol);
+  }
 
   // Подтягиваем свежие данные из БД, затем ищем редактируемый алерт: по
   // точному id с карточки (у тикера может быть до 10 активных) либо

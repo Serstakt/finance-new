@@ -592,6 +592,59 @@ async def add_position_endpoint(position: schemas.PositionCreate):
     )
 
 
+@app.get("/api/portfolio/transactions")
+async def get_transactions_endpoint(symbol: str | None = Query(default=None)):
+    """Журнал сделок портфеля (portfolio_transactions), новые сверху.
+
+    Фильтр ?symbol=MOEX:SBER отдаёт сделки одного тикера — историю в
+    модалке «История сделок» раздела Портфель. Фронтенд для меток на
+    графике берёт весь журнал и фильтрует по базовому тикеру сам:
+    позиция может храниться без префикса ('SBER').
+    """
+    return {"transactions": portfolio_service.list_transactions(symbol=symbol)}
+
+
+@app.post("/api/portfolio/transactions")
+async def add_transaction_endpoint(payload: schemas.TransactionCreate):
+    """Записывает сделку (покупку/продажу) и обновляет позицию.
+
+    Покупка доливает в позицию по средневзвешенной цене (позиция
+    создаётся при её отсутствии), продажа уменьшает количество — ноль
+    удаляет позицию. 400 — некорректные поля или продажа без позиции.
+    """
+    try:
+        return portfolio_service.add_transaction(
+            payload.symbol, payload.side, payload.quantity,
+            payload.price, payload.traded_at
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.delete("/api/portfolio/transactions/{txn_id}")
+async def delete_transaction_endpoint(txn_id: int):
+    """Удаляет запись из журнала сделок. Позиция не пересчитывается:
+
+    журнал — история для модалки и меток на графике, удаление записи
+    убирает метку с графика, количества/среднюю цену не трогает.
+    """
+    try:
+        return portfolio_service.delete_transaction(txn_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Сделка не найдена")
+
+
+@app.get("/api/portfolio-symbols")
+async def get_portfolio_symbols():
+    """Символы позиций без котировок: {"symbols": [...]}.
+
+    Лёгкий запрос для бейджа «в портфеле» в модалке алерта: полный
+    /api/portfolio тянет живые цены через внешние API и для значка
+    не нужен.
+    """
+    return {"symbols": portfolio_service.list_position_symbols()}
+
+
 @app.delete("/api/portfolio/{symbol}")
 async def remove_position_endpoint(symbol: str):
     return await portfolio_service.remove_position(symbol)
