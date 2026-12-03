@@ -1,25 +1,26 @@
 // === КОНСТАНТЫ ===
 // localStorage больше НЕ хранит данные watchlist (тикеры, названия списков,
 // флажки, заметки, выбранный тикер) — единственный источник истины для них:
-// SQLite (watchlists / watchlist_items) и REST API. Устаревший ключ
-// 'multi_watchlists_state' читается ОДИН раз (readLegacyState), конвертируется
-// в БД (migrateLegacyStateToDb) и удаляется: две копии одних данных раньше
-// расходились (баги «Новый список вместо имени», потерянные заметки).
-window.STORAGE_KEY = 'multi_watchlists_state';
-// Устаревший ключ: раньше названия пользовательских списков хранились в localStorage.
-// Теперь они живут в БД (таблица watchlists) и загружаются через /api/watchlists.
-window.DB_LISTS_KEY = 'watchlist_db_lists';
-// Устаревшие дубликаты данных: снимок appState ('multi_watchlists_state'),
-// плоский список ('my_watchlist') и кэш названий списков читаются ОДИН раз
-// при миграции (см. runLegacyMigration в main.js) и затем удаляются.
-// Пока миграция не подтверждена сервером, ключи НЕ трогаем — иначе можно
-// потерять данные при недоступном бэкенде.
-try { localStorage.removeItem(window.DB_LISTS_KEY); } catch(e) {}
-window.removeLegacyStorageKeys = function() {
+// SQLite (watchlists / watchlist_items) и REST API.
+//
+// Ниже — ключи РАЗОВОЙ миграции состояния («multi_watchlists_state» /
+// «my_watchlist» / «watchlist_db_lists»): читаются один раз (readLegacyState),
+// переносятся в БД (migrateLegacyStateToDb) и удаляются (removeLegacyStorageKeys;
+// вызывает runLegacyMigration в main.js). Это НЕ window-глобалы: вне кода
+// миграции они никому не нужны.
+const LEGACY_STORAGE_KEY = 'multi_watchlists_state';
+const LEGACY_DB_LISTS_KEY = 'watchlist_db_lists';
+// Кэш названий списков «watchlist_db_lists» мигрировать нечего — названия
+// давно в БД (watchlists.name), поэтому он удаляется сразу при загрузке.
+// Ключи данных («multi_watchlists_state» / «my_watchlist») НЕ трогаем до
+// подтверждения миграции сервером — иначе можно потерять данные при
+// недоступном бэкенде (см. runLegacyMigration в main.js).
+try { localStorage.removeItem(LEGACY_DB_LISTS_KEY); } catch(e) {}
+const removeLegacyStorageKeys = function() {
   try {
-    localStorage.removeItem(window.STORAGE_KEY);
+    localStorage.removeItem(LEGACY_STORAGE_KEY);
     localStorage.removeItem('my_watchlist');
-    localStorage.removeItem(window.DB_LISTS_KEY);
+    localStorage.removeItem(LEGACY_DB_LISTS_KEY);
   } catch (e) {}
 };
 // В localStorage остаются только переходящие UI-настройки: размер панели
@@ -33,7 +34,27 @@ window.UI_STATE_KEY = 'ui_active_list_id';
 // fetchTickerData (api.js), иначе очистка кэша (ручное/авто обновление) не будет
 // удалять реальные записи и цены будут устаревать.
 window.CACHE_KEY = 'ticker_cache';
+// TTL кэша цен (мс) — единственный: fetchTickerData (api.js) и
+// canRenderWithoutPrices (ui.js) берут отсюда. Прежний захардкоженный дубль
+// «120000» в api.js убран — правка TTL делается в одном месте.
 window.CACHE_DURATION = 120 * 1000;
+// Сколько миллисекунд после удаления тикера/списка в тосте доступно
+// «Отменить»: восстановление состава снимком через /api/watchlist/order
+// (removeTickerFromList в ui.js, deleteCurrentList в main.js).
+window.UNDO_TOAST_DURATION = 6000;
+
+// === ЕДИНЫЙ escapeHtml ===
+// Одна копия на весь проект (state.js подключён в index.html раньше всех
+// остальных скриптов — api.js, symbol_search.js, ui.js). Раньше их было
+// четыре с разной обработкой null (ui.js, api.js, escAttr здесь, esc в
+// symbol_search.js) — теперь поведение общее: null/undefined → пустая
+// строка, экранируются & < > " '. Кавычки экранируются, поэтому функция
+// безопасна и для HTML-атрибутов (прежний escAttr больше не нужен).
+window.escapeHtml = function(s) {
+  return String(s ?? '')
+    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+};
 // Real-time автообновление: тик каждые 3 с. Цены всего списка забираются
 // ОДНИМ батч-запросом (/api/prices/batch), а на бэкенде акции TQBR идут
 // одним снапшотом доски ISS — частота опроса безопасна и для MOEX.
@@ -80,9 +101,8 @@ window.replaceCircleIcons = function(name) {
 // работает график KLineChart (js/watchlist_chart.js, инстанс в замыкании,
 // наружу торчит только window.watchlistChartInstance — для отладки).
 window.debugVisible = false;
-// countdownValue больше нет: автообновление перешло на real-time
-// (постоянный маркер «RT» вместо обратного отсчёта).
-window.countdownTimer = null;
+// Обратного отсчёта (countdownValue/countdownTimer) больше нет:
+// автообновление перешло на real-time — постоянный маркер «RT».
 window.autoRefreshTimer = null;
 window.currentSort = { field: null, direction: 'asc' };
 window.activePickerSymbol = null;
@@ -274,7 +294,7 @@ window.applySavedListSelection = function() {
 // перевода состояния на БД.
 window.readLegacyState = function() {
   try {
-    const saved = localStorage.getItem(STORAGE_KEY);
+    const saved = localStorage.getItem(LEGACY_STORAGE_KEY);
     if (saved) return JSON.parse(saved);
     // Ещё более старый формат: плоский массив тикеров 'my_watchlist'.
     const oldList = localStorage.getItem('my_watchlist');
@@ -1021,10 +1041,10 @@ window.populateListSelector = function() {
     const iconHtml = hex
       ? `<span class="list-flag" style="color:${hex}">${typeof BOOKMARK_SVG === 'string' ? BOOKMARK_SVG : ''}</span>`
       : '';
-    const esc = (typeof escapeHtml === 'function') ? escapeHtml(name) : String(name);
+    const esc = escapeHtml(name);
     if (inMenu) {
       const selected = id === appState.activeListId;
-      return `<div class="list-option${selected ? ' selected' : ''}" role="option" aria-selected="${selected}" data-list-id="${escAttr(id)}" title="${esc}">${iconHtml}<span class="list-option-name">${esc}</span></div>`;
+      return `<div class="list-option${selected ? ' selected' : ''}" role="option" aria-selected="${selected}" data-list-id="${escapeHtml(id)}" title="${esc}">${iconHtml}<span class="list-option-name">${esc}</span></div>`;
     }
     return `${iconHtml}<span class="list-option-name">${esc}</span><span class="list-selector-caret">▾</span>`;
   };
@@ -1040,10 +1060,6 @@ window.populateListSelector = function() {
   menu.classList.remove('open');
   toggle.setAttribute('aria-expanded', 'false');
 };
-
-function escAttr(s) {
-  return String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
 
 window.closeListSelector = function() {
   const wrap = document.getElementById('list-selector');

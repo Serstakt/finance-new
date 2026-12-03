@@ -53,9 +53,9 @@
   let searchAbort = null;      // AbortController летящего запроса: новый ввод
                                // отменяет предыдущий — запросы не копятся в сети
 
-  const esc = (s) => String(s == null ? '' : s)
-    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  // Единый escapeHtml проекта живёт в state.js (подключён раньше этого файла);
+  // локальная копия esc убрана — здесь только короткий алиас.
+  const esc = (s) => window.escapeHtml(s);
 
   // Подсветка совпадения (как в TradingView): первое вхождение запроса
   // в тикере/названии — синим жирным

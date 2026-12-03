@@ -6,18 +6,21 @@
 // и миграция повторится при следующем старте. После удаления второй источник
 // истины физически исчезает: рассинхроны «дубль в браузере vs данные в БД»
 // становятся невозможны по построению.
+// LEGACY_STORAGE_KEY / removeLegacyStorageKeys — не window-глобалы, а
+// top-level константы state.js (видны всем классическим скриптам страницы):
+// снаружи разовой миграции они никому не нужны.
 window.runLegacyMigration = async function() {
   const hasLegacy = (() => {
     try {
-      return !!(localStorage.getItem(window.STORAGE_KEY) || localStorage.getItem('my_watchlist'));
+      return !!(localStorage.getItem(LEGACY_STORAGE_KEY) || localStorage.getItem('my_watchlist'));
     } catch (e) { return false; }
   })();
   if (!hasLegacy) return;
   const legacy = readLegacyState();
-  if (!legacy) { window.removeLegacyStorageKeys(); return; } // битый JSON — мигрировать нечего
+  if (!legacy) { removeLegacyStorageKeys(); return; } // битый JSON — мигрировать нечего
   const ok = await migrateLegacyStateToDb(legacy);
   if (ok) {
-    window.removeLegacyStorageKeys();
+    removeLegacyStorageKeys();
     log('Состояние из localStorage перенесено в БД — ключ multi_watchlists_state удалён', 'info');
   } else {
     log('Не удалось полностью перенести состояние из localStorage в БД — данные сохранены локально, миграция повторится при следующем запуске', 'error');
@@ -197,8 +200,21 @@ window.deleteCurrentList = async function() {
   const listIds = Object.keys(appState.lists);
   if (listIds.length <= 1) { window.alert('Нельзя удалить последний список!'); return; }
   const deletedId = appState.activeListId;
+  const deletedList = appState.lists[deletedId];
   const currentName = getCurrentList().name;
   if (!confirm(`Удалить список "${currentName}"?`)) return;
+  // Снимок для «Отменить» в тосте. Состав (tickers) загружен только у
+  // sync-списка: активный список синхронизируется из БД при входе в раздел
+  // и смене выбора, поэтому снимок надёжен именно у него. У несинхронизированного
+  // (например, БД недоступна) tickers пуст — восстанавливать было бы нечего,
+  // и undo не предлагаем.
+  const undoSnapshot = deletedList && deletedList.synced ? {
+    id: deletedId,
+    name: currentName,
+    symbols: deletedList.tickers.slice(),
+    activeSymbol: deletedList.activeSymbol || '',
+    collapsedSections: (deletedList.collapsedSections || []).slice()
+  } : null;
   delete appState.lists[deletedId];
   appState.activeListId = listIds.find(id => id !== deletedId);
   try { sessionStorage.setItem(window.UI_STATE_KEY, appState.activeListId); } catch (e) {}
@@ -208,6 +224,36 @@ window.deleteCurrentList = async function() {
   await deleteListInDb(deletedId);
   syncListWithDb(appState.activeListId);
   log(`Удален список: ${currentName}`, 'info');
+  // Undo: тост с «Отменить» — список пересоздаётся снимком (create + /order)
+  if (undoSnapshot) {
+    showToast(`Список «${currentName}» удалён`, 'info', window.UNDO_TOAST_DURATION, {
+      label: 'Отменить',
+      onClick: () => restoreDeletedList(undoSnapshot)
+    });
+  }
+};
+
+// Восстанавливает удалённый список из снимка (undo в deleteCurrentList).
+// Название — create (upsert), состав — /order одним снимком: saveOrderToDb
+// прикладывает к строкам флажки/свёрнутость/заметки из appState.favorites/
+// notes, которые при удалении списка не трогаются и потому сохранились.
+window.restoreDeletedList = async function(snap) {
+  appState.lists[snap.id] = {
+    name: snap.name,
+    tickers: snap.symbols,
+    activeSymbol: snap.activeSymbol,
+    collapsedSections: snap.collapsedSections,
+    synced: true // состав восстановлен целиком — счётчик считается по tickers
+  };
+  appState.activeListId = snap.id;
+  try { sessionStorage.setItem(window.UI_STATE_KEY, snap.id); } catch (e) {}
+  populateListSelector();
+  render();
+  await createListInDb(snap.id, snap.name);
+  await saveOrderToDb(snap.id, snap.symbols);
+  if (snap.activeSymbol) await setActiveSymbolInDb(snap.id, snap.activeSymbol, true);
+  syncListWithDb(snap.id); // сверяем результат с БД
+  log(`Список «${snap.name}» восстановлен`, 'success');
 };
 
 // === ЗАМЕТКИ К ТИКЕРАМ ===
@@ -483,7 +529,6 @@ window.updateCountdownDisplay = function() {
 
 window.startAutoRefresh = function() {
   if (autoRefreshTimer) clearInterval(autoRefreshTimer);
-  if (countdownTimer) clearInterval(countdownTimer);
   updateCountdownDisplay();
 
   // Real-time: цены всего активного списка забираются одним батч-запросом

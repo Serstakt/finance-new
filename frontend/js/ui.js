@@ -51,13 +51,8 @@ window.formatChange = function(change, isPercent = true) {
   return `<span>${sign}${formatted}</span>`;
 };
 
-// Экранирование для безопасной вставки пользовательских строк (заметки,
-// названия разделов) в HTML-шаблоны innerHTML.
-window.escapeHtml = function(s) {
-  return String(s ?? '')
-    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-};
+// escapeHtml — единая копия в state.js (подключён раньше ui.js); локальный
+// дубликат убран (четыре копии с разной обработкой null — источник багов).
 
 window.sortList = function(list, dataMap) {
   if (!currentSort.field) return list;
@@ -792,20 +787,47 @@ window.rowMenuItems = function(sym) {
   return items;
 };
 
-// Удаление тикера из активного списка (общий путь для корзины и контекстного меню).
+// Удаление тикера из активного списка (общий путь для корзины и контекстного
+// меню). После удаления показываем тост с «Отменить»: восстановление — снимком
+// состава через /api/watchlist/order (сервер upsert'ит список целиком, у
+// вернувшихся строк флажки/заметки приезжают из appState.favorites/notes,
+// которые при удалении не трогаются).
 window.removeTickerFromList = async function(sym) {
   const cur = getCurrentList();
   if (appState.activeListId.startsWith('fav_')) {
     setFavorite(sym, null);
     return;
   }
+  const listId = appState.activeListId;
+  // Снимок состава до удаления — по нему «Отменить» возвращает строку
+  // (и её прежнюю позицию) одним /order.
+  const prevTickers = cur.tickers.slice();
+  const prevActive = cur.activeSymbol;
   cur.tickers = cur.tickers.filter(s => s !== sym);
   if (cur.activeSymbol === sym) {
     cur.activeSymbol = cur.tickers.find(s => !s.startsWith('SECTION:')) || '';
-    setActiveSymbolInDb(appState.activeListId, cur.activeSymbol); // выбор живёт в БД — обновляем сразу
+    setActiveSymbolInDb(listId, cur.activeSymbol); // выбор живёт в БД — обновляем сразу
   }
   render();
-  await removeTickerFromDb(appState.activeListId, sym); // удаляем из БД
+  await removeTickerFromDb(listId, sym); // удаляем из БД
+  const baseTicker = sym.split(':').pop() || sym;
+  showToast(`Удалён ${baseTicker}`, 'info', window.UNDO_TOAST_DURATION, {
+    label: 'Отменить',
+    onClick: async () => {
+      const list = appState.lists[listId];
+      if (!list) return; // список успели удалить — восстанавливать некуда
+      list.tickers = prevTickers;
+      // Выбор возвращаем на восстановленный тикер, только если он был активным
+      // при удалении и пользователь не выбрал после этого другой.
+      if (prevActive === sym && list.activeSymbol !== sym) {
+        list.activeSymbol = sym;
+        setActiveSymbolInDb(listId, sym);
+      }
+      render();
+      await saveOrderToDb(listId, prevTickers); // состав восстановлен снимком
+      log(`Удаление ${baseTicker} отменено`, 'success');
+    }
+  });
 };
 
 window.buildRowElement = function(sym) {
@@ -917,16 +939,17 @@ window.updateRow = function(div, sym, data, list, prev) {
         changePctEl.innerHTML = '<span class="error-text">—</span>';
         changePctEl.className = 'ticker-change-percent';
       }
-    } else if (isError && prev.sig !== 'INIT') {
-      // Данные пришли, но пустые/ошибка сети. Если раньше была нормальная цена —
-      // оставляем её показывать (не «мигаем» ошибкой при временном сбое MOEX).
-      if (wasError || prev.sig === 'INIT') {
-        priceEl.innerHTML = '<span class="error-text" title="Возможно, временная блокировка MOEX">Сбой сети</span>';
-        changeValEl.innerHTML = '<span class="error-text">—</span>';
-        changeValEl.className = 'ticker-change';
-        changePctEl.innerHTML = '<span class="error-text">—</span>';
-        changePctEl.className = 'ticker-change-percent';
-      }
+    } else if (isError && wasError) {
+      // Снова ошибка (и в прошлый раз была ошибка) — показываем «Сбой сети».
+      // Если раньше была нормальная цена — оставляем её показывать (не
+      // «мигаем» ошибкой при временном сбое MOEX). Прежняя вторая проверка
+      // prev.sig === 'INIT' была недостижима: её отсекает само условие
+      // wasError (prev.sig === 'ERR').
+      priceEl.innerHTML = '<span class="error-text" title="Возможно, временная блокировка MOEX">Сбой сети</span>';
+      changeValEl.innerHTML = '<span class="error-text">—</span>';
+      changeValEl.className = 'ticker-change';
+      changePctEl.innerHTML = '<span class="error-text">—</span>';
+      changePctEl.className = 'ticker-change-percent';
     }
     prev.sig = newSig;
   }
@@ -1440,8 +1463,13 @@ const makeAlertIconBtn = function(icon, title, onClick, extraClass) {
 
 // === ТОСТЫ (неблокирующая замена window.alert) ===
 // Стек в правом верхнем углу; типы: success / error / warn / info.
+// action ({label, onClick}) — необязательная кнопка-действие внутри тоста
+// (undo удаления: «Отменить»); живёт, пока тост не скрыт — по истечении
+// timeoutMs возможность отмены исчезает вместе с ним. Внутри такого тоста
+// идёт отсчёт оставшегося времени: сжимающаяся полоса (.toast__undo-drain)
+// и секунды на самой кнопке («Отменить · 6»).
 // В мини-DOM теста document.body без appendChild — фолбэк в debug-лог.
-window.showToast = function(message, type = 'info', timeoutMs = 4000) {
+window.showToast = function(message, type = 'info', timeoutMs = 4000, action = null) {
   let stack = document.getElementById('toast-stack');
   if (!stack) {
     if (!document.body || typeof document.body.appendChild !== 'function') {
@@ -1454,11 +1482,45 @@ window.showToast = function(message, type = 'info', timeoutMs = 4000) {
     document.body.appendChild(stack);
   }
   const toast = document.createElement('div');
-  toast.className = `toast toast--${type}`;
+  // У undo-тоста (удаление тикера/списка) — модификатор toast--undo: по нему
+  // CSS прячет крестик до наведения на тост (там он избыточен — состав
+  // возвращает «Отменить», а сам тост гаснет по таймеру).
+  toast.className = `toast toast--${type}${action && typeof action.onClick === 'function' ? ' toast--undo' : ''}`;
   const msg = document.createElement('span');
   msg.className = 'toast__msg';
   msg.textContent = message;
   toast.appendChild(msg);
+  if (action && typeof action.onClick === 'function') {
+    const actBtn = document.createElement('button');
+    actBtn.type = 'button';
+    actBtn.className = 'toast__action';
+    // Обратный отсчёт в подписи («Отменить · 6» → «· 1»): цифра тикает раз
+    // в секунду. Таймер гаснет при снятии тоста (клик/закрытие/истечение) —
+    // проверяем parentNode на каждом тике, отдельной очистки не нужно.
+    const actLabel = action.label || 'Отменить';
+    let secondsLeft = Math.max(1, Math.round(timeoutMs / 1000));
+    actBtn.textContent = `${actLabel} · ${secondsLeft}`;
+    const countdownTick = setInterval(() => {
+      if (!toast.parentNode) { clearInterval(countdownTick); return; }
+      secondsLeft -= 1;
+      if (secondsLeft <= 0) return; // тост снимет основной timeoutMs
+      actBtn.textContent = `${actLabel} · ${secondsLeft}`;
+    }, 1000);
+    actBtn.addEventListener('click', () => {
+      clearInterval(countdownTick);
+      try { toast.remove(); } catch (e) { /* уже снят */ }
+      action.onClick();
+    });
+    toast.appendChild(actBtn);
+    // Полоса обратного отсчёта внутри тоста: сжимается слева направо ровно
+    // за timeoutMs (длительность подставляется здесь, чтобы анимация всегда
+    // была синхронна с жизнью тоста; см. .toast__undo-drain в styles.css).
+    const drain = document.createElement('span');
+    drain.className = 'toast__undo-drain';
+    drain.setAttribute('aria-hidden', 'true');
+    drain.style.animationDuration = timeoutMs + 'ms';
+    toast.appendChild(drain);
+  }
   const closeBtn = document.createElement('button');
   closeBtn.type = 'button';
   closeBtn.className = 'toast__close';

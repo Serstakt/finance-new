@@ -1329,7 +1329,8 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 @media (prefers-reduced-motion: reduce) {
   .alert-card--enter,
   .alert-card--just-triggered,
-  .toast { animation: none !important; }
+  .toast,
+  .toast__undo-drain { animation: none !important; }
   .alert-card,
   .alert-icon-btn,
   .alert-progress-fill { transition: none !important; }
@@ -1669,6 +1670,7 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   max-width: 340px;
 }
 .toast {
+  position: relative;
   display: flex;
   align-items: flex-start;
   gap: 10px;
@@ -1689,13 +1691,57 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
 .toast__close {
   background: transparent;
   border: none;
-  color: var(--al-text-muted);
+  /* Контрастный цвет покоя (не --al-text-muted: тот на --al-surface-2
+     читался только после hover-перекраски) — на обычных тостах крестик
+     виден без наведения. У undo-тостов видимость регулирует .toast--undo
+     ниже: там крестик показывается ТОЛЬКО при наведении на тост. */
+  color: var(--al-text);
   cursor: pointer;
   font-size: 15px;
   line-height: 1;
   padding: 0 2px;
 }
-.toast__close:hover { color: var(--al-text); }
+.toast__close:hover { color: #fff; }
+/* Уведомление об удалении (toast--undo, ставит showToast при действии
+   «Отменить»): крестик скрыт, пока курсор не на тосте — он там избыточен.
+   visibility (а не display): место в раскладке не дёргается при наведении
+   и невидимый крестик не кликается вслепую. */
+.toast--undo .toast__close { visibility: hidden; }
+.toast--undo:hover .toast__close { visibility: visible; }
+/* Кнопка-действие внутри тоста («Отменить» у undo удаления тикера/списка):
+   живёт, пока тост не скрыт (window.UNDO_TOAST_DURATION) */
+.toast__action {
+  background: transparent;
+  border: 1px solid var(--al-accent);
+  color: var(--al-accent);
+  border-radius: var(--al-radius-sm);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+.toast__action:hover { background: var(--al-accent); color: #fff; }
+/* Полоса обратного отсчёта в тосте с действием («Отменить» у undo удаления
+   тикера/списка): сжимается слева направо за время жизни тоста — визуально
+   показывает, сколько осталось на отмену. Длительность подставляется из
+   ui.js (style.animationDuration = timeoutMs), поэтому всегда синхронна
+   с автоскрытием тоста. transform (а не width) — без layout-расчётов. */
+.toast__undo-drain {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  height: 3px;
+  width: 100%;
+  background: var(--al-accent);
+  opacity: 0.85;
+  border-radius: 0 0 var(--al-radius-sm) var(--al-radius-sm);
+  transform-origin: left center;
+  animation: toastUndoDrain linear both;
+}
+@keyframes toastUndoDrain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
 @keyframes toastIn {
   from { opacity: 0; transform: translateX(12px); }
   to { opacity: 1; transform: none; }

@@ -34,8 +34,9 @@ window.fetchWithTimeout = function(url, options = {}, timeoutMs = 15000) {
 };
 
 // === ПОЛУЧЕНИЕ ДАННЫХ ПО ТИКЕРУ ===
-// Единый ключ кэша: берём константу CACHE_KEY из state.js (загружается раньше этого
-// файла). Фолбэк 'ticker_cache' — на случай загрузки api.js без state.js.
+// Единые ключ и TTL кэша берём из state.js (загружается раньше этого файла):
+// CACHE_KEY и CACHE_DURATION объявлены там. Фолбэки — на случай загрузки
+// api.js без state.js (тестовые песочницы).
 window.CACHE_KEY = window.CACHE_KEY || 'ticker_cache';
 
 // Одноразовая миграция: раньше очистка кэша обращалась к устаревшему ключу
@@ -59,7 +60,7 @@ window.fetchTickerData = async function(symbol) {
 
   let cache = {};
   try { cache = JSON.parse(localStorage.getItem(CACHE_KEY) || '{}'); } catch(e) {}
-  if (cache[symbol] && (Date.now() - cache[symbol].timestamp) < 120000) {
+  if (cache[symbol] && (Date.now() - cache[symbol].timestamp) < (window.CACHE_DURATION || 120000)) {
     return cache[symbol].data;
   }
 
@@ -933,11 +934,8 @@ window.renderNewsFavoritesTab = async function(force = false) {
   }
 };
 
-function escapeHtml(s) {
-  return String(s == null ? '' : s)
-    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-}
+// escapeHtml — единая копия в state.js (подключён раньше api.js); здесь
+// локальных дубликатов больше нет.
 
 function drawNewsFavorites(pane, items, ticker) {
   if (!items || items.length === 0) {
