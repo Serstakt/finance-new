@@ -171,6 +171,11 @@
         <div class="heatmap-section" id="heatmap-section">
             <div class="heatmap-header">
                 <h2>Тепловая карта</h2>
+                <!-- P12: бейдж «данные устарели» — единственный видимый сигнал
+                     неудачного обновления карты (fetch-ошибки раньше уходили
+                     только в debug-лог, плитки молча показывали старые цвета).
+                     Показ/текст — js/heatmap.js, клик — повторить обновление. -->
+                <span id="heatmap-stale-badge" class="heatmap-stale-badge" role="status" hidden></span>
                 <!-- Фильтры рядом: период + сортировка одной группой справа -->
                 <div class="heatmap-controls">
                     <div class="heatmap-period-switch" id="heatmap-period-switch">
@@ -238,6 +243,11 @@
                     <!-- Индикатор автообновления кликабел: клик = обновление цен.
                          Real-time режим — постоянный маркер «RT» вместо отсчёта секунд. -->
                     <span id="auto-refresh-indicator" title="Автообновление цен (real-time, ~3 с) · клик — обновить сейчас" role="button" onclick="refreshAllPrices()"><span class="dot"></span><span id="countdown">RT</span></span>
+                    <!-- P10: дайджест обновления цен для скринридеров (визуально
+                         скрыт): тики подсветкой — только визуальный сигнал, без
+                         role="status" SR-пользователь не узнаёт об обновлении.
+                         Текст пишет refreshPricesLive (js/main.js). -->
+                    <span id="price-update-status" class="visually-hidden" role="status" aria-live="polite"></span>
                     <!-- Кнопки «Скрыть панель» больше нет: панель скрывается сама,
                          когда её тянут ресайзером уже порога (см. main.js) -->
                 </div>
@@ -467,6 +477,19 @@
                             </svg>
                             <span>Сравнить</span>
                         </button>
+                        <!-- Статус биржи выбранного тикера — правый угол шапки
+                             графика, рядом с ТФ/индикаторами/«Сравнить».
+                             Единственный экземпляр индикатора (js/market_status.js):
+                             «MOEX · Открыта + таймер» или «Binance · 24/7».
+                             Виден на разделе Watchlist (вне его скрывает
+                             родительский .page); role="status" озвучивает
+                             смену состояния скринридерам. -->
+                        <span id="market-status-chart" class="market-status market-status--chart" role="status" aria-live="polite" hidden
+                              title="Статус биржи выбранного тикера">
+                            <span class="market-status-dot" aria-hidden="true"></span>
+                            <span class="market-status-text">—</span>
+                            <span class="market-status-timer" aria-hidden="true"></span>
+                        </span>
                         <!-- Имя инструмента живёт в легенде OHLCV на графике
                              (перед «Откр», как в TradingView); код тикера —
                              поле tc-sym-input слева, дублирующий ТФ убран
@@ -481,6 +504,15 @@
                     <div class="tc-chart-stage" id="tc-chart-stage">
                         <div id="watchlist-kline" class="wl-chart-wrapper">
                             <div class="widget-fallback">Выберите тикер в списке</div>
+                        </div>
+                        <!-- P6: спиннер поверх холста на время загрузки свечей —
+                             раньше была только текстовая статус-строка внизу
+                             (watchlist_chart.js: setStatus «Загрузка свечей…»).
+                             Показ/скрытие — wlChartLoad, role="status" озвучивает
+                             начало загрузки скринридерам. -->
+                        <div class="wl-chart-spinner" id="wl-chart-spinner" role="status" hidden>
+                            <div class="wl-chart-spinner-ring" aria-hidden="true"></div>
+                            <span class="wl-chart-spinner-text">Загрузка свечей…</span>
                         </div>
                         <!-- Статус загрузки/поллинга/ошибок — поверх нижнего края
                              холста (как сообщения в TradingView), высоты макета
@@ -633,10 +665,12 @@
             <div id="news-panel">
                 <div class="bottom-col bottom-col-left">
                     <div class="bottom-tabs bottom-tabs-left">
-                        <div class="tabs-group">
-                            <button class="tab-btn active" data-tab="news" onclick="switchBottomTab('news')"><span class="tab-news-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-4 0v12"/><path d="M15 7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z"/><path d="M6 12h5"/><path d="M6 15h5"/><path d="M6 9h2"/></svg></span> Новости</button>
-                            <button class="tab-btn" data-tab="news-fav" id="news-fav-tab-btn" style="display: none;" onclick="switchBottomTab('news-fav')"><span class="favorite-flag favorite-filled tab-fav-flag" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></span> Избранные</button>
-                            <button class="tab-btn" data-tab="notes" onclick="switchBottomTab('notes')"><span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M12.5 3.5a2.1 2.1 0 0 1 3 3L6 16l-4 1 1-4Z"/></svg></span> Заметки</button>
+                        <!-- role="tablist": вкладки управляются с клавиатуры
+                             (←/→/Home/End — js/ui.js), как listbox в symbol_search -->
+                        <div class="tabs-group" role="tablist" aria-label="Панель под графиком">
+                            <button class="tab-btn active" data-tab="news" role="tab" aria-selected="true" onclick="switchBottomTab('news')"><span class="tab-news-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5H3a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V7a2 2 0 0 0-4 0v12"/><path d="M15 7a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z"/><path d="M6 12h5"/><path d="M6 15h5"/><path d="M6 9h2"/></svg></span> Новости</button>
+                            <button class="tab-btn" data-tab="news-fav" id="news-fav-tab-btn" role="tab" aria-selected="false" style="display: none;" onclick="switchBottomTab('news-fav')"><span class="favorite-flag favorite-filled tab-fav-flag" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></span> Избранные</button>
+                            <button class="tab-btn" data-tab="notes" role="tab" aria-selected="false" onclick="switchBottomTab('notes')"><span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M12.5 3.5a2.1 2.1 0 0 1 3 3L6 16l-4 1 1-4Z"/></svg></span> Заметки</button>
                         </div>
                         <div class="tab-actions">
                             <button id="news-refresh-btn" onclick="refreshNews()"><span class="btn-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>Обновить</button>
@@ -775,8 +809,8 @@
                      (краткая отчетность по тикеру). -->
                 <div class="bottom-col bottom-col-right">
                     <div class="bottom-tabs bottom-tabs-right">
-                        <div class="tabs-group">
-                            <button class="tab-btn active" data-tab="alerts" onclick="switchRightTab('alerts')"><span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H4s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span> Алерты</button>
+                        <div class="tabs-group" role="tablist" aria-label="Алерты">
+                            <button class="tab-btn active" data-tab="alerts" role="tab" aria-selected="true" onclick="switchRightTab('alerts')"><span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H4s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span> Алерты</button>
                             <!-- Задел под будущую вкладку «Отчётность» (краткая
                                  отчетность по тикеру): добавить кнопку
                                  data-tab="reports" с switchRightTab('reports')
@@ -901,6 +935,14 @@
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                         <span>Загрузить файлы</span>
                     </button>
+                    <!-- P9: прогресс загрузки отчётности — <progress> вместо
+                         текста на кнопке («Распознаём 2/3…»). Распознавание
+                         одного файла (OCR) — индетерминат, между файлами пачки —
+                         доля выполненных. Логика — js/reports.js (updateAddButton). -->
+                    <div class="reports-upload-progress" id="reports-upload-progress" hidden>
+                        <progress id="reports-upload-bar" max="1"></progress>
+                        <span id="reports-upload-label">Распознаём…</span>
+                    </div>
                     <input type="file" id="reports-file-input" accept=".pdf,.zip,application/pdf,application/zip" multiple hidden>
                 </div>
             </div>
@@ -1012,13 +1054,27 @@
             </div>
         </div>
 
-        <!-- Модальное окно добавления позиции -->
-        <div class="modal-overlay" id="add-position-modal">
-            <div class="modal-box">
+        <!-- Модальное окно добавления позиции. P7: нативный <dialog> —
+             showModal() даёт focus trap, Escape, ::backdrop и верхний слой
+             (top-layer) бесплатно; P8: поля обёрнуты в <form> с нативной
+             валидацией (required/min/pattern), у каждого поля — <label>
+             вместо плейсхолдера-подписи. Submit = «Добавить» или Enter
+             (js/portfolio.js вешает обработчик на #add-position-form). -->
+        <dialog class="modal-overlay" id="add-position-modal">
+            <form class="modal-box" id="add-position-form">
                 <div class="modal-title">Добавить позицию</div>
-                <input type="text" class="modal-input" id="position-symbol" placeholder="Тикер (например, MOEX:SBER)" />
-                <input type="number" class="modal-input" id="position-quantity" placeholder="Количество" step="0.01" />
-                <input type="number" class="modal-input" id="position-avg-price" placeholder="Цена входа (например, 250.5)" step="0.01" />
+                <label class="modal-label" for="position-symbol">Тикер</label>
+                <input type="text" class="modal-input" id="position-symbol" name="symbol"
+                       placeholder="Например, MOEX:SBER" required maxlength="24" autocomplete="off"
+                       pattern="[A-Za-zА-Яа-яЁё0-9:._\-]{1,24}"
+                       title="Тикер с биржей или без: MOEX:SBER, SBER, BINANCE:BTCUSDT" />
+                <label class="modal-label" for="position-quantity">Количество</label>
+                <input type="number" class="modal-input" id="position-quantity" name="quantity"
+                       placeholder="Количество, шт" step="any" min="0.000001" required />
+                <label class="modal-label" for="position-avg-price">Цена входа</label>
+                <input type="number" class="modal-input" id="position-avg-price" name="avg_price"
+                       placeholder="Например, 250.5" step="any" min="0.000001" required />
+                <label class="modal-label" for="position-sector">Сектор</label>
                 <select class="modal-input" id="position-sector" style="cursor: pointer;">
                     <option value="Не указан">Не указан</option>
                     <option value="Недвижимость">Недвижимость</option>
@@ -1033,22 +1089,25 @@
                     <option value="Другое">Другое</option>
                 </select>
                 <div class="modal-buttons">
-                    <button class="modal-btn modal-btn-cancel" onclick="closeAddPositionModal()">Отмена</button>
-                    <button class="modal-btn modal-btn-save" onclick="savePosition()">Добавить</button>
+                    <button type="button" class="modal-btn modal-btn-cancel" onclick="closeAddPositionModal()">Отмена</button>
+                    <button type="submit" class="modal-btn modal-btn-save">Добавить</button>
                 </div>
-            </div>
-        </div>
+            </form>
+        </dialog>
 
         <!-- Модальное окно изменения позиции (карандаш в строке таблицы):
              правка количества/средней цены/сектора напрямую — сверка с
              брокером. Журнал сделок не пополняется и меток на графике
              не создаёт (это корректировка, а не сделка) — js/portfolio.js,
-             PUT /api/portfolio/{symbol}. -->
-        <div class="modal-overlay" id="edit-position-modal">
-            <div class="modal-box">
+             PUT /api/portfolio/{symbol}. P7/P8: <dialog> + <form> с <label>. -->
+        <dialog class="modal-overlay" id="edit-position-modal">
+            <form class="modal-box" id="edit-position-form">
                 <div class="modal-title">Изменить позицию <span class="alert-symbol-badge" id="edit-position-symbol-name"></span></div>
-                <input type="number" step="any" class="modal-input" id="edit-position-quantity" placeholder="Количество" />
-                <input type="number" step="any" class="modal-input" id="edit-position-avg-price" placeholder="Средняя цена входа (например, 250.5)" />
+                <label class="modal-label" for="edit-position-quantity">Количество</label>
+                <input type="number" step="any" min="0.000001" required class="modal-input" id="edit-position-quantity" name="quantity" placeholder="Количество, шт" />
+                <label class="modal-label" for="edit-position-avg-price">Средняя цена входа</label>
+                <input type="number" step="any" min="0.000001" required class="modal-input" id="edit-position-avg-price" name="avg_price" placeholder="Например, 250.5" />
+                <label class="modal-label" for="edit-position-sector">Сектор</label>
                 <select class="modal-input" id="edit-position-sector" style="cursor: pointer;">
                     <option value="Не указан">Не указан</option>
                     <option value="Недвижимость">Недвижимость</option>
@@ -1063,11 +1122,11 @@
                     <option value="Другое">Другое</option>
                 </select>
                 <div class="modal-buttons">
-                    <button class="modal-btn modal-btn-cancel" onclick="closeEditPositionModal()">Отмена</button>
-                    <button class="modal-btn modal-btn-save" onclick="savePositionEdit()">Сохранить</button>
+                    <button type="button" class="modal-btn modal-btn-cancel" onclick="closeEditPositionModal()">Отмена</button>
+                    <button type="submit" class="modal-btn modal-btn-save">Сохранить</button>
                 </div>
-            </div>
-        </div>
+            </form>
+        </dialog>
     </div>
 
     <div id="debug-panel">
@@ -1078,11 +1137,14 @@
 <!-- Диалог настроек графика (текст заметки, периоды индикатора) —
      модальное окно в стиле приложения вместо window.prompt: тот выглядит
      чужеродно и блокирует вкладку. Enter применяет, Escape/клик по фону
-     отменяет, ошибки валидации показываются inline (js/watchlist_chart.js) -->
-<div class="modal-overlay" id="tc-settings-modal">
-    <div class="modal-box">
+     отменяет, ошибки валидации показываются inline (js/watchlist_chart.js).
+     P7: нативный <dialog> — showModal() ловит фокус, возвращает его после
+     закрытия (openModal/closeModal в js/ui.js), Escape и ::backdrop из
+     коробки. -->
+<dialog class="modal-overlay" id="tc-settings-modal">
+    <form class="modal-box" id="tc-settings-form">
         <div class="modal-title" id="tc-settings-title">Настройки</div>
-        <div class="tc-settings-label" id="tc-settings-label"></div>
+        <label class="tc-settings-label" id="tc-settings-label" for="tc-settings-input"></label>
         <input type="text" class="modal-input" id="tc-settings-input" autocomplete="off" />
         <textarea class="modal-input tc-settings-textarea" id="tc-settings-textarea" rows="3" style="display:none"></textarea>
         <div class="tc-settings-error" id="tc-settings-error"></div>
@@ -1090,8 +1152,8 @@
             <button class="modal-btn modal-btn-cancel" id="tc-settings-cancel" type="button">Отмена</button>
             <button class="modal-btn modal-btn-save" id="tc-settings-apply" type="button">Применить</button>
         </div>
-    </div>
-</div>
+    </form>
+</dialog>
 
 <!-- Диалог настроек индикатора (как в TradingView: клик по названию
      индикатора в легенде графика или ⚙ рядом) — вкладки «Входные данные»
@@ -1099,8 +1161,8 @@
      (buildIndicatorEditFields) по схеме индикатора; «Применить» вызывает
      overrideIndicator и сохраняет настройки в localStorage (переживают
      перезагрузку, применяются при добавлении индикатора) -->
-<div class="modal-overlay" id="tc-ind-modal">
-    <div class="modal-box">
+<dialog class="modal-overlay" id="tc-ind-modal">
+    <form class="modal-box" id="tc-ind-form">
         <div class="modal-title" id="tc-ind-modal-title">Настройки индикатора</div>
         <div class="tc-ind-tabs">
             <button type="button" class="tc-ind-tab active" id="tc-ind-tab-inputs-btn">Входные данные</button>
@@ -1113,15 +1175,15 @@
             <button class="modal-btn modal-btn-cancel" id="tc-ind-modal-cancel" type="button">Отмена</button>
             <button class="modal-btn modal-btn-save" id="tc-ind-modal-apply" type="button">Применить</button>
         </div>
-    </div>
-</div>
+    </form>
+</dialog>
 
 <!-- Окно «Сравнить» (как Compare в TradingView): тикер вводится в поле с
      автодополнением (js/symbol_search.js), линия сравнения нормируется к
      масштабу основного графика; активные сравнения перечислены списком,
      × убирает. Логика — js/watchlist_chart.js (bindCompareDialog) -->
-<div class="modal-overlay" id="tc-compare-modal">
-    <div class="modal-box">
+<dialog class="modal-overlay" id="tc-compare-modal">
+    <form class="modal-box" id="tc-compare-form">
         <div class="modal-title">Сравнить на графике</div>
         <div class="tc-settings-label">Тикер для сравнения (например SVCB или BINANCE:ETHUSDT) — линия нормируется к масштабу основного графика</div>
         <input type="text" class="modal-input" id="tc-compare-input" autocomplete="off" spellcheck="false" maxlength="24" placeholder="SVCB" />
@@ -1131,8 +1193,8 @@
             <button class="modal-btn modal-btn-cancel" id="tc-compare-cancel" type="button">Закрыть</button>
             <button class="modal-btn modal-btn-save" id="tc-compare-add" type="button">Добавить</button>
         </div>
-    </div>
-</div>
+    </form>
+</dialog>
 
 <!-- Модалка ценового уведомления (редизайн в стиле TradingView):
      segmented-переключатель условия вместо <select>, чипы быстрых
@@ -1140,9 +1202,12 @@
      цели, inline-ошибка валидации вместо window.alert, Enter/Esc.
      id сохранены (alert-condition — скрытый input: значение условия
      читается/пишется через .value как раньше; кнопки сегмента
-     синхронизируют его — см. wireAlertModalControls в ui.js). -->
-<div class="modal-overlay" id="alert-modal">
-    <div class="modal-box modal-box--alert">
+     синхронизируют его — см. wireAlertModalControls в ui.js).
+     P7/P8: нативный <dialog> (focus trap/Esc/::backdrop) + <form> —
+     Enter в поле цели сабмитит форму (нативное поведение форм),
+     required/min валидирует браузер до вызова saveAlert. -->
+<dialog class="modal-overlay" id="alert-modal">
+    <form class="modal-box modal-box--alert" id="alert-form">
         <div class="modal-title modal-title--alert">
             <span class="btn-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H4s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>
             <span id="alert-modal-title-text">Ценовое уведомление</span>
@@ -1165,7 +1230,7 @@
         </div>
         <input type="hidden" id="alert-condition" value="above" />
         <label class="alert-field-label" for="alert-target-price">Целевая цена</label>
-        <input type="number" step="any" class="modal-input" id="alert-target-price" placeholder="Например, 325,50" />
+        <input type="number" step="any" min="0.000001" required class="modal-input" id="alert-target-price" placeholder="Например, 325,50" />
         <div class="alert-chips" id="alert-target-chips">
             <button type="button" class="alert-chip" data-pct="-5">&minus;5%</button>
             <button type="button" class="alert-chip" data-pct="-1">&minus;1%</button>
@@ -1175,12 +1240,12 @@
         <div class="alert-hint" id="alert-distance-hint"></div>
         <div class="alert-error" id="alert-error" style="display: none;"></div>
         <div class="modal-buttons">
-            <button class="modal-btn modal-btn-delete" id="alert-delete-btn" onclick="deleteAlert()" style="display: none;">Удалить</button>
-            <button class="modal-btn modal-btn-cancel" onclick="closeAlertModal()">Отмена</button>
-            <button class="modal-btn modal-btn-save" id="alert-save-btn" onclick="saveAlert()">Сохранить</button>
+            <button class="modal-btn modal-btn-delete" id="alert-delete-btn" onclick="deleteAlert()" type="button" style="display: none;">Удалить</button>
+            <button class="modal-btn modal-btn-cancel" onclick="closeAlertModal()" type="button">Отмена</button>
+            <button class="modal-btn modal-btn-save" id="alert-save-btn" type="submit">Сохранить</button>
         </div>
-    </div>
-</div>
+    </form>
+</dialog>
 
 <!-- Модалка «📋 Алерты для …» удалена: список алертов выбранного тикера
      перенесён во вкладку «Алерты» нижней панели (см. #alerts-list) -->
@@ -1192,8 +1257,11 @@
      на графике watchlist (js/watchlist_chart.js, оверлей tc-trade).
      Стилизация повторяет модалку алерта: сегмент Покупка/Продажа — тот же
      .alert-seg, inline-ошибка вместо window.alert, Enter/Esc (js/portfolio.js). -->
-<div class="modal-overlay" id="deals-modal">
-    <div class="modal-box modal-box--alert">
+<dialog class="modal-overlay" id="deals-modal">
+    <!-- P8: форма записи сделки — нативная валидация required/min до
+         вызова saveDeal, Enter в полях сабмитит форму (старый keydown-
+         обработчик Enter убран, чтобы сделка не записывалась дважды). -->
+    <form class="modal-box modal-box--alert" id="deals-form">
         <div class="modal-title modal-title--alert">
             <span class="alert-symbol-badge" id="deals-symbol-name"></span>
             <span>История сделок</span>
@@ -1205,17 +1273,51 @@
             <button type="button" class="alert-seg-btn" data-side="sell">Продажа</button>
         </div>
         <input type="hidden" id="deal-side" value="buy" />
-        <input type="number" step="any" class="modal-input" id="deal-quantity" placeholder="Количество, шт (например, 10)" />
-        <input type="number" step="any" class="modal-input" id="deal-price" placeholder="Цена сделки (например, 250.5)" />
-        <input type="date" class="modal-input" id="deal-date" />
+        <label class="alert-field-label" for="deal-quantity">Количество</label>
+        <input type="number" step="any" min="0.000001" required class="modal-input" id="deal-quantity" placeholder="Количество, шт (например, 10)" />
+        <label class="alert-field-label" for="deal-price">Цена сделки</label>
+        <input type="number" step="any" min="0.000001" required class="modal-input" id="deal-price" placeholder="Цена сделки (например, 250.5)" />
+        <label class="alert-field-label" for="deal-date">Дата сделки</label>
+        <input type="date" class="modal-input" id="deal-date" required />
         <div class="alert-error" id="deals-error" style="display: none;"></div>
         <div class="modal-buttons">
-            <button class="modal-btn modal-btn-cancel" onclick="closeDealsModal()">Отмена</button>
-            <button class="modal-btn modal-btn-save" id="deal-save-btn" onclick="saveDeal()">Записать сделку</button>
+            <button class="modal-btn modal-btn-cancel" onclick="closeDealsModal()" type="button">Отмена</button>
+            <button class="modal-btn modal-btn-save" id="deal-save-btn" type="submit">Записать сделку</button>
         </div>
         <div class="deals-list" id="deals-list"></div>
+    </form>
+</dialog>
+
+<!-- P5: палитра команд (Ctrl+K) — нативный <dialog>: showModal() ловит
+     фокус в поле поиска и возвращает его после закрытия. Логика команд,
+     секвенции «g w» (как в TradingView) и шпаргалка «?» —
+     js/command_palette.js -->
+<dialog class="cp-dialog" id="command-palette">
+    <div class="cp-box">
+        <input type="text" id="cp-input" class="cp-input" placeholder="Команда или тикер — «портфель», g w, 1д, SBER"
+               autocomplete="off" spellcheck="false" maxlength="80" aria-label="Поиск команды или тикера">
+        <div class="cp-list" id="cp-list" role="listbox" aria-label="Результаты"></div>
+        <div class="cp-hint">
+            <span><kbd>↑</kbd><kbd>↓</kbd> выбор</span>
+            <span><kbd>Enter</kbd> выполнить</span>
+            <span><kbd>Esc</kbd> закрыть</span>
+            <span><kbd>?</kbd> все горячие клавиши</span>
+        </div>
     </div>
-</div>
+</dialog>
+
+<!-- P5: шпаргалка по горячим клавишам (клавиша «?»). Содержимое строит
+     js/command_palette.js — единый источник описаний клавиш для палитры
+     и шпаргалки. -->
+<dialog class="modal-overlay" id="shortcuts-dialog">
+    <div class="modal-box shortcuts-box">
+        <div class="modal-title">Горячие клавиши</div>
+        <div class="shortcuts-content" id="shortcuts-content"></div>
+        <div class="modal-buttons">
+            <button type="button" class="modal-btn modal-btn-cancel" id="shortcuts-close">Закрыть</button>
+        </div>
+    </div>
+</dialog>
 
 <!-- defer: скрипты выполсятся строго в этом порядке после разбора HTML,
      но не будут блокировать отрисовку страницы -->
@@ -1224,6 +1326,7 @@
 <script defer src="js/theme.js"></script>
 <script defer src="js/state.js"></script>
 <script defer src="js/api.js"></script>
+<script defer src="js/market_status.js"></script>
 <!-- Поиск символов с автодополнением (выпадающие подсказки /api/search/symbols).
      Подключён ДО main.js/watchlist_chart.js намеренно: наши Enter/Escape-
      обработчики полей регистрируются раньше их (см. js/symbol_search.js) -->
@@ -1242,6 +1345,11 @@
 <script defer src="js/main.js"></script>
 <script defer src="js/portfolio.js"></script>
 <script defer src="js/watchlist_chart.js?v=20261126"></script>
+<!-- P5: горячие клавиши и палитра команд Ctrl+K. Подключён ПОСЛЕДНИМ —
+     команды ссылаются на функции других модулей (navigateTo, tcSetInterval,
+     toggleTheme…), резолвим их в момент вызова; порядок defer гарантирует,
+     что к первому взаимодействию пользователя все модули уже инициализированы. -->
+<script defer src="js/command_palette.js"></script>
 
 <!-- Индикатор состояния внешних CDN: если Sortable/KLineChart недоступны,
      показываем предупреждение вместо «вечной загрузки». Виджеты главной

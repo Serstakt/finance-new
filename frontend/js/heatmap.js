@@ -250,10 +250,36 @@
     return null;
   }
 
+  // === БЕЙДЖ «ДАННЫЕ УСТАРЕЛИ» (P12) ===
+  // Раньше отказ fetchHeatmapData уходил только в debug-лог: плитки молча
+  // показывали устаревшие цвета, неотличимые от свежих. Теперь это видимый
+  // сигнал — бейдж в шапке карты «Данные от 16:14 · обновление не удалось»,
+  // клик по нему повторяет обновление. Показ до первого успешного ответа.
+  let hmLastDataAt = 0; // время последней успешной загрузки данных окраски
+
+  function showHeatmapStaleBadge() {
+    const badge = document.getElementById('heatmap-stale-badge');
+    if (!badge) return;
+    const timeText = hmLastDataAt
+      ? new Date(hmLastDataAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })
+      : null;
+    const next = timeText
+      ? `Данные от ${timeText} · обновление не удалось — повторить`
+      : 'Обновление не удалось — повторить';
+    if (badge.textContent !== next) badge.textContent = next;
+    badge.hidden = false;
+  }
+
+  function hideHeatmapStaleBadge() {
+    const badge = document.getElementById('heatmap-stale-badge');
+    if (badge) badge.hidden = true;
+  }
+
   // Загрузка данных окраски под текущий период + точечная перекраска.
   window.fetchHeatmapData = async function () {
     if (!hmSymbols.length) return;
     const seq = ++hmLoadSeq;
+    let failed = false;
     try {
       // Цены нужны во ВСЕХ периодах: текущая цена показывается на плитке
       // (правый нижний угол) и в тултипе. Это тот же один батч-запрос на все
@@ -274,9 +300,15 @@
         if (seq !== hmLoadSeq) return;
         hmPeriodChanges = data.changes || {};
       }
+      // Успех: данные окраски текущего периода свежие — сигнал ошибки не нужен
+      hmLastDataAt = Date.now();
+      hideHeatmapStaleBadge();
     } catch (e) {
+      failed = true;
       if (typeof log === 'function') log(`Тепловая карта: не удалось загрузить данные (${e.message})`, 'error');
     }
+    // P12: неудачное обновление — видимый бейдж поверх молча устаревших плиток
+    if (failed) showHeatmapStaleBadge();
     // Активная сортировка: если свежие данные изменили порядок тикеров —
     // пересобираем раскладку (один «прыжок» вместо дёргания каждый опрос).
     if (hmSort !== 'list' && heatmapOrderStale()) {
@@ -579,6 +611,12 @@
     bindHeatmapEvents();
     updateHeatmapPeriodButtons();
     updateHeatmapSortButtons();
+    // P12: клик по бейджу устаревших данных — повторить обновление
+    const badge = document.getElementById('heatmap-stale-badge');
+    if (badge && badge.dataset.staleWired !== '1') {
+      badge.dataset.staleWired = '1';
+      badge.addEventListener('click', () => window.fetchHeatmapData());
+    }
     try {
       await window.collectHeatmapSymbols();
     } catch (e) {

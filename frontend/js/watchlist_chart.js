@@ -1299,6 +1299,22 @@
     registerCleanAxisOverlays();
   };
 
+  // P7: нативные <dialog>. Общие openModal/closeModal/isModalOpen живут в
+  // ui.js; локальные обёртки ниже — фолбэк для запуска этого файла без ui.js
+  // (node:vm тесты): модалка сводится к классу .active, как до перехода.
+  const modalOpen = (m) => {
+    if (typeof window.openModal === 'function') return window.openModal(m);
+    if (m && m.classList) m.classList.add('active');
+  };
+  const modalClose = (m) => {
+    if (typeof window.closeModal === 'function') return window.closeModal(m);
+    if (m && m.classList) m.classList.remove('active');
+  };
+  const modalIsOpen = (m) => (
+    typeof window.isModalOpen === 'function' ? !!window.isModalOpen(m)
+      : !!(m && m.classList && m.classList.contains('active'))
+  );
+
   // Статус — тост, как сообщения в TradingView: висит поверх холста, но не
   // вечно. Обычные сообщения гаснут через 6 с, предупреждения (деградация
   // источника) держатся дольше — 15 с, ошибки не скрываются сами (их должен
@@ -1327,6 +1343,21 @@
         el.classList.remove('fade-out', 'warn');
       }, STATUS_FADE_MS);
     }, isWarn ? STATUS_TTL_MS.warn : STATUS_TTL_MS.info);
+  };
+
+  // P6: спиннер поверх холста — видимый сигнал загрузки свечей (пользователь
+  // смотрит на центр графика, а не на статус-строку у нижнего края). Сам узел
+  // #wl-chart-spinner живёт в index.html внутри #tc-chart-stage.
+  const setChartSpinner = (on) => {
+    const el = document.getElementById('wl-chart-spinner');
+    if (!el) return;
+    if (on) {
+      el.hidden = false;
+      el.removeAttribute('aria-hidden');
+    } else {
+      el.hidden = true;
+      el.setAttribute('aria-hidden', 'true');
+    }
   };
 
   // Префикс биржи выбирает источник данных на бэкенде: MOEX: (акции ISS) или
@@ -1918,7 +1949,7 @@
 
   const hideSettingsDialog = () => {
     const modal = document.getElementById('tc-settings-modal');
-    if (modal) modal.classList.remove('active');
+    if (modal) modalClose(modal); // P7: .close() -> 'close' -> возврат фокуса
     dialogCtx = null;
   };
 
@@ -1949,7 +1980,7 @@
     area.value = textarea ? value : '';
     input.placeholder = placeholder;
     area.placeholder = placeholder;
-    modal.classList.add('active');
+    modalOpen(modal); // P7: showModal() — focus trap/Esc/::backdrop из коробки
     if (typeof (textarea ? area : input).focus === 'function') {
       (textarea ? area : input).focus();
     }
@@ -1991,12 +2022,22 @@
     window.addEventListener('keydown', (e) => {
       if (!e || e.key !== 'Escape' || !dialogCtx) return;
       const modalEl = document.getElementById('tc-settings-modal');
-      if (modalEl && modalEl.classList.contains('active')) cancelSettingsDialog();
+      if (modalEl && modalIsOpen(modalEl)) cancelSettingsDialog();
     });
-    // Клик по фону (мимо карточки диалога) — отмена
+    // Клик по фону (мимо карточки диалога) — отмена. У <dialog> клик по
+    // ::backdrop приходит на сам элемент dialog — проверка работает как раньше.
     modal.addEventListener('click', (e) => {
       if (e && e.target === modal) cancelSettingsDialog();
     });
+    // P8: <form> диалога — Enter в поле сабмитит форму (нативное поведение;
+    // keydown-обработчик полей с preventDefault перехватывает Enter раньше).
+    if (typeof modal.querySelector === 'function') {
+      const form = modal.querySelector('form');
+      if (form && form.dataset && !form.dataset.submitWired) {
+        form.dataset.submitWired = '1';
+        form.addEventListener('submit', (e) => { e.preventDefault(); applySettingsDialog(); });
+      }
+    }
   };
 
   // ---- Разметка: сохранение/восстановление по тикеру ----
@@ -3218,7 +3259,14 @@
     // из navigateTo поверх render()) — второй запрос не нужен
     if (loadInFlightKey === key) return;
     loadInFlightKey = key;
-    const done = () => { if (loadInFlightKey === key) loadInFlightKey = null; };
+    // P6: спиннер поверх холста на время загрузки (текстовый статус внизу
+    // остаётся — он же показывает «Загрузка свечей…»). Прячется в done()
+    // и на всех ранних выходах ниже.
+    setChartSpinner(true);
+    const done = () => {
+      setChartSpinner(false);
+      if (loadInFlightKey === key) loadInFlightKey = null;
+    };
 
     const instance = getChartInstance();
     if (!instance) { done(); return; }
@@ -3271,7 +3319,7 @@
       lastSource = data.source || null;
 
       // За время запроса выбрали другой тикер/ТФ — ответ уже не к этому графику
-      if (loadInFlightKey !== key) return;
+      if (loadInFlightKey !== key) { setChartSpinner(false); return; }
 
       if (data.error) {
         setStatus(`Ошибка: ${data.error}`, true);
@@ -4655,7 +4703,7 @@
 
   const hideIndicatorEditDialog = () => {
     const modal = document.getElementById('tc-ind-modal');
-    if (modal) modal.classList.remove('active');
+    if (modal) modalClose(modal); // P7: .close() -> 'close' -> возврат фокуса
     indEditCtx = null;
   };
 
@@ -4664,9 +4712,11 @@
     if (!modal || modal.dataset.modalBound) return;
     modal.dataset.modalBound = '1';
     window.addEventListener('keydown', (e) => {
-      if (!e || e.key !== 'Escape' || !modal.classList.contains('active')) return;
+      if (!e || e.key !== 'Escape' || !modalIsOpen(modal)) return;
       // Escape не должен «провалиться» в другие окно-обработчики (диалог
-      // заметки и пр.) — погасим всплытие, где у события оно вообще есть
+      // заметки и пр.) — погасим всплытие, где у события оно вообще есть.
+      // Нативный dialog закрывается по Esc сам: этот слушатель лишь
+      // гарантирует cancelFn (очистку ctx) и порядок обработчиков.
       if (typeof e.stopPropagation === 'function') e.stopPropagation();
       cancelFn();
     });
@@ -4693,9 +4743,15 @@
   const addEditField = (pane, label, input, field) => {
     const wrap = document.createElement('div');
     wrap.className = 'tc-ind-field';
-    const lbl = document.createElement('div');
+    // P8: подпись — настоящий <label for> (клик по ней фокусирует поле,
+    // скринридеры связывают имя с инпутом), а не просто div с текстом
+    const lbl = document.createElement('label');
     lbl.className = 'tc-ind-field-label';
     lbl.textContent = label;
+    if (typeof input.setAttribute === 'function') {
+      if (!input.id) input.id = `tc-ind-field-${Math.random().toString(36).slice(2, 9)}`;
+      lbl.setAttribute('for', input.id);
+    }
     wrap.appendChild(lbl);
     wrap.appendChild(input);
     pane.appendChild(wrap);
@@ -4820,7 +4876,7 @@
     if (errEl) { errEl.textContent = ''; errEl.style.display = 'none'; }
     buildIndicatorEditFields(name, paneId);
     switchIndicatorEditTab('inputs');
-    modal.classList.add('active');
+    modalOpen(modal); // P7: showModal() — focus trap/Esc/::backdrop из коробки
   };
 
   const applyIndicatorEditDialog = () => {
@@ -4920,6 +4976,15 @@
     const styleBtn = document.getElementById('tc-ind-tab-style-btn');
     if (styleBtn) styleBtn.addEventListener('click', () => switchIndicatorEditTab('style'));
     bindModalDismiss('tc-ind-modal', () => hideIndicatorEditDialog());
+    // P8: <form> диалога — Enter в числовом поле применяет настройки
+    // (та же логика, что у кнопки «Применить»; inline-ошибки — в errEl)
+    if (typeof modal.querySelector === 'function') {
+      const form = modal.querySelector('form');
+      if (form && form.dataset && !form.dataset.submitWired) {
+        form.dataset.submitWired = '1';
+        form.addEventListener('submit', (e) => { e.preventDefault(); applyIndicatorEditDialog(); });
+      }
+    }
   };
 
   // ---- Сравнение инструментов на графике (как «Сравнить» в TradingView) ----
@@ -5125,7 +5190,7 @@
 
   const hideCompareDialog = () => {
     const modal = document.getElementById('tc-compare-modal');
-    if (modal) modal.classList.remove('active');
+    if (modal) modalClose(modal); // P7: .close() -> 'close' -> возврат фокуса
   };
 
   const showCompareError = (text) => {
@@ -5143,7 +5208,7 @@
     }
     showCompareError('');
     renderCompareList();
-    modal.classList.add('active');
+    modalOpen(modal); // P7: showModal() — focus trap/Esc/::backdrop из коробки
     const input = document.getElementById('tc-compare-input');
     if (input && typeof input.focus === 'function') input.focus();
   };
@@ -5164,8 +5229,18 @@
     modal.dataset.compareBound = '1';
     const btn = document.getElementById('tc-compare-btn');
     if (btn) btn.addEventListener('click', () => window.tcOpenCompareDialog());
+    // P8: «Добавить» — клик-путь как раньше (кнопка type="button"); форма
+    // ниже — второй путь (Enter без перехвата), события не дублируются:
+    // keydown поля с preventDefault гасит нативный submit формы.
     const addBtn = document.getElementById('tc-compare-add');
     if (addBtn) addBtn.addEventListener('click', () => applyCompareDialog());
+    if (typeof modal.querySelector === 'function') {
+      const form = modal.querySelector('form');
+      if (form && form.dataset && !form.dataset.submitWired) {
+        form.dataset.submitWired = '1';
+        form.addEventListener('submit', (e) => { e.preventDefault(); applyCompareDialog(); });
+      }
+    }
     const cancelBtn = document.getElementById('tc-compare-cancel');
     if (cancelBtn) cancelBtn.addEventListener('click', () => hideCompareDialog());
     const input = document.getElementById('tc-compare-input');
@@ -5237,6 +5312,7 @@
   window.wlChartReset = function () {
     pendingSymbol = null;
     stopPolling();
+    setChartSpinner(false); // сброс графика — загрузка уже не завершится «позже»
     const wrap = document.getElementById('watchlist-kline');
     if (wrap && !wrap.querySelector('.widget-fallback')) {
       const msg = document.createElement('div');

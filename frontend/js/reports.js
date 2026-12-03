@@ -943,13 +943,28 @@
       && state.selected !== '__orphans__'
       && !state.uploading;
     button.disabled = !allowed;
-    const label = button.querySelector('span');
+    // P9: прогресс — <progress> рядом с кнопкой, а не текст на ней. Фаза
+    // распознавания одного файла (OCR) — индетерминат (доля внутри файла
+    // неизвестна), между файлами пачки — детерминат done/total. Подпись
+    // «Распознаём 2/3…» остаётся рядом — рядом с баром она читается лучше.
+    const box = byId('reports-upload-progress');
+    const bar = byId('reports-upload-bar');
+    const label = byId('reports-upload-label');
+    if (box) box.hidden = !state.uploading;
+    if (bar) {
+      const progress = state.uploadProgress;
+      if (state.uploading && progress && progress.total > 1) {
+        bar.max = progress.total;
+        bar.value = progress.done; // детерминат: файлы по счёту
+      } else if (state.uploading) {
+        bar.max = 1;
+        bar.removeAttribute('value'); // индетерминат: OCR фаза
+      }
+    }
     if (label) {
-      label.textContent = !state.uploading
-        ? 'Загрузить файлы'
-        : (state.uploadProgress && state.uploadProgress.total > 1
-          ? `Распознаём ${state.uploadProgress.done}/${state.uploadProgress.total}…`
-          : 'Распознаём…');
+      label.textContent = state.uploadProgress && state.uploadProgress.total > 1
+        ? `Распознаём ${state.uploadProgress.done}/${state.uploadProgress.total}…`
+        : 'Распознаём…';
     }
     if (input) input.disabled = state.uploading;
   }

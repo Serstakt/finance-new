@@ -392,16 +392,21 @@ function renderBarChart(positions) {
   });
 }
 
-// Модальное окно добавления позиции
+// Модальные окна (P7: нативные <dialog>): открытие через openModal —
+// showModal() ловит фокус внутри, Esc и ::backdrop работают из коробки;
+// закрытие через closeModal — 'close'-слушатель вернёт фокус и вызовет
+// очистку состояния (см. initModalDialogs в ui.js).
 window.openAddPositionModal = function() {
-  document.getElementById('add-position-modal').classList.add('active');
+  openModal(document.getElementById('add-position-modal'));
   document.getElementById('position-symbol').value = '';
   document.getElementById('position-quantity').value = '';
   document.getElementById('position-avg-price').value = '';
+  const firstField = document.getElementById('position-symbol');
+  if (firstField && typeof firstField.focus === 'function') firstField.focus();
 };
 
 window.closeAddPositionModal = function() {
-  document.getElementById('add-position-modal').classList.remove('active');
+  closeModal(document.getElementById('add-position-modal'));
 };
 
 window.savePosition = async function() {
@@ -461,11 +466,13 @@ window.openEditPositionModal = function(symbol) {
     sectorSelect.add(new Option(sectorValue, sectorValue));
   }
   sectorSelect.value = sectorValue;
-  document.getElementById('edit-position-modal').classList.add('active');
+  openModal(document.getElementById('edit-position-modal'));
+  const qtyField = document.getElementById('edit-position-quantity');
+  if (qtyField && typeof qtyField.focus === 'function') qtyField.focus();
 };
 
 window.closeEditPositionModal = function() {
-  document.getElementById('edit-position-modal').classList.remove('active');
+  closeModal(document.getElementById('edit-position-modal'));
   editModalSymbol = null;
 };
 
@@ -600,18 +607,24 @@ function wireDealsModalControls() {
       btn.addEventListener('click', () => setDealSide(btn.getAttribute('data-side')));
     });
   }
-  // Enter в полях формы — записать сделку, Escape — закрыть (как в модалке алерта)
+  // P8: Enter в полях формы теперь сабмитит <form> (#deals-form → saveDeal) —
+  // прежний keydown-обработчик Enter убран, чтобы сделка не записывалась
+  // дважды. Escape остаётся страховкой для путей без нативного dialog.
   document.addEventListener('keydown', (e) => {
     const modal = document.getElementById('deals-modal');
-    if (!modal || !modal.classList.contains('active')) return;
-    if (e.key === 'Escape') {
-      closeDealsModal();
-    } else if (e.key === 'Enter' && document.activeElement
-      && ['deal-quantity', 'deal-price', 'deal-date'].includes(document.activeElement.id)) {
-      e.preventDefault();
-      saveDeal();
-    }
+    if (!modal || !isModalOpen(modal)) return;
+    if (e && e.key === 'Escape') closeDealsModal();
   });
+  // P8: submit формы = «Записать сделку» или Enter (нативная валидация
+  // required/min отсеивает пустые/отрицательные значения до saveDeal)
+  const form = document.getElementById('deals-form');
+  if (form && !form.dataset.submitWired) {
+    form.dataset.submitWired = '1';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault(); // AJAX-запрос вместо перезагрузки/закрытия dialog
+      saveDeal();
+    });
+  }
 }
 
 function showDealsError(msg) {
@@ -638,13 +651,13 @@ window.openDealsModal = async function(symbol) {
   if (date) date.value = localTodayStr();
   wireDealsModalControls();
   const modal = document.getElementById('deals-modal');
-  if (modal) modal.classList.add('active');
+  if (modal) openModal(modal); // P7: showModal() — focus trap/Esc из коробки
   await loadDealsList();
 };
 
 window.closeDealsModal = function() {
   const modal = document.getElementById('deals-modal');
-  if (modal) modal.classList.remove('active');
+  if (modal) closeModal(modal);
   hideDealsError();
   dealsModalSymbol = null;
 };
