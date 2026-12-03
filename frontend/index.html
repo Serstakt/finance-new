@@ -956,7 +956,7 @@
                     <option value="Сырьевая промышленность">Сырьевая промышленность</option>
                     <option value="Машиностроение и транспорт">Машиностроение и транспорт</option>
                     <option value="Здравоохранение">Здравоохранение</option>
-                    <option value="Потребительские товары и услуги">Портебительские товары и услуги</option>
+                    <option value="Потребительские товары и услуги">Потребительские товары и услуги</option>
                     <option value="Телекоммуникации">Телекоммуникации</option>
                     <option value="Финансовый сектор">Финансовый сектор</option>
                     <option value="Энергетика">Энергетика</option>
@@ -965,6 +965,36 @@
                 <div class="modal-buttons">
                     <button class="modal-btn modal-btn-cancel" onclick="closeAddPositionModal()">Отмена</button>
                     <button class="modal-btn modal-btn-save" onclick="savePosition()">Добавить</button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Модальное окно изменения позиции (карандаш в строке таблицы):
+             правка количества/средней цены/сектора напрямую — сверка с
+             брокером. Журнал сделок не пополняется и меток на графике
+             не создаёт (это корректировка, а не сделка) — js/portfolio.js,
+             PUT /api/portfolio/{symbol}. -->
+        <div class="modal-overlay" id="edit-position-modal">
+            <div class="modal-box">
+                <div class="modal-title">Изменить позицию <span class="alert-symbol-badge" id="edit-position-symbol-name"></span></div>
+                <input type="number" step="any" class="modal-input" id="edit-position-quantity" placeholder="Количество" />
+                <input type="number" step="any" class="modal-input" id="edit-position-avg-price" placeholder="Средняя цена входа (например, 250.5)" />
+                <select class="modal-input" id="edit-position-sector" style="cursor: pointer;">
+                    <option value="Не указан">Не указан</option>
+                    <option value="Недвижимость">Недвижимость</option>
+                    <option value="Информационные технологии">Информационные технологии</option>
+                    <option value="Сырьевая промышленность">Сырьевая промышленность</option>
+                    <option value="Машиностроение и транспорт">Машиностроение и транспорт</option>
+                    <option value="Здравоохранение">Здравоохранение</option>
+                    <option value="Потребительские товары и услуги">Потребительские товары и услуги</option>
+                    <option value="Телекоммуникации">Телекоммуникации</option>
+                    <option value="Финансовый сектор">Финансовый сектор</option>
+                    <option value="Энергетика">Энергетика</option>
+                    <option value="Другое">Другое</option>
+                </select>
+                <div class="modal-buttons">
+                    <button class="modal-btn modal-btn-cancel" onclick="closeEditPositionModal()">Отмена</button>
+                    <button class="modal-btn modal-btn-save" onclick="savePositionEdit()">Сохранить</button>
                 </div>
             </div>
         </div>

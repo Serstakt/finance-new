@@ -35,6 +35,17 @@ class PositionCreate(BaseModel):
     sector: str = "Не указан"
 
 
+class PositionUpdate(BaseModel):
+    """Правка позиции (PUT /api/portfolio/{symbol}) — ручная сверка с брокером.
+
+    Каждое поле опционально: None означает «не менять». Журнал сделок при
+    правке не пополняется — это корректировка, а не рыночная сделка.
+    """
+    quantity: float | None = None
+    avg_price: float | None = None
+    sector: str | None = None
+
+
 class TransactionCreate(BaseModel):
     """Новая сделка по позиции (POST /api/portfolio/transactions).
 
