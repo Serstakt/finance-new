@@ -69,14 +69,30 @@
     <div id="home-page" class="page">
         <h1 class="home-header">Обзор рынка</h1>
         <div class="market-widgets-container">
-            <!-- Виджет 1: TradingView (встраивается асинхронно после загрузки страницы) -->
-            <div class="tv-market-overview" id="tv-market-overview">
-                <div class="widget-fallback">Загрузка виджета…</div>
-            </div>
-            <!-- Виджет 2: Investing.com (встраивается асинхронно после загрузки страницы) -->
-            <div class="investing-widget-container" id="investing-widget-container">
-                <div class="widget-fallback">Загрузка виджета…</div>
-            </div>
+            <!-- Карточка 1: TradingView — мировые рынки (встраивается асинхронно
+                 после загрузки страницы). Каркас «шапка + тело» общий с карточкой
+                 Investing ниже — стили .widget-card* в css/styles.css. -->
+            <section class="widget-card tv-market-card">
+                <header class="widget-card-header">
+                    <h2>Мировые рынки</h2>
+                    <!-- Атрибуция источника: условия сервисов требуют сохранять
+                         подпись — держим приглушённой ссылкой в шапке карточки -->
+                    <a class="widget-card-source" href="https://ru.tradingview.com/" target="_blank" rel="noopener">TradingView</a>
+                </header>
+                <div class="widget-card-body tv-market-overview" id="tv-market-overview">
+                    <div class="widget-fallback">Загрузка виджета…</div>
+                </div>
+            </section>
+            <!-- Карточка 2: Investing.com — валютные кроссы (тоже асинхронно) -->
+            <section class="widget-card investing-card">
+                <header class="widget-card-header">
+                    <h2>Валютные кроссы</h2>
+                    <a class="widget-card-source" href="https://ru.investing.com/" target="_blank" rel="noopener">Investing.com</a>
+                </header>
+                <div class="widget-card-body investing-widget-container" id="investing-widget-container">
+                    <div class="widget-fallback">Загрузка виджета…</div>
+                </div>
+            </section>
             <script>
               // Внешние виджеты вставляются ПОСЛЕ загрузки документа, чтобы зависший
               // доступ к tradingview.com / investing.com не блокировал открытие страницы.
@@ -100,17 +116,32 @@
                 el.setAttribute('heatmaptheme', widgetTheme());
                 tvBox.appendChild(mod);
                 tvBox.appendChild(el);
+                // Модуль может «тихо» подвиснуть в сети: onerror уже не сработает,
+                // и карточка останется пустой. Если через 15с элемент так и не
+                // отрисовался (высота ~0) — показываем фоллбек. При пересоздании
+                // виджета на 'themechange' старый таймер безвреден: el уже не в DOM.
+                setTimeout(function () {
+                  if (tvBox.contains(el) && (el.offsetHeight || 0) < 40) {
+                    tvBox.innerHTML = '<div class="widget-fallback">⚠️ Виджет TradingView недоступен (заблокирован сетью)</div>';
+                  }
+                }, 15000);
               }
 
               function buildInvestingWidget() {
                 var invBox = document.getElementById('investing-widget-container');
                 if (!invBox) return;
-                // iframe пересоздаём: смена theme в src перезагружает его содержимое
+                // iframe пересоздаём: смена theme в src перезагружает его содержимое.
+                // Шапку виджета (логотип + заголовок, ~96px) срезает CSS —
+                // margin-top:-96px на iframe внутри overflow:hidden тела карточки.
+                // Набор пар: majors (EUR/GBP/JPY/CHF/CAD/NZD), золото и рублёвые
+                // (BYN/USD, BYN/EUR, BYN/RUB, CNY/RUB) — ID проверены по рендеру.
                 invBox.innerHTML = '';
                 var frame = document.createElement('iframe');
                 frame.src = 'https://ru.widgets.investing.com/live-currency-cross-rates?theme='
                   + (widgetTheme() === 'light' ? 'lightTheme' : 'darkTheme')
-                  + '&roundedCorners=true&cols=last,change,changePerc,time&pairs=1,3,1073360,1073358,9530';
+                  // скругления даёт само тело карточки — двойное только портит углы
+                  + '&roundedCorners=false&cols=last,change,changePerc,time'
+                  + '&pairs=1,2,3,4,7,8,8830,1073358,1073359,1073360,9530';
                 frame.width = '100%';
                 frame.height = '100%';
                 frame.frameBorder = '0';

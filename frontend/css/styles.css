@@ -138,38 +138,95 @@ body {
 #home-page { flex-direction: column; padding: 20px; overflow-y: auto; }
 .home-header { font-size: 24px; font-weight: 700; margin-bottom: 20px; color: var(--text); }
 /* ==========================================================================
-   Контейнер для виджетов на главной странице (Flexbox)
+   Контейнер виджетов главной: карточки в общем стиле тепловой карты —
+   «шапка (заголовок + источник) + тело с виджетом». Каркас повторяет
+   .heatmap-section: var(--surface), 1px var(--border), радиус 8px, паддинг 15px.
    ========================================================================== */
 .market-widgets-container {
   display: flex;
+  align-items: stretch;      /* карточки одной пары всегда одной высоты */
   gap: 20px;
   width: 100%;
   margin-bottom: 30px;
 }
-
-.tv-market-overview {
-  flex: 1.5;
-  min-height: 400px;
-  height: auto;
-  border-radius: 8px;
-  overflow: hidden;
-  border: 1px solid var(--border);
+.widget-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;              /* iframe/виджет не должен распирать флекс-контейнер */
   background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 15px;
 }
+.tv-market-card { flex: 1.5; }
+.investing-card { flex: 1; }
 
-.investing-widget-container {
+/* Шапка карточки — тот же паттерн, что .heatmap-header (h2 + элемент справа) */
+.widget-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.widget-card-header h2 { font-size: 18px; font-weight: 600; color: var(--text); margin: 0; }
+/* Атрибуция источника (условия TradingView/Investing) — приглушённая ссылка */
+.widget-card-source {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.widget-card-source:hover { color: var(--text-2); }
+
+/* Тело карточки: виджет занимает всю высоту, всё лишнее срезается */
+.widget-card-body {
+  position: relative;
   flex: 1;
   min-height: 400px;
-  height: 400px;
-  border-radius: 8px;
   overflow: hidden;
-  border: 1px solid var(--border);
-  background: var(--surface);
+}
+/* Fallback «виджет недоступен» — по центру тела карточки */
+.widget-card-body .widget-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: var(--muted);
+  font-size: 14px;
 }
 
-/* Скрываем копирайт Investing, если он мешает (опционально) */
-.investing-widget-container .poweredBy {
-  display: none !important;
+/* --- TradingView: прижимаем внутренности виджета к палитре проекта.
+   Токены --tv-widget-* официально проходят сквозь закрытый shadow root
+   (tradingview.com/widget-docs «Styling and Themes»); привязываем их к
+   дизайн-токенам — виджет перекрашивается вместе с темой (пересоздание
+   на 'themechange' уже настроено в index.html). Геометрию не задаём:
+   этот класс живёт на .widget-card-body, layout у него свой. */
+.tv-market-overview {
+  --tv-widget-background-color: var(--surface);
+  --tv-widget-text-color: var(--text);
+  --tv-widget-font-family: var(--font-main);
+  --tv-widget-positive-color: var(--success);
+  --tv-widget-negative-color: var(--danger);
+  --tv-widget-accent-color: var(--accent);
+  --tv-widget-scales-font-color: var(--muted);
+}
+
+/* --- Investing: кросс-доменный iframe изнутри не стилизуется (новый эндпоинт
+   ru.widgets.investing.com старые цветовые параметры игнорирует), поэтому
+   фирменную шапку с логотипом (~96px) срезаем геометрией: iframe сдвинут
+   вверх внутри overflow:hidden тела карточки, высота компенсируется. */
+.investing-widget-container iframe {
+  margin-top: -96px;
+  height: calc(100% + 96px);
+}
+/* Тёмная тема: у виджета darkTheme красит только шапку/колонки, тело строк
+   остаётся белым. Параметрами это не лечится — инвертируем iframe целиком:
+   белое поле уходит в тёмное, а красный/зелёный возвращается компенсирующим
+   hue-rotate(180deg). Только для тёмной: в светлой таблица и так в тон. */
+:root[data-theme='dark'] .investing-widget-container iframe {
+  filter: invert(0.89) hue-rotate(180deg);
 }
 
 /* Адаптивность: на экранах меньше 1024px виджеты встанут друг под другом */
@@ -177,15 +234,17 @@ body {
   .market-widgets-container {
     flex-direction: column;
   }
-  .tv-market-overview,
-  .investing-widget-container {
+  .tv-market-card,
+  .investing-card {
     width: 100%;
     flex: none;
+  }
+  .widget-card-body {
+    flex: none;
     height: 400px;
+    min-height: 400px;
   }
 }
-tv-market-data .tradingview-widget-copyright,
-tv-market-data a[href*="tradingview.com"] { display: none !important; }
 
 /* ==========================================================================
    Тепловая карта списков (treemap как finviz map) — js/heatmap.js
