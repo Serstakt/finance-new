@@ -149,6 +149,11 @@ async def get_portfolio_with_pnl() -> dict:
     total_pnl = total_value - total_invested
     total_pnl_pct = (total_pnl / total_invested * 100) if total_invested > 0 else 0
 
+    # Доля позиции в портфеле («% от портфеля») — от общей текущей стоимости
+    for item in result:
+        weight = (item["quantity"] * item["current_price"] / total_value * 100) if total_value > 0 else 0
+        item["weight_pct"] = round(weight, 2)
+
     return {
         "positions": result,
         "total_value": round(total_value, 2),
@@ -378,9 +383,13 @@ def delete_transaction(txn_id: int) -> dict:
 def recalculate_positions_from_journal() -> dict:
     """Пересобирает позиции из журнала сделок (кнопка «Пересчитать по журналу»).
 
-    Позиция = нетто по журналу (покупки минус продажи), средняя =
-    средневзвешенная цена покупок — то, чем позиция была бы, если бы
-    заводилась только сделками. Нетто в нуле или меньше — позиция
+    Сделки каждого тикера переигрываются подряд (по traded_at, затем id —
+    та же семантика, что у синхронного обновления в add_transaction):
+    покупка доливает по средневзвешенной цене, продажа уменьшает количество
+    со средней без изменений; ноль в моменте закрывает позицию — покупки
+    после полного выхода начинают её заново со своей ценой, средняя до
+    закрытия не наследуется (иначе средняя раздувалась бы историческими
+    покупками давно закрытой позиции). Нетто в нуле или меньше — позиция
     удаляется (полный выход). Тикер с положительным нетто, которого нет
     в позициях, создаётся (сектор «Не указан»).
 
@@ -392,25 +401,36 @@ def recalculate_positions_from_journal() -> dict:
         прежние значения), created, deleted — списки изменённых тикеров.
     """
     with get_session() as db:
-        net: dict[str, float] = {}
-        buy_qty: dict[str, float] = {}
-        buy_cost: dict[str, float] = {}
-        for t in db.query(PortfolioTransaction).all():
+        # Переигрывание сделок: {symbol: (quantity, avg_price)}. Порядок —
+        # момент сделки, затем id (как в list_transactions, только вверх)
+        replay: dict[str, tuple[float, float]] = {}
+        txns = (db.query(PortfolioTransaction)
+                .order_by(PortfolioTransaction.traded_at,
+                          PortfolioTransaction.id)
+                .all())
+        for t in txns:
+            qty, avg = replay.get(t.symbol, (0.0, 0.0))
             if t.side == "buy":
-                net[t.symbol] = net.get(t.symbol, 0.0) + t.quantity
+                total = qty + t.quantity
                 if t.price > 0:  # защитно: валидация сделки требует price > 0
-                    buy_qty[t.symbol] = buy_qty.get(t.symbol, 0.0) + t.quantity
-                    buy_cost[t.symbol] = buy_cost.get(t.symbol, 0.0) + t.quantity * t.price
+                    avg = (qty * avg + t.quantity * t.price) / total
+                replay[t.symbol] = (total, avg)
             elif t.side == "sell":
-                net[t.symbol] = net.get(t.symbol, 0.0) - t.quantity
+                qty -= t.quantity
+                if qty <= 1e-9:
+                    # Полный выход в моменте: средняя обнуляется, следующие
+                    # покупки начинают позицию с чистого листа
+                    qty, avg = 0.0, 0.0
+                replay[t.symbol] = (qty, avg)
 
         positions = {p.symbol: p for p in db.query(Position).all()}
         updated: list[dict] = []
         created: list[dict] = []
         deleted: list[str] = []
 
-        for symbol in sorted(net):
-            quantity = round(net[symbol], 10)
+        for symbol in sorted(replay):
+            quantity = round(replay[symbol][0], 10)
+            avg_price = round(replay[symbol][1], 10)
             position = positions.get(symbol)
 
             if quantity <= 1e-9:
@@ -419,13 +439,14 @@ def recalculate_positions_from_journal() -> dict:
                     deleted.append(symbol)
                 continue
 
-            if buy_qty.get(symbol, 0.0) > 0:
-                avg_price = round(buy_cost[symbol] / buy_qty[symbol], 10)
-            elif position is not None:
-                # Покупок с валидной ценой нет — сохраняем текущую среднюю
+            if avg_price <= 0:
+                # Покупок с валидной ценой нет (защитно: валидация сделки
+                # требует price > 0, но журнал мог быть наполнен напрямую):
+                # создавать позицию не с чем, а у существующей оставляем
+                # её текущую среднюю
+                if position is None:
+                    continue
                 avg_price = position.avg_price
-            else:
-                continue  # создавать позицию не с чем
 
             if position is None:
                 db.add(Position(symbol=symbol, quantity=quantity,

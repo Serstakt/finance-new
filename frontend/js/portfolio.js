@@ -32,7 +32,7 @@ window.loadPortfolio = async function() {
   } catch (error) {
     console.error('Ошибка загрузки портфеля:', error);
     document.getElementById('portfolio-tbody').innerHTML =
-      '<tr><td colspan="8" class="empty-state">Ошибка загрузки данных</td></tr>';
+      '<tr><td colspan="9" class="empty-state">Ошибка загрузки данных</td></tr>';
   }
 };
 
@@ -125,16 +125,112 @@ window.applyPortfolioAlertMarks = function() {
   });
 };
 
+// === СОРТИРОВКА ТАБЛИЦЫ ПОЗИЦИЙ ===
+// Клик по заголовку (th[data-sort]) переключает asc → desc → asc. Состояние
+// — модульная переменная: loadPortfolio перерисовывает tbody при каждом
+// обновлении цен/сделок, сортировка переживает их автоматически. Стрелки и
+// подсветка — те же классы .column-header/.sort-icon, что у заголовков
+// watchlist (ui.js resetSortHeaders трогает ВСЕ .column-header на странице,
+// поэтому подсветку портфеля обновляем отдельной скоуп-функцией).
+
+let portfolioSort = { field: null, direction: 'asc' };
+
+// SVG-стрелки сортировки — тот же набор, что в разметке заголовков watchlist
+// (index.html .column-header): neutral видна по hover, up/down — по data-dir.
+// Заголовки портфеля статичны, поэтому иконки инжектим из JS, а не дублируем
+// в HTML восемь раз.
+const PORTFOLIO_SORT_ICONS = '<span class="sort-icon">'
+  + '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="sort-icon-dir-neutral"><path d="m18 15-6-6-6 6"/><path d="m6 9 6 6 6-6"/></svg>'
+  + '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="sort-icon-dir-up"><polyline points="18 15 12 9 6 15"></polyline></svg>'
+  + '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" class="sort-icon-dir-down"><polyline points="6 9 12 15 18 9"></polyline></svg>'
+  + '</span>';
+
+// Значение колонки для сортировки. Стоимость/вес считаем на месте — они
+// производные (quantity × current_price), отдельного поля у позиции нет
+const PORTFOLIO_SORT_GETTERS = {
+  ticker: (p) => window.portfolioBaseTicker(p.symbol),
+  quantity: (p) => p.quantity,
+  avg_price: (p) => p.avg_price,
+  current_price: (p) => p.current_price,
+  value: (p) => (p.quantity || 0) * (p.current_price || 0),
+  weight_pct: (p) => p.weight_pct,
+  pnl: (p) => p.pnl,
+  pnl_pct: (p) => p.pnl_pct,
+};
+
+// Копия с сортировкой (исходный порядок data.positions не трогаем).
+// Позиция без числа (цена не подтянулась, weight_pct нет) уходит в конец
+// при любом направлении: «нет данных» не должно выигрывать сортировку,
+// поэтому -Infinity из заглушек не годится. Тикеры — localeCompare
+// с natural-числами
+function sortPortfolioPositions(positions) {
+  const get = PORTFOLIO_SORT_GETTERS[portfolioSort.field];
+  if (!get) return positions;
+  const dir = portfolioSort.direction === 'desc' ? -1 : 1;
+  return [...positions].sort((a, b) => {
+    const va = get(a), vb = get(b);
+    if (typeof va === 'string' || typeof vb === 'string') {
+      return String(va).localeCompare(String(vb), undefined,
+        { numeric: true, sensitivity: 'base' }) * dir;
+    }
+    const na = Number.isFinite(va) ? va : null;
+    const nb = Number.isFinite(vb) ? vb : null;
+    if (na === null && nb === null) return 0;
+    if (na === null) return 1;   // без значения — в конец
+    if (nb === null) return -1;
+    return (na - nb) * dir;
+  });
+}
+
+// Подсветка заголовков только таблицы портфеля — сброс чужой подсветки
+// watchlist недопустим (см. resetSortHeaders в ui.js)
+function updatePortfolioSortHeaders() {
+  document.querySelectorAll('.portfolio-table .column-header').forEach(h => {
+    const active = h.dataset.sort === portfolioSort.field;
+    h.classList.toggle('active', active);
+    if (active) h.dataset.dir = portfolioSort.direction;
+    else delete h.dataset.dir;
+  });
+}
+
+// Оборачивает содержимое th[data-sort] в .column-header со стрелками и
+// вешает клик. Вызывается один раз при загрузке скрипта (defer — таблица
+// в статичном HTML уже распарсена)
+function initPortfolioTableSort() {
+  document.querySelectorAll('.portfolio-table th[data-sort]').forEach(th => {
+    if (th.dataset.sortWired) return;
+    th.dataset.sortWired = '1';
+    const header = document.createElement('div');
+    header.className = 'column-header';
+    header.dataset.sort = th.dataset.sort;
+    header.innerHTML = th.textContent.trim() + PORTFOLIO_SORT_ICONS; // свой статичный текст + константа
+    th.textContent = '';
+    th.appendChild(header);
+    header.addEventListener('click', () => {
+      const field = header.dataset.sort;
+      if (portfolioSort.field === field) {
+        portfolioSort.direction = portfolioSort.direction === 'asc' ? 'desc' : 'asc';
+      } else {
+        portfolioSort = { field, direction: 'asc' };
+      }
+      updatePortfolioSortHeaders();
+      if (window.lastPortfolioData) renderPortfolio(window.lastPortfolioData);
+      log(`Сортировка портфеля: ${field} (${portfolioSort.direction === 'asc' ? 'по возрастанию' : 'по убыванию'})`, 'info');
+    });
+  });
+}
+initPortfolioTableSort();
+
 // Отрисовка таблицы позиций
 function renderPortfolio(data) {
   const tbody = document.getElementById('portfolio-tbody');
 
   if (!data.positions || data.positions.length === 0) {
-    tbody.innerHTML = '<tr><td colspan="8" class="empty-state">Портфель пуст. Добавьте первую позицию!</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" class="empty-state">Портфель пуст. Добавьте первую позицию!</td></tr>';
     return;
   }
 
-  tbody.innerHTML = data.positions.map(pos => {
+  tbody.innerHTML = sortPortfolioPositions(data.positions).map(pos => {
     const pnlClass = pos.pnl >= 0 ? 'text-green' : 'text-red';
     const pnlSign = pos.pnl >= 0 ? '+' : '';
 
@@ -165,6 +261,7 @@ function renderPortfolio(data) {
         <td><strong>${formatPriceAuto(pos.avg_price)} ₽</strong></td>
         <td>${formatPriceAuto(pos.current_price)} ₽</td>
         <td>${formatPriceAuto(pos.quantity * pos.current_price)} ₽</td>
+        <td>${pos.weight_pct != null ? pos.weight_pct.toFixed(2) : '0.00'}%</td>
         <td class="${pnlClass}">${pnlSign}${formatPriceAuto(pos.pnl)} ₽</td>
         <td class="${pnlClass}">${pnlSign}${pos.pnl_pct.toFixed(2)}%</td>
         <td>
@@ -581,12 +678,15 @@ window.refreshPortfolio = async function() {
 // Пересборка позиций из журнала сделок (кнопка в шапке таблицы «Позиции»).
 // Лечит расхождения «позиция vs журнал» — например, задвоенный ввод истории,
 // заведённой до появления журнала: количество = нетто сделок тикера,
-// средняя = средневзвешенная покупок, ноль удаляет позицию. Позиции без
-// сделок в журнале бэкенд не трогает (журнал по ним неполон).
+// средняя = средневзвешенная с учётом продаж (полное закрытие в моменте
+// сбрасывает среднюю — покупки после него начинаются заново, кейс RAGR),
+// ноль удаляет позицию. Позиции без сделок в журнале бэкенд не трогает
+// (журнал по ним неполон).
 window.recalculateFromJournal = async function() {
   if (!confirm(
       'Пересчитать позиции по журналу сделок?\n\n'
-      + 'Количество = нетто сделок, средняя = средневзвешенная покупок.\n'
+      + 'Количество = нетто сделок, средняя = средневзвешенная с учётом продаж.\n'
+      + 'Полное закрытие сбрасывает среднюю — новые покупки начинают её заново.\n'
       + 'Ноль по тикеру — позиция удаляется.\n'
       + 'Позиции без сделок в журнале останутся без изменений.')) {
     return;
