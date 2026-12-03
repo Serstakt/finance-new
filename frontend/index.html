@@ -1034,14 +1034,15 @@
                 <div class="table-header-row">
                     <h3 class="table-title">Позиции</h3>
                     <!-- Пересборка позиций из журнала сделок: количество =
-                         нетто сделок тикера, средняя = средневзвешенная
-                         покупок, ноль удаляет позицию; позиции без сделок
+                         нетто сделок тикера, средняя = средневзвешенная с
+                         учётом продаж (полное закрытие сбрасывает среднюю),
+                         ноль удаляет позицию; позиции без сделок
                          в журнале не трогаются (js/portfolio.js,
                          recalculateFromJournal). Лечит расхождения
                          «позиция vs журнал» — задвоенный ввод истории,
                          заведённой до появления журнала. -->
                     <button class="btn-secondary btn-small" onclick="recalculateFromJournal()"
-                            title="Количество = нетто сделок, средняя = средневзвешенная покупок. Ноль по тикеру удаляет позицию. Позиции без сделок в журнале не изменяются.">
+                            title="Количество = нетто сделок, средняя = средневзвешенная с учётом продаж: полное закрытие сбрасывает среднюю, новые покупки начинают её заново. Ноль по тикеру удаляет позицию. Позиции без сделок в журнале не изменяются.">
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <polyline points="23 4 23 10 17 10"></polyline>
                             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
@@ -1051,20 +1052,26 @@
                 </div>
                 <table class="portfolio-table">
                     <thead>
+                    <!-- Сортировка колонок: клик по заголовку переключает
+                         asc/desc. Стрелки и обработчики навешивает
+                         initPortfolioTableSort (js/portfolio.js) — разметка
+                         стрелок та же, что у заголовков watchlist. <th>
+                         без data-sort («Действия») не сортируется. -->
                     <tr>
-                        <th>Тикер</th>
-                        <th>Количество</th>
-                        <th>Средняя цена</th>
-                        <th>Текущая цена</th>
-                        <th>Стоимость</th>
-                        <th>P&L</th>
-                        <th>P&L %</th>
+                        <th data-sort="ticker">Тикер</th>
+                        <th data-sort="quantity">Количество</th>
+                        <th data-sort="avg_price">Средняя цена</th>
+                        <th data-sort="current_price">Текущая цена</th>
+                        <th data-sort="value">Стоимость</th>
+                        <th data-sort="weight_pct">% от портфеля</th>
+                        <th data-sort="pnl">P&L</th>
+                        <th data-sort="pnl_pct">P&L %</th>
                         <th>Действия</th>
                     </tr>
                     </thead>
                     <tbody id="portfolio-tbody">
                     <tr>
-                        <td colspan="8" class="empty-state">Загрузка...</td>
+                        <td colspan="9" class="empty-state">Загрузка...</td>
                     </tr>
                     </tbody>
                 </table>

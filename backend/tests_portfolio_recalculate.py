@@ -7,6 +7,9 @@
   • ноль по тикеру при живой позиции — позиция удаляется (кейс IRAO);
   • тикер есть в журнале, но позиции нет — создаётся;
   • позиция без записей в журнале — не трогается;
+  • полное закрытие и переоткрытие (кейс RAGR): покупки после полного
+    выхода начинаются со своей средней, покупки закрытой позиции в неё
+    не попадают;
   • повторный пересчёт идемпотентен (изменений больше нет).
 
 Запуск: python -m backend.tests_portfolio_recalculate
@@ -17,7 +20,7 @@ from backend.database.database import get_session
 from backend.services import portfolio_service as svc
 from backend.services.portfolio_service import PortfolioTransaction, Position
 
-TEST_SYMBOLS = ["RECALCA", "RECALCB", "RECALCC", "RECALCD"]
+TEST_SYMBOLS = ["RECALCA", "RECALCB", "RECALCC", "RECALCD", "RECALCE"]
 
 failures = 0
 
@@ -69,6 +72,23 @@ with get_session() as db:
     db.add(Position(symbol="RECALCD", quantity=3, avg_price=55, sector="Другое"))
     db.commit()
 
+# 5. Кейс RAGR: полное закрытие в моменте и переоткрытие. Покупки после
+#    выхода (25 @ 76.82, 10 @ 72.36, 20 @ 66.64) начинаются со своей
+#    средней — покупки закрытой позиции (20 @ 108, 10 @ 75.02) в неё
+#    не попадают. Позиции заранее выставлена средняя, как её считал
+#    прежний пересчёт по ВСЕМ покупкам (81.0247) — пересчёт обязан её
+#    исправить.
+svc.add_transaction("RECALCE", "buy", 20, 108, traded_at=datetime(2026, 5, 19))
+svc.add_transaction("RECALCE", "buy", 10, 75.02, traded_at=datetime(2026, 7, 7))
+svc.add_transaction("RECALCE", "sell", 30, 98.6, traded_at=datetime(2026, 7, 27))
+svc.add_transaction("RECALCE", "buy", 25, 76.82, traded_at=datetime(2026, 8, 25))
+svc.add_transaction("RECALCE", "buy", 10, 72.36, traded_at=datetime(2026, 11, 2))
+svc.add_transaction("RECALCE", "buy", 20, 66.64, traded_at=datetime(2026, 11, 23))
+with get_session() as db:
+    row = db.query(Position).filter_by(symbol="RECALCE").first()
+    row.avg_price = 81.0247058824  # прежний (неверный) пересчёт по всем покупкам
+    db.commit()
+
 
 # --- Пересчёт ---------------------------------------------------------------
 result = svc.recalculate_positions_from_journal()
@@ -92,6 +112,10 @@ check("RECALCD" not in by_symbol and "RECALCD" not in result["deleted"]
       and "RECALCD" not in [c["symbol"] for c in result["created"]],
       "RECALCD: позиция без записей в журнале не тронута")
 
+recalce = by_symbol.get("RECALCE", {})
+check(recalce.get("quantity") == 55 and abs(recalce.get("avg_price", 0) - 72.3072727273) < 1e-6,
+      "RECALCE: после полного закрытия 55 @ 72.3073 (средняя переоткрытия)")
+
 # --- Состояние БД после пересчёта -------------------------------------------
 with get_session() as db:
     from backend.services.portfolio_service import Position as P
@@ -105,6 +129,10 @@ with get_session() as db:
     check(row is not None and abs(row.quantity - 5) < 1e-9
           and row.sector == "Не указан",
           "RECALCC в БД: позиция 5 @ 10, сектор «Не указан»")
+    row = db.query(P).filter_by(symbol="RECALCE").first()
+    check(row is not None and abs(row.quantity - 55) < 1e-9
+          and abs(row.avg_price - 72.3072727273) < 1e-6,
+          "RECALCE в БД: 55 @ 72.3073, историческая средняя (81.02) исправлена")
     row = db.query(P).filter_by(symbol="RECALCD").first()
     check(row is not None and row.quantity == 3 and row.avg_price == 55
           and row.sector == "Другое",
