@@ -175,11 +175,15 @@ function fakeElement(id) {
       id,
       value: '',
       disabled: false,
+      hidden: false,
+      max: 1,
       textContent: '',
       innerHTML: '',
       files: [],
       classList: { add() {}, remove() {} },
       addEventListener() {},
+      removeAttribute() {},
+      setAttribute() {},
       querySelector: (selector) => (selector === 'span'
         ? { get textContent() { return elements[id].textContent; }, set textContent(v) { elements[id].textContent = v; } }
         : null),
@@ -203,8 +207,12 @@ sandbox.window.fetchWithTimeout = async (url, options = {}) => {
     uploadCalls.push({ name: file.name, ticker });
     if (uploadCalls.length === 1) {
       const button = fakeElement('reports-add-column');
-      midFlight.label = button.textContent;
+      // P9: прогресс переехал с кнопки на <progress> + подпись рядом с ней.
       midFlight.disabled = button.disabled;
+      midFlight.boxHidden = fakeElement('reports-upload-progress').hidden;
+      midFlight.label = fakeElement('reports-upload-label').textContent;
+      midFlight.barMax = fakeElement('reports-upload-bar').max;
+      midFlight.barValue = fakeElement('reports-upload-bar').value;
     }
     if (String(file.name).startsWith('bad')) {
       return { ok: false, status: 400, json: async () => ({ detail: 'Таблицы не распознаны: тест' }) };
@@ -285,12 +293,18 @@ const mkFile = (name) => new File(['%PDF-1.4 test'], name, { type: 'application/
   assert(uploadCalls.every((call) => call.ticker === 'MOEX:MOEX'),
     'все файлы пачки ушли в выбранную компанию');
   assert(midFlight.disabled === true, 'кнопка заблокирована во время загрузки пачки');
+  // P9: прогресс — <progress> рядом с кнопкой, а не текст на ней.
+  assert(midFlight.boxHidden === false, 'прогресс-бар виден во время загрузки пачки');
   assert(midFlight.label === 'Распознаём 1/3…',
-    `подпись кнопки показывает прогресс (было: ${midFlight.label})`);
+    `подпись прогресса показывает счёт файлов (было: ${midFlight.label})`);
+  assert(midFlight.barMax === 3 && midFlight.barValue === 1,
+    `<progress> детерминат между файлами (max=${midFlight.barMax}, value=${midFlight.barValue})`);
   assert(!elements['reports-file-input'].value,
     'выбор файлов сброшен после загрузки');
-  assert(elements['reports-add-column'].textContent === 'Загрузить файлы',
-    'после пачки подпись кнопки восстановлена');
+  assert(elements['reports-upload-progress'].hidden === true,
+    'после пачки прогресс-бар скрыт');
+  assert(elements['reports-add-column'].disabled === false,
+    'после пачки кнопка загрузки снова активна');
   // Загрузка страницы дала один запрос company; пачка из двух успешных
   // файлов — ровно ещё один (обновление в конце пачки, а не после файла).
   assert(companyFetches.length === 2,

@@ -20,6 +20,7 @@ from .services import symbol_search_service
 from .services import futoi_service
 from .services import reports_service
 from .services import report_metrics_service
+from .services import market_status_service
 from .models import schemas
 
 # Путь к фронтенду
@@ -178,6 +179,31 @@ async def search_symbols_endpoint(
     """
     try:
         return await symbol_search_service.search_symbols(q, limit)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# СТАТУС МОСБИРЖИ (индикатор в навбаре: 🟢 открыта / 🔴 закрыта / 🟡 аукцион)
+#
+# Данные — MOEX ISS /iss/engines/stock/schedules (расписание сессий доски
+# TQBR). Сервис market_status_service сам выбирает активную сессию,
+# различает основную и утреннюю/вечернюю (аукционные) и отдаёт время,
+# до которого идёт текущее состояние — фронт считает по нему таймер.
+# =============================================================================
+
+@app.get("/api/market/status")
+async def get_market_status():
+    """Текущий статус Мосбиржи + границы окна для отсчёта таймера.
+
+    Возвращает {"status": "open|auction|closed|unknown", "label": str,
+    "until": ISO-время конца окна (при closed — начало следующей сессии),
+    "next": ISO-время следующего открытия, "degraded": bool}.
+    Расписание кэшируется на 5 минут; отказ ISS не роняет endpoint —
+    отдаётся последний известный снимок со degraded=true.
+    """
+    try:
+        return await market_status_service.get_market_status()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

@@ -552,6 +552,26 @@ window.startAutoRefresh = function() {
 // пути (canRenderWithoutPrices) с прежними ценами и ничего не перерисует.
 // Keyed-diff в render() обновит только изменившиеся строки; сортировка при
 // изменении цен тоже отработает (пересортировка «живая»).
+// P10: дайджест обновления цен для скринридеров (#price-update-status,
+// role="status" aria-live="polite" в index.html). Тики списка — чисто
+// визуальные (цветные вспышки цен): без этого SR-пользователь не получает
+// НИКАКОГО сигнала об обновлении. Скрываем узел визуально (.visually-hidden),
+// но оставляем доступным для озвучивания. Текст меняется только при реальном
+// изменении набора «рост/падение» — polite-очередь не спамится одинаково.
+window.announcePriceUpdate = function(prices) {
+  const el = document.getElementById('price-update-status');
+  if (!el) return;
+  const entries = Object.values(prices || {}).filter(d => d && typeof d.changeDay === 'number');
+  if (!entries.length) return;
+  const up = entries.filter(d => d.changeDay > 0).length;
+  const down = entries.filter(d => d.changeDay < 0).length;
+  const flat = entries.length - up - down;
+  const time = new Date().toLocaleTimeString('ru-RU');
+  const text = `Цены обновлены в ${time}: выросли ${up}, упали ${down}`
+    + (flat ? `, без изменений ${flat}` : '');
+  if (el.textContent !== text) el.textContent = text;
+};
+
 window.refreshPricesLive = async function() {
   const symbols = getCurrentList().tickers.filter(s => !s.startsWith('SECTION:'));
   if (!symbols.length) return;
@@ -562,6 +582,8 @@ window.refreshPricesLive = async function() {
     window.__lastRenderAt = Date.now();
   }
   render();
+  // P10: озвучиваем сводку тика (см. announcePriceUpdate выше)
+  announcePriceUpdate(prices);
 };
 
 window.log = function(message, type = 'info') {

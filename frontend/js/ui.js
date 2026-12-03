@@ -690,6 +690,9 @@ window.switchBottomTab = function(tab) {
 
   document.querySelectorAll('.bottom-tabs-left .tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
+    // P11: вкладки — role="tab" в tablist: aria-selected + roving tabindex
+    btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
+    btn.tabIndex = btn.dataset.tab === tab ? 0 : -1;
   });
   const nwBtn = document.getElementById('news-refresh-btn');
   if (nwBtn) nwBtn.style.display = tab === 'news' ? '' : 'none';
@@ -714,12 +717,50 @@ window.switchRightTab = function(tab) {
   if (tab !== 'alerts') tab = 'alerts'; // пока колонка содержит одну вкладку
   document.querySelectorAll('.bottom-tabs-right .tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
+    btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
+    btn.tabIndex = btn.dataset.tab === tab ? 0 : -1;
   });
   const alertsList = document.getElementById('alerts-list');
   if (alertsList) alertsList.style.display = tab === 'alerts' ? 'block' : 'none';
   const cur = getCurrentList();
   renderAlertsTab(cur ? cur.activeSymbol : '');
 };
+
+// === P11: КЛАВИАТУРА ВКЛАДОК (role="tablist") ===
+// ←/→/Home/End — перемещение по вкладкам группы с активацией (roving
+// tabindex: в табуляции участвует только активная вкладка). Эталон —
+// навигация listbox в symbol_search. Группы: левая колонка нижней панели
+// (Новости/Избранные/Заметки) и правая (Алерты).
+(function initTablistKeyboard() {
+  if (typeof document.querySelectorAll !== 'function') return;
+  const ACTIVATE = { news: 'switchBottomTab', 'news-fav': 'switchBottomTab', notes: 'switchBottomTab', alerts: 'switchRightTab' };
+  document.querySelectorAll('.tabs-group[role="tablist"]').forEach(group => {
+    if (group.dataset.tablistWired === '1') return;
+    group.dataset.tablistWired = '1';
+    group.addEventListener('keydown', (e) => {
+      if (!e) return;
+      const keys = ['ArrowLeft', 'ArrowRight', 'Home', 'End'];
+      if (!keys.includes(e.key)) return;
+      const tabs = Array.from(group.querySelectorAll('[role="tab"]'))
+        .filter(b => b.style.display !== 'none'); // скрытые вкладки («Избранные») не участвуют
+      if (tabs.length < 2) return;
+      let idx = tabs.indexOf(document.activeElement);
+      if (idx === -1) idx = tabs.findIndex(b => b.classList.contains('active'));
+      if (idx === -1) idx = 0;
+      let next = idx;
+      if (e.key === 'ArrowRight') next = (idx + 1) % tabs.length;
+      else if (e.key === 'ArrowLeft') next = (idx - 1 + tabs.length) % tabs.length;
+      else if (e.key === 'Home') next = 0;
+      else next = tabs.length - 1;
+      e.preventDefault();
+      const target = tabs[next];
+      if (!target) return;
+      if (typeof target.focus === 'function') target.focus();
+      const fnName = ACTIVATE[target.dataset.tab];
+      if (fnName && typeof window[fnName] === 'function') window[fnName](target.dataset.tab);
+    });
+  });
+})();
 
 // ==========================================================================
 // ИНКРЕМЕНТАЛЬНАЯ ОТРИСОВКА СПИСКА (KEYED DOM DIFFING)
@@ -834,6 +875,11 @@ window.buildRowElement = function(sym) {
   const div = document.createElement('div');
   div.className = 'ticker-item wl-row-grid'; // общая сетка колонок с заголовками (A1)
   div.dataset.symbol = sym;
+  // P11: строка участвует в клавиатурной навигации — tabindex, role="option"
+  // (контейнер #ticker-list — role="listbox"); Enter/Space выбирают тикер,
+  // ↑/↓ двигают фокус между строками (делегированный обработчик ниже).
+  div.setAttribute('role', 'option');
+  div.tabIndex = 0;
   const safeId = sym.replace(/[^a-zA-Z0-9]/g, '_');
   const parts = sym.split(':');
   const baseTicker = parts.length > 1 ? parts[1] : sym;
@@ -855,6 +901,20 @@ window.buildRowElement = function(sym) {
     <div class="ticker-change-percent" id="change-pct-${safeId}"><div class="skeleton skeleton-change-pct"></div></div>
     <span class="ticker-remove" data-symbol="${escapeHtml(sym)}" title="Удалить из списка" aria-label="Удалить ${escapeHtml(baseTicker)} из списка">${TRASH_SVG}</span>`;
 
+  // Выбор тикера — общий путь для клика и Enter/Space (P11). Раньше логика
+  // жила только в click-обработчике: с клавиатуры строка не выбиралась вовсе.
+  const selectRow = () => {
+    const cur = getCurrentList();
+    cur.activeSymbol = sym;
+    setActiveSymbolInDb(appState.activeListId, sym); // выбор тикера — в БД (watchlists.active_symbol)
+    createChart(sym);
+    document.querySelectorAll('.ticker-item').forEach(el => el.classList.remove('active'));
+    div.classList.add('active');
+    // Колонка «Алерты» показывает алерты выбранного тикера — при смене
+    // выбора она тоже должна обновиться (иначе останется список старого).
+    renderAlertsList(sym);
+  };
+
   // Клик по строке — выбор активного тикера. Вешается ОДИН раз на весь срок
   // жизни узла (раньше слушатель создавался при каждой перерисовке).
   div.addEventListener('click', (e) => {
@@ -865,15 +925,18 @@ window.buildRowElement = function(sym) {
       return;
     }
     if (e.target.classList.contains('ticker-symbol-link') || e.target.closest('.favorite-wrapper')) return;
-    const cur = getCurrentList();
-    cur.activeSymbol = sym;
-    setActiveSymbolInDb(appState.activeListId, sym); // выбор тикера — в БД (watchlists.active_symbol)
-    createChart(sym);
-    document.querySelectorAll('.ticker-item').forEach(el => el.classList.remove('active'));
-    div.classList.add('active');
-    // Колонка «Алерты» показывает алерты выбранного тикера — при смене
-    // выбора она тоже должна обновиться (иначе останется список старого).
-    renderAlertsList(sym);
+    selectRow();
+  });
+
+  // P11: Enter/Space — выбрать строку с клавиатуры (Space не должен
+  // прокручивать список). Внутренние контролы (ссылка/флажок) фокусируются
+  // отдельно — keydown на них перехватываем только для Space/Enter по строке.
+  div.addEventListener('keydown', (e) => {
+    if (!e) return;
+    if (e.key !== 'Enter' && e.key !== ' ') return;
+    if (e.target !== div) return; // фокус внутри контрола строки — там свои действия
+    e.preventDefault();
+    selectRow();
   });
 
   // Правый клик по строке — то же контекстное меню (без выделения тикера)
@@ -885,6 +948,49 @@ window.buildRowElement = function(sym) {
 
   return div;
 };
+
+// P11: ↑/↓/Home/End между строками списка и Enter/Space на заголовке раздела
+// (свернуть/развернуть). Делегированный слушатель на контейнере переживает
+// любые перерисовки строк (keyed-diff узлы не пересоздаются, но контейнер
+// один на всю жизнь страницы). Эталон навигации — symbol_search (↑/↓).
+(function initTickerListKeyboard() {
+  if (typeof document.querySelectorAll !== 'function') return;
+  const container = document.getElementById('ticker-list');
+  if (!container || container.dataset.kbdWired === '1') return;
+  container.dataset.kbdWired = '1';
+  container.setAttribute('role', 'listbox');
+  container.setAttribute('aria-label', 'Тикеры списка наблюдения');
+
+  const visibleRows = () => Array.from(container.querySelectorAll('.ticker-item'))
+    .filter(row => row.style.display !== 'none' && row.offsetParent !== null);
+
+  container.addEventListener('keydown', (e) => {
+    if (!e) return;
+    const row = e.target.closest ? e.target.closest('.ticker-item') : null;
+    if (row && (e.key === 'ArrowDown' || e.key === 'ArrowUp' || e.key === 'Home' || e.key === 'End')) {
+      const rows = visibleRows();
+      if (!rows.length) return;
+      let idx = rows.indexOf(row);
+      if (idx === -1) idx = 0;
+      let next = idx;
+      if (e.key === 'ArrowDown') next = Math.min(idx + 1, rows.length - 1);
+      else if (e.key === 'ArrowUp') next = Math.max(idx - 1, 0);
+      else if (e.key === 'Home') next = 0;
+      else next = rows.length - 1;
+      e.preventDefault();
+      const target = rows[next];
+      if (target && typeof target.focus === 'function') target.focus();
+      return;
+    }
+    const header = e.target.closest ? e.target.closest('.section-header') : null;
+    if (header && (e.key === 'Enter' || e.key === ' ') && e.target === header) {
+      // Enter/Space на заголовке раздела — свернуть/развернуть (как клик по шеврону)
+      e.preventDefault();
+      const sym = header.dataset.symbol;
+      if (sym && typeof toggleSectionCollapse === 'function') toggleSectionCollapse(sym);
+    }
+  });
+})();
 
 // Точечное обновление строки: пишем в DOM только то, что реально изменилось
 // (сравнение по data-подписям — без лишних innerHTML/textContent записей).
@@ -1000,6 +1106,8 @@ window.updateRow = function(div, sym, data, list, prev) {
   if (isActive !== prev.active) {
     div.classList.toggle('active', isActive);
     div.dataset.active = String(isActive);
+    // P11: строка — role="option", aria-selected синхронен подсветке
+    if (div.setAttribute) div.setAttribute('aria-selected', String(isActive));
     prev.active = isActive;
   }
 };
@@ -1087,6 +1195,11 @@ window.buildSectionElement = function(sym) {
   const div = document.createElement('div');
   div.className = 'section-header wl-row-grid'; // общая сетка колонок (A1/A8)
   div.dataset.symbol = sym;
+  // P11: заголовок раздела фокусируем (Enter/Space — свернуть/развернуть,
+  // делегированный обработчик на #ticker-list), aria-expanded держит
+  // updateSectionElement в актуальном состоянии
+  div.setAttribute('role', 'button');
+  div.tabIndex = 0;
   const sectionName = sym.replace('SECTION:', '');
   // Колонки сетки: collapse | счётчик-заглушка | название (col-span до цены) | меню
   div.innerHTML = `
@@ -1121,6 +1234,8 @@ window.buildSectionElement = function(sym) {
 window.updateSectionElement = function(div, sym, list) {
   const collapsed = !!(list.collapsedSections && list.collapsedSections.includes(sym));
   div.classList.toggle('collapsed', collapsed);
+  // P11: aria-expanded у заголовка-кнопки (скринридеры видят состояние)
+  if (div.setAttribute) div.setAttribute('aria-expanded', String(!collapsed));
   // Счётчик инструментов раздела (A8): считаем тикеры от этого заголовка
   // до следующего заголовка в текущем (отсортированном) порядке списка.
   const countEl = div.querySelector('.section-count');
@@ -1622,6 +1737,105 @@ window.updateBellIconStatus = function(symbol, status) {
   refreshAllBells();
 };
 
+// === НАТИВНЫЕ <dialog> (P7): ЕДИНАЯ ТОЧКА ОТКРЫТИЯ/ЗАКРЫТИЯ МОДАЛОК ===
+// Все 7 модалок — <dialog class="modal-overlay"> в index.html. showModal()
+// даёт из коробки focus trap, Escape (::backdrop — click по нему приходит
+// на сам dialog, поэтому прежние обработчики «клик по фону» работают) и
+// top-layer (инверсия z-index невозможна). После закрытия фокус возвращается
+// туда, где он был до открытия, а 'close'-слушатель вызывает очистку
+// состояния конкретной модалки (см. MODAL_CLEANUP ниже).
+// Фолбэк classList('active') — для мини-DOM фронтенд-тестов (node:vm),
+// где showModal/close отсутствуют: тесты проверяют именно .active.
+window.openModal = function(modal) {
+  if (!modal) return;
+  if (typeof modal.showModal === 'function') {
+    if (modal.open) return;
+    // Запоминаем, куда вернуть фокус после закрытия (только реальный элемент)
+    modal.__returnFocusEl = (document.activeElement && typeof document.activeElement.focus === 'function')
+      ? document.activeElement : null;
+    modal.showModal();
+  } else {
+    modal.classList.add('active');
+  }
+};
+
+window.closeModal = function(modal) {
+  if (!modal) return;
+  if (typeof modal.close === 'function') {
+    if (modal.open) modal.close(); // 'close'-слушатель повторит финал, где он есть
+    finishModalClose(modal);       // страховка движков без 'close' (см. выше)
+  } else {
+    modal.classList.remove('active');
+    finishModalClose(modal);       // фолбэк мини-DOM: тот же финал закрытия
+  }
+};
+
+window.isModalOpen = function(modal) {
+  if (!modal) return false;
+  if (typeof modal.showModal === 'function') return !!modal.open;
+  return modal.classList.contains('active');
+};
+
+// Очистка состояния конкретной модалки при закрытии (в т.ч. по Esc):
+// имена резолвим лениво — файлы модулей (portfolio.js, watchlist_chart.js)
+// подключены после ui.js и определяют эти функции позже.
+const MODAL_CLOSE_CLEANUP = {
+  'add-position-modal': 'closeAddPositionModal',
+  'edit-position-modal': 'closeEditPositionModal',
+  'deals-modal': 'closeDealsModal',
+  'alert-modal': 'closeAlertModal',
+  'tc-settings-modal': 'cancelSettingsDialog',
+  'tc-ind-modal': 'hideIndicatorEditDialog',
+  'tc-compare-modal': 'hideCompareDialog',
+};
+
+// Единый финал закрытия: возврат фокуса + фолбэк-класс + очистка состояния.
+// Идемпотентен и защищён от рекурсии (cleanup-функции сами зовут closeModal).
+// Вызывается ИЗ closeModal синхронно, потому что не все движки шлют dialog
+// 'close' (проверено на встроенном WebView ZCode: showModal/close работают,
+// событие 'close' не приходит); в спецификачных браузерах слушатель 'close'
+// ниже просто выполнит тот же финал ещё раз — без последствий.
+function finishModalClose(dlg) {
+  if (!dlg || dlg.__modalCleanupRunning) return;
+  dlg.__modalCleanupRunning = true;
+  try {
+    const back = dlg.__returnFocusEl;
+    dlg.__returnFocusEl = null;
+    if (back && typeof back.focus === 'function') {
+      try { back.focus(); } catch (e) { /* элемент ушёл из DOM */ }
+    }
+    dlg.classList.remove('active');
+    const fnName = MODAL_CLOSE_CLEANUP[dlg.id];
+    if (fnName && typeof window[fnName] === 'function') {
+      try { window[fnName](); } catch (e) { console.error(`Ошибка закрытия ${dlg.id}:`, e); }
+    }
+  } finally {
+    dlg.__modalCleanupRunning = false;
+  }
+}
+
+(function initModalDialogs() {
+  if (typeof document.querySelectorAll !== 'function') return;
+  document.querySelectorAll('dialog.modal-overlay').forEach(dlg => {
+    if (dlg.dataset && dlg.dataset.modalDialogWired === '1') return;
+    if (dlg.dataset) dlg.dataset.modalDialogWired = '1';
+    // Специфичные браузеры: 'close' после .close()/Esc-отмены
+    dlg.addEventListener('close', () => finishModalClose(dlg));
+    // Esc → нативная отмена; финал может не дождаться 'close' (см. выше)
+    dlg.addEventListener('cancel', () => finishModalClose(dlg));
+  });
+  // Страховка Esc для движков без нативной отмены: любой открытый
+  // dialog.modal-overlay закрывается через closeModal (он же финализирует).
+  // В спецификачных браузерах событие до дефолтной отмены закрывает диалог
+  // синхронно — двойной close() уже закрытого dialog'а безвреден.
+  document.addEventListener('keydown', (e) => {
+    if (!e || e.key !== 'Escape') return;
+    document.querySelectorAll('dialog.modal-overlay').forEach(dlg => {
+      if (typeof dlg.close === 'function' && dlg.open) closeModal(dlg);
+    });
+  });
+})();
+
 // === МОДАЛКА-КОНСТРУКТОР АЛЕРТА ===
 // Управление сегментированным переключателем (Выше/Ниже), чипами быстрых
 // значений цели и живой подсказкой расстояния. Один раз навешиваем
@@ -1645,23 +1859,29 @@ window.wireAlertModalControls = function() {
   }
   const input = document.getElementById('alert-target-price');
   if (input) input.addEventListener('input', updateAlertDistanceHint);
+  // P8: <form> модалки — нативная валидация (required/min) уже отсеяла
+  // пустые/отрицательные значения, submit = «Сохранить» или Enter в поле.
+  const form = document.getElementById('alert-form');
+  if (form && !form.dataset.submitWired) {
+    form.dataset.submitWired = '1';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault(); // сохраняем через AJAX, а не перезагрузку/закрытие dialog
+      saveAlert();
+    });
+  }
 };
 
-// Горячие клавиши модалки: Enter в поле цены — сохранить, Esc — закрыть.
+// Горячие клавиши модалки: Esc — закрыть (нативный dialog закрывается по
+// Esc сам — этот слушатель остаётся страховкой фолбэка мини-DOM и путей
+// без showModal). Enter в поле цели сабмитит <form> (#alert-form) — здесь
+// он не дублируется, иначе алерт сохранялся бы дважды.
 window.initAlertModalShortcuts = function() {
   if (window._alertModalShortcutsWired) return;
   window._alertModalShortcutsWired = true;
   document.addEventListener('keydown', (e) => {
     const modal = document.getElementById('alert-modal');
-    if (!modal || !modal.classList.contains('active')) return;
-    if (e.key === 'Escape') {
-      closeAlertModal();
-    } else if (e.key === 'Enter') {
-      const input = document.getElementById('alert-target-price');
-      if (document.activeElement && input && document.activeElement === input) {
-        saveAlert();
-      }
-    }
+    if (!modal || !isModalOpen(modal)) return;
+    if (e.key === 'Escape') closeAlertModal();
   });
 };
 
@@ -1776,7 +1996,7 @@ window.openAlertModal = async function(symbol, alertId) {
   if (nameEl) nameEl.textContent = symbol;
   clearAlertError();
   const modal = document.getElementById('alert-modal');
-  if (modal) modal.classList.add('active');
+  if (modal) openModal(modal); // P7: showModal() — focus trap/Esc/::backdrop
   updateAlertCurrentPrice();
   // Бейдж «в портфеле» рядом с тикером (js/portfolio.js): показывает, что
   // тикер из алерта есть среди позиций; грузится из лёгкого кеша символов
@@ -1834,7 +2054,7 @@ window.setAlertModalMode = function(isEditing) {
 
 window.closeAlertModal = function() {
   const modal = document.getElementById('alert-modal');
-  if (modal) modal.classList.remove('active');
+  if (modal) closeModal(modal); // native dialog: .close() -> 'close' -> возврат фокуса
   clearAlertError();
   currentAlertSymbol = null;
   window.editingAlertId = null;
