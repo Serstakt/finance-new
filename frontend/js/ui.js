@@ -841,7 +841,7 @@ window.buildRowElement = function(sym) {
 
   div.innerHTML = `
     <div class="favorite-wrapper" onclick="toggleFavoritePicker('${escapeHtml(sym)}', event)" title="Флажок избранного">
-      <span class="favorite-flag empty" style="color: #363a45">${BOOKMARK_SVG}</span>
+      <span class="favorite-flag empty" style="color: var(--surface-3)">${BOOKMARK_SVG}</span>
       <div class="favorite-picker">
         ${Object.entries(FLAG_COLORS).map(([key, c]) => `<span class="favorite-picker-item" onclick="event.stopPropagation(); setFavorite('${escapeHtml(sym)}', '${key}')" style="color:${c.hex}" title="${c.name}">${BOOKMARK_SVG}</span>`).join('')}
       </div>
@@ -978,7 +978,7 @@ window.updateRow = function(div, sym, data, list, prev) {
     // Закрашенный bookmark (lucide): при избранном цвете — заливка этим
     // цветом (красный по умолчанию), иначе — контурный серый.
     const hex = (window.FLAG_COLORS[flagColor] || FLAG_COLORS['red']).hex;
-    flagEl.style.color = flagColor ? hex : '#363a45';
+    flagEl.style.color = flagColor ? hex : 'var(--surface-3)';
     flagEl.innerHTML = BOOKMARK_SVG;
     flagEl.className = flagCls + (flagColor ? ' favorite-filled' : '');
     if (flagColor) {

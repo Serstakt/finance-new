@@ -203,18 +203,13 @@ window.showDbOfflineBanner = function() {
   const el = document.createElement('div');
   el.id = 'db-offline-banner';
   el.setAttribute('role', 'alert');
-  el.style.cssText = 'position:fixed;left:50%;bottom:16px;transform:translateX(-50%);'
-    + 'z-index:10000;background:#b71c1c;color:#fff;padding:8px 14px;border-radius:6px;'
-    + 'font-size:13px;box-shadow:0 2px 8px rgba(0,0,0,.35);display:flex;gap:10px;'
-    + 'align-items:center;max-width:min(90vw,640px);';
+  // Стили — в CSS (.db-offline-banner): цвета из токенов темы
   const text = document.createElement('span');
   text.textContent = 'Офлайн: не удалось загрузить данные с сервера — показаны локальные копии, изменения могут не сохраниться.';
   const btn = document.createElement('button');
   btn.type = 'button';
   btn.textContent = 'Повторить';
-  btn.style.cssText = 'background:rgba(255,255,255,.15);color:#fff;'
-    + 'border:1px solid rgba(255,255,255,.4);border-radius:4px;padding:3px 10px;'
-    + 'cursor:pointer;font-size:12px;white-space:nowrap;';
+  btn.className = 'db-offline-banner-retry';
   btn.addEventListener('click', () => {
     if (typeof window.resyncWatchlistFromDb === 'function') window.resyncWatchlistFromDb();
   });

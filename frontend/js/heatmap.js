@@ -163,19 +163,32 @@
   };
 
   // === ЦВЕТ ПЛИТКИ ===
-  // Интерполяция #ef5350 (падение) -> нейтральный -> #26a69a (рост) — палитра
-  // проекта (positive/negative). |v| нормируется на размах периода; корень
-  // делает мелкие движения заметными (Finviz-подобная насыщенность).
+  // Интерполяция красный (падение) -> нейтральный -> зелёный (рост).
+  // |v| нормируется на размах периода; корень делает мелкие движения
+  // заметными (Finviz-подобная насыщенность). Палитра зависит от темы:
+  // на светлой нейтраль — светло-серый, цели — как в TradingView Light.
+  function hmPalette() {
+    return (window.getTheme && window.getTheme() === 'light')
+      ? // Светлая тема: soften сдвигает цель интерполяции к белому — максимум
+        // шкалы не доходит до полной насыщенности (на белом фоне мягче)
+        { nodata: '#c6cad2', green: [0x08, 0x99, 0x81], red: [0xf2, 0x36, 0x45], base: [0xd1, 0xd4, 0xdc], soften: 0.18, softenTo: [255, 255, 255] }
+      : // Тёмная тема: аналогично, но к тёмной нейтрали базы — максимум
+        // приглушается без «свечения» на тёмном фоне
+        { nodata: '#454b59', green: [0x26, 0xa6, 0x9a], red: [0xef, 0x53, 0x50], base: [0x3e, 0x43, 0x4f], soften: 0.15, softenTo: [0x3e, 0x43, 0x4f] };
+  }
+
   window.hmColor = function (changePct, period) {
     const v = Number(changePct);
     if (changePct === null || changePct === undefined || !Number.isFinite(v)) {
-      return '#454b59'; // нет данных — серая плитка
+      return hmPalette().nodata; // нет данных — серая плитка
     }
     const lim = PERIOD_COLOR_LIMIT[period] || 2;
     const clamped = Math.max(-lim, Math.min(lim, v));
     const t = Math.sqrt(Math.abs(clamped) / lim);
-    const target = clamped >= 0 ? [0x26, 0xa6, 0x9a] : [0xef, 0x53, 0x50];
-    const base = [0x3e, 0x43, 0x4f];
+    const pal = hmPalette();
+    const target = (clamped >= 0 ? pal.green : pal.red)
+      .map((c, i) => Math.round(c * (1 - pal.soften) + pal.softenTo[i] * pal.soften));
+    const base = pal.base;
     const mixed = target.map((c, i) => Math.round(base[i] + (c - base[i]) * t));
     return `rgb(${mixed[0]}, ${mixed[1]}, ${mixed[2]})`;
   };
@@ -590,4 +603,10 @@
       window.fetchHeatmapData();
     }, REFRESH_MS);
   };
+
+  // Смена темы: перекрасить существующие плитки и легенду без пересборки DOM
+  // (функции безопасны при пустой карте плиток / отсутствии узлов легенды)
+  document.addEventListener('themechange', () => {
+    window.updateHeatmapColors();
+  });
 })();

@@ -7,20 +7,11 @@ let currentChartMode = 'ticker'; // 'ticker' или 'sector'
 window.setChartMode = function(mode) {
   currentChartMode = mode;
 
+  // Активность переключателя — через CSS-класс: цвета берутся из токенов темы
   const btnTicker = document.getElementById('chart-mode-ticker');
   const btnSector = document.getElementById('chart-mode-sector');
-
-  if (mode === 'sector') {
-    btnSector.style.background = '#2962ff';
-    btnSector.style.color = '#fff';
-    btnTicker.style.background = '#2a2e39';
-    btnTicker.style.color = '#d1d4dc';
-  } else {
-    btnTicker.style.background = '#2962ff';
-    btnTicker.style.color = '#fff';
-    btnSector.style.background = '#2a2e39';
-    btnSector.style.color = '#d1d4dc';
-  }
+  if (btnTicker) btnTicker.classList.toggle('active', mode !== 'sector');
+  if (btnSector) btnSector.classList.toggle('active', mode === 'sector');
 
   if (window.lastPortfolioData && window.lastPortfolioData.positions) {
     renderPieChart(window.lastPortfolioData.positions);
@@ -222,8 +213,38 @@ function updatePortfolioSummary(data) {
 
 // Отрисовка графиков
 function renderPortfolioCharts(data) {
+  // Единый шрифт подписей Chart.js = шрифт терминала (идемпотентно)
+  if (window.Chart && !window.Chart.defaults.font.familyApplied) {
+    window.Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+    window.Chart.defaults.font.familyApplied = true;
+  }
   renderPieChart(data.positions);
   renderBarChart(data.positions);
+}
+
+// Смена темы: пересобрать диаграммы с палитрой новой темы
+// (страница портфеля открыта и Chart.js загружен)
+document.addEventListener('themechange', () => {
+  const page = document.getElementById('portfolio-page');
+  if (window.lastPortfolioData && window.Chart && page && page.classList.contains('active')) {
+    renderPortfolioCharts(window.lastPortfolioData);
+  }
+});
+
+// Цвета диаграмм Chart.js из токенов темы (фолбэк — тёмные литералы
+// для тестов/рендера без подключённой темы). Диаграммы пересобираются
+// при каждом рендере, поэтому смена темы подхватывается автоматически.
+function chartTheme() {
+  const v = (name, fb) => (window.themeVar ? (window.themeVar(name) || fb) : fb);
+  return {
+    text: v('--text', '#d1d4dc'),
+    surface: v('--surface', '#1e222d'),
+    surface3: v('--surface-3', '#363a45'),
+    grid: v('--surface-2', '#2a2e39'),
+    muted: v('--muted', '#787b86'),
+    success: v('--success', '#26a69a'),
+    danger: v('--danger', '#ef5350'),
+  };
 }
 
 // Круговая диаграмма распределения
@@ -263,6 +284,7 @@ function renderPieChart(positions) {
     '#ff7043', '#5c6bc0', '#29b6f6', '#66bb6a', '#ffa726', '#787b86'
   ];
 
+  const th = chartTheme();
   portfolioPieChart = new Chart(ctx, {
     type: 'doughnut',
     data: {
@@ -270,7 +292,7 @@ function renderPieChart(positions) {
       datasets: [{
         data: values,
         backgroundColor: colors,
-        borderColor: '#1e222d',
+        borderColor: th.surface,
         borderWidth: 2
       }]
     },
@@ -281,16 +303,16 @@ function renderPieChart(positions) {
         legend: {
           position: 'right',
           labels: {
-            color: '#d1d4dc',
+            color: th.text,
             font: { size: 12 },
             padding: 15
           }
         },
         tooltip: {
-          backgroundColor: '#1e222d',
-          titleColor: '#d1d4dc',
-          bodyColor: '#d1d4dc',
-          borderColor: '#363a45',
+          backgroundColor: th.surface,
+          titleColor: th.text,
+          bodyColor: th.text,
+          borderColor: th.surface3,
           borderWidth: 1,
           callbacks: {
             label: function(context) {
@@ -319,7 +341,8 @@ function renderBarChart(positions) {
   const pnlValues = positions.map(p => p.pnl);
 
   // === ЭТА СТРОКА ОБЯЗАТЕЛЬНА: определяем цвета до их использования ===
-  const colors = pnlValues.map(pnl => pnl >= 0 ? '#26a69a' : '#ef5350');
+  const th = chartTheme();
+  const colors = pnlValues.map(pnl => pnl >= 0 ? th.success : th.danger);
 
   portfolioBarChart = new Chart(ctx, {
     type: 'bar',
@@ -338,13 +361,13 @@ function renderBarChart(positions) {
       maintainAspectRatio: false,
       plugins: {
         legend: {
-          labels: { color: '#d1d4dc' }
+          labels: { color: th.text }
         },
         tooltip: {
-          backgroundColor: '#1e222d',
-          titleColor: '#d1d4dc',
-          bodyColor: '#d1d4dc',
-          borderColor: '#363a45',
+          backgroundColor: th.surface,
+          titleColor: th.text,
+          bodyColor: th.text,
+          borderColor: th.surface3,
           borderWidth: 1,
           callbacks: {
             label: function(context) {
@@ -357,12 +380,12 @@ function renderBarChart(positions) {
       },
       scales: {
         y: {
-          grid: { color: '#2a2e39' },
-          ticks: { color: '#787b86' }
+          grid: { color: th.grid },
+          ticks: { color: th.muted }
         },
         x: {
           grid: { display: false },
-          ticks: { color: '#787b86' }
+          ticks: { color: th.muted }
         }
       }
     }

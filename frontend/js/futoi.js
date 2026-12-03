@@ -36,12 +36,14 @@
   // Популярные инструменты — в начале селектора, остальные по алфавиту.
   const POPULAR = ['MX', 'RI', 'Si', 'CR', 'BR', 'NG', 'GD', 'SV', 'ME', 'GZ', 'LK', 'SR'];
 
+  // Палитра серий: значения берутся из CSS-токенов темы при каждом рендере
+  // (фолбэк — тёмные литералы: тесты и рендер без подключённой темы).
   const COLORS = {
-    fiz: '#26a69a',
-    fizShort: '#ef5350',
-    yur: '#4c8dff',
-    yurShort: '#ffca28',
-    neutral: '#787b86',
+    fiz: () => (window.themeVar ? window.themeVar('--success') : '#26a69a'),
+    fizShort: () => (window.themeVar ? window.themeVar('--danger') : '#ef5350'),
+    yur: () => (window.themeVar ? window.themeVar('--accent') : '#4c8dff'),
+    yurShort: () => (window.themeVar ? window.themeVar('--warn') : '#ffca28'),
+    neutral: () => (window.themeVar ? window.themeVar('--muted') : '#787b86'),
   };
 
   // Режимы графика: серии + единица измерения + показывать ли ноль
@@ -264,7 +266,8 @@
     const lines = def.series.map(s => ({
       key: s.key,
       label: s.label,
-      color: s.color,
+      // Цвет — функция от темы: разрешаем здесь, при каждой сборке линий
+      color: typeof s.color === 'function' ? s.color() : s.color,
       values: metrics.map(m => (m[s.key] === null || m[s.key] === undefined ? null : m[s.key])),
     }));
     return { mode: MODES[mode] ? mode : DEFAULT_MODE, unit: def.unit, includeZero: !!def.includeZero, lines, metrics };
@@ -509,6 +512,14 @@
     };
   }
 
+  // Цвета «хрома» холста: сетка, оси, перекрестие. Зависят от темы
+  // (фолбэк — тёмные литералы для тестов/рендера вне браузера).
+  function futoiChrome() {
+    return (window.getTheme && window.getTheme() === 'light')
+      ? { zeroLine: '#c9ced9', grid: '#eef1f7', axisText: '#6a6d78', crosshair: 'rgba(19, 23, 34, 0.35)', pointOutline: '#ffffff' }
+      : { zeroLine: '#3a3f4b', grid: '#232836', axisText: '#787b86', crosshair: 'rgba(209, 212, 220, 0.35)', pointOutline: '#131722' };
+  }
+
   function drawChart() {
     const geo = chartGeometry();
     if (!geo) return;
@@ -564,18 +575,19 @@
     showEmpty('');
 
     // --- сетка и подписи Y ---
-    ctx.font = '11px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    const chrome = futoiChrome();
+    ctx.font = '11px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 1;
     ticks.forEach(tick => {
       const y = Math.round(yOf(tick)) + 0.5;
-      ctx.strokeStyle = tick === 0 ? '#3a3f4b' : '#232836';
+      ctx.strokeStyle = tick === 0 ? chrome.zeroLine : chrome.grid;
       ctx.beginPath();
       ctx.moveTo(left, y);
       ctx.lineTo(left + plotW, y);
       ctx.stroke();
-      ctx.fillStyle = '#787b86';
+      ctx.fillStyle = chrome.axisText;
       ctx.fillText(axisLabel(tick, def.unit), left - 8, y);
     });
 
@@ -589,7 +601,7 @@
       seen.add(idx);
       const label = formatDate(state.metrics[idx].date, withYear);
       ctx.textAlign = k === 0 ? 'left' : (k === labelCount - 1 ? 'right' : 'center');
-      ctx.fillStyle = '#787b86';
+      ctx.fillStyle = chrome.axisText;
       ctx.fillText(label, xOf(idx), top + plotH + 18);
     }
 
@@ -634,7 +646,7 @@
     if (state.hoverIndex >= 0 && state.hoverIndex < n) {
       const hx = xOf(state.hoverIndex);
       ctx.save();
-      ctx.strokeStyle = 'rgba(209, 212, 220, 0.35)';
+      ctx.strokeStyle = chrome.crosshair;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
       ctx.moveTo(Math.round(hx) + 0.5, top);
@@ -648,7 +660,7 @@
         ctx.fillStyle = line.color;
         ctx.arc(hx, yOf(v), 3.5, 0, Math.PI * 2);
         ctx.fill();
-        ctx.strokeStyle = '#131722';
+        ctx.strokeStyle = chrome.pointOutline;
         ctx.lineWidth = 1.5;
         ctx.stroke();
       });
@@ -885,5 +897,15 @@
     } else {
       ready();
     }
+
+    // Смена темы: данные те же, но палитра холста и цвета серий пересчитались —
+    // полная перерисовка раздела (если он активен)
+    document.addEventListener('themechange', () => {
+      if (document.getElementById('futoi-page') &&
+          document.getElementById('futoi-page').classList.contains('active') &&
+          state.data) {
+        renderAll();
+      }
+    });
   }
 })();
