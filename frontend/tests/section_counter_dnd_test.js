@@ -206,6 +206,11 @@ sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 
+// state.js — РЕАЛЬНЫЙ и ПЕРВЫМ (как в index.html): объявляет единый
+// escapeHtml и константы кэша. Заглушки ниже перезаписывают его зависимости
+// (appState/setActiveSymbolInDb/...) тестовыми значениями.
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'state.js'), 'utf8'), sandbox);
+
 // заглушки зависимостей из state.js/main.js (ui.js остаётся реальным)
 vm.runInContext(`
   window.appState = { activeListId: 'default', lists: { default: { name: 'Тест', tickers: [], activeSymbol: '', collapsedSections: [] } }, favorites: {}, notes: {} };

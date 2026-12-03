@@ -60,7 +60,7 @@ const code = [
   extractFn(stateSrc, 'setNoteInDb'),      // реальный сетевой вызов /api/watchlist/note
   extractFn(stateSrc, 'noteKey'),
   extractFn(mainSrc, 'findListWithTicker'),
-  extractFn(uiSrc, 'escapeHtml'),
+  extractFn(stateSrc, 'escapeHtml'),       // единая копия переехала из ui.js в state.js
   // Константы + оба санитайзера (DOMPurify в vm-песочнице нет — работает
   // резервный DOM-фильтр; для plain-text заметок он не вызывается вовсе).
   extractBetween(uiSrc, 'const NOTES_ALLOWED_TAGS', '// --- Доступ к экземпляру Quill ---'),
