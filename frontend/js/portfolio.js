@@ -45,6 +45,95 @@ window.loadPortfolio = async function() {
   }
 };
 
+// === СВЯЗЬ ПОРТФЕЛЯ С АЛЕРТАМИ (таблица price_alerts связана по symbol) ===
+
+// Иконка колокольчика (inline SVG, как у кнопок в строках таблицы)
+const POS_BELL_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H4s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
+
+// Базовый тикер без префикса источника ('MOEX:SBER' -> 'SBER').
+// Портфель хранит символы как их ввёл пользователь (часто без 'MOEX:'),
+// а watchlist/алерты — с префиксом, поэтому связка «в позиции есть
+// алерт» / «тикер есть в портфеле» идёт по базовому тикеру
+// (зеркало backend/services/portfolio_service.py base_ticker).
+window.portfolioBaseTicker = function(symbol) {
+  const s = String(symbol || '').replace(/\s+/g, '').toUpperCase();
+  const i = s.lastIndexOf(':');
+  return i >= 0 ? s.slice(i + 1) : s;
+};
+
+// Кеш символов позиций (GET /api/portfolio-symbols — лёгкий запрос без
+// котировок): бейдж «в портфеле» в модалке алерта не должен ждать полный
+// /api/portfolio, который тянет живые цены через внешние API
+window.portfolioSymbols = [];
+window.portfolioSymbolsLoaded = false;
+
+window.loadPortfolioSymbols = async function(force) {
+  if (!force && window.portfolioSymbolsLoaded) return window.portfolioSymbols;
+  try {
+    const res = await window.fetchWithTimeout(API_BASE + '/api/portfolio-symbols', {}, 15000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    window.portfolioSymbols = Array.isArray(data.symbols) ? data.symbols : [];
+    window.portfolioSymbolsLoaded = true;
+  } catch (e) {
+    console.error('Ошибка загрузки символов портфеля:', e);
+  }
+  return window.portfolioSymbols;
+};
+
+window.isInPortfolio = function(symbol) {
+  const base = window.portfolioBaseTicker(symbol);
+  return (window.portfolioSymbols || []).some(s => window.portfolioBaseTicker(s) === base);
+};
+
+// Бейдж «в портфеле» в заголовке модалки алерта — вызывается из ui.js
+// (openAlertModal) после показа модалки
+window.updateAlertPortfolioBadge = async function(symbol) {
+  const badge = document.getElementById('alert-portfolio-badge');
+  if (!badge) return;
+  await window.loadPortfolioSymbols();
+  // Модалку могли закрыть/переключить, пока грузился кеш
+  const badgeNow = document.getElementById('alert-portfolio-badge');
+  if (!badgeNow) return;
+  badgeNow.hidden = !window.isInPortfolio(symbol);
+};
+
+// Есть ли у тикера активный алерт — по кешу window.dbAlerts (ui.js):
+// актуальный снимок из БД, обновляется при каждом изменении алертов
+// и после фоновых проверок (loadAlertsFromDb вызывает наши отметки сам)
+function hasActiveAlert(symbol) {
+  const base = window.portfolioBaseTicker(symbol);
+  return (window.dbAlerts || []).some(a =>
+    a.status === 'active' && window.portfolioBaseTicker(a.symbol) === base);
+}
+
+// Синхронизирует отметки «есть алерт» в таблице портфеля с кешем dbAlerts.
+// Вызывается из ui.js (loadAlertsFromDb) после каждого изменения алертов —
+// поэтому строки не перерисовываем целиком, а добавляем/убираем бейдж точечно.
+window.applyPortfolioAlertMarks = function() {
+  const tbody = document.getElementById('portfolio-tbody');
+  if (!tbody) return;
+  tbody.querySelectorAll('tr[data-symbol]').forEach(tr => {
+    const symbol = tr.getAttribute('data-symbol');
+    const cell = tr.querySelector('.portfolio-ticker-cell');
+    if (!cell) return;
+    let badge = cell.querySelector('.pos-alert-badge');
+    if (hasActiveAlert(symbol)) {
+      if (!badge) {
+        badge = document.createElement('button');
+        badge.type = 'button';
+        badge.className = 'pos-alert-badge';
+        badge.title = 'Есть активный алерт — нажмите, чтобы посмотреть';
+        badge.setAttribute('onclick', `openAlertModal('${symbol}')`);
+        badge.innerHTML = POS_BELL_SVG;
+        cell.appendChild(badge);
+      }
+    } else if (badge) {
+      badge.remove();
+    }
+  });
+};
+
 // Отрисовка таблицы позиций
 function renderPortfolio(data) {
   const tbody = document.getElementById('portfolio-tbody');
@@ -65,12 +154,18 @@ function renderPortfolio(data) {
     const logoInnerHtml = buildLogoHtml(pos.symbol, baseTicker, null);
     // ==============================================
 
+    // Отметка «есть алерт» рисуется сразу по кешу window.dbAlerts
+    const alertBadge = hasActiveAlert(pos.symbol)
+      ? `<button type="button" class="pos-alert-badge" onclick="openAlertModal('${pos.symbol}')" title="Есть активный алерт — нажмите, чтобы посмотреть">${POS_BELL_SVG}</button>`
+      : '';
+
     return `
-      <tr>
+      <tr data-symbol="${pos.symbol}">
         <td>
-          <div style="display: flex; align-items: center; gap: 10px;">
+          <div class="portfolio-ticker-cell">
             <div class="ticker-logo-container">${logoInnerHtml}</div>
             <strong>${baseTicker}</strong>
+            ${alertBadge}
           </div>
         </td>
         <td>${pos.quantity.toFixed(2)}</td>
@@ -82,6 +177,13 @@ function renderPortfolio(data) {
         <td class="${pnlClass}">${pnlSign}${formatPriceAuto(pos.pnl)} ₽</td>
         <td class="${pnlClass}">${pnlSign}${pos.pnl_pct.toFixed(2)}%</td>
         <td>
+          <button class="btn-icon deals" onclick="openDealsModal('${pos.symbol}')" title="История сделок">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v2a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2"></path>
+              <line x1="8" y1="9" x2="16" y2="9"></line>
+              <line x1="8" y1="13" x2="12" y2="13"></line>
+            </svg>
+          </button>
           <button class="btn-icon delete" onclick="deletePosition('${pos.symbol}')" title="Удалить">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
               <polyline points="3 6 5 6 21 6"></polyline>
@@ -295,6 +397,7 @@ window.savePosition = async function() {
 
     closeAddPositionModal();
     await loadPortfolio();
+    window.loadPortfolioSymbols(true); // состав позиций сменился — кеш для бейджа «в портфеле»
     log(`Добавлена позиция: ${symbol}`, 'success');
   } catch (error) {
     console.error('Ошибка добавления позиции:', error);
@@ -324,6 +427,7 @@ window.deletePosition = async function(symbol) {
     }
 
     await loadPortfolio();
+    window.loadPortfolioSymbols(true); // состав позиций сменился — кеш для бейджа «в портфеле»
     log(`Удалена позиция: ${cleanSymbol}`, 'success');
   } catch (error) {
     console.error('❌ Ошибка удаления позиции:', error);
@@ -352,5 +456,192 @@ window.navigateTo = function(pageName) {
     } else {
       loadPortfolio();
     }
+    // Кеш символов для бейджа «в портфеле» в модалке алерта: тянем заранее,
+    // чтобы первый запуск updateAlertPortfolioBadge отвечал мгновенно
+    window.loadPortfolioSymbols();
+  }
+};
+
+// === ИСТОРИЯ СДЕЛОК ПОЗИЦИИ (portfolio_transactions) ===
+// Модалка из строки портфеля («История сделок»): журнал покупок/продаж
+// + форма записи сделки. Сделка на бэкенде синхронно обновляет позицию
+// (покупка доливает по средневзвешенной, продажа уменьшает количество,
+// ноль удаляет позицию), поэтому после записи перечитываем и таблицу,
+// и кеш символов, и метки сделок на графике watchlist.
+
+let dealsModalSymbol = null;
+let dealsModalWired = false;
+
+// Локальная дата «YYYY-MM-DD» (дефолт поля даты): toISOString даёт UTC
+// и к вечеру уводит дату на день вперёд
+function localTodayStr() {
+  const d = new Date();
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`;
+}
+
+function setDealSide(side) {
+  const input = document.getElementById('deal-side');
+  if (input) input.value = side === 'sell' ? 'sell' : 'buy';
+  const seg = document.getElementById('deal-side-seg');
+  if (seg) {
+    seg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-side') === input.value);
+    });
+  }
+}
+
+function wireDealsModalControls() {
+  if (dealsModalWired) return;
+  dealsModalWired = true;
+  const seg = document.getElementById('deal-side-seg');
+  if (seg) {
+    seg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => setDealSide(btn.getAttribute('data-side')));
+    });
+  }
+  // Enter в полях формы — записать сделку, Escape — закрыть (как в модалке алерта)
+  document.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('deals-modal');
+    if (!modal || !modal.classList.contains('active')) return;
+    if (e.key === 'Escape') {
+      closeDealsModal();
+    } else if (e.key === 'Enter' && document.activeElement
+      && ['deal-quantity', 'deal-price', 'deal-date'].includes(document.activeElement.id)) {
+      e.preventDefault();
+      saveDeal();
+    }
+  });
+}
+
+function showDealsError(msg) {
+  const el = document.getElementById('deals-error');
+  if (el) { el.textContent = msg; el.style.display = ''; }
+}
+
+function hideDealsError() {
+  const el = document.getElementById('deals-error');
+  if (el) el.style.display = 'none';
+}
+
+window.openDealsModal = async function(symbol) {
+  dealsModalSymbol = symbol;
+  const nameEl = document.getElementById('deals-symbol-name');
+  if (nameEl) nameEl.textContent = symbol;
+  hideDealsError();
+  setDealSide('buy');
+  const qty = document.getElementById('deal-quantity');
+  if (qty) qty.value = '';
+  const price = document.getElementById('deal-price');
+  if (price) price.value = '';
+  const date = document.getElementById('deal-date');
+  if (date) date.value = localTodayStr();
+  wireDealsModalControls();
+  const modal = document.getElementById('deals-modal');
+  if (modal) modal.classList.add('active');
+  await loadDealsList();
+};
+
+window.closeDealsModal = function() {
+  const modal = document.getElementById('deals-modal');
+  if (modal) modal.classList.remove('active');
+  hideDealsError();
+  dealsModalSymbol = null;
+};
+
+async function loadDealsList() {
+  const listEl = document.getElementById('deals-list');
+  const lineEl = document.getElementById('deals-position-line');
+  if (!listEl || !dealsModalSymbol) return;
+  // Шапка с текущей позицией — из последнего снимка портфеля
+  const pos = ((window.lastPortfolioData || {}).positions || [])
+    .find(p => p.symbol === dealsModalSymbol);
+  if (lineEl) {
+    lineEl.innerHTML = pos
+      ? `Позиция: <b>${pos.quantity} шт</b> · средняя <b>${formatPriceAuto(pos.avg_price)} ₽</b>`
+      : 'Позиции нет — покупка её создаст';
+  }
+  try {
+    const res = await window.fetchWithTimeout(
+      `${API_BASE}/api/portfolio/transactions?symbol=${encodeURIComponent(dealsModalSymbol)}`,
+      {}, 15000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const txns = Array.isArray(data.transactions) ? data.transactions : [];
+    if (!txns.length) {
+      listEl.innerHTML = '<div class="deals-empty">Сделок пока нет — запишите первую выше.</div>';
+      return;
+    }
+    listEl.innerHTML = txns.map(t => {
+      const cls = t.side === 'sell' ? 'sell' : 'buy';
+      const label = t.side === 'sell' ? 'Продажа' : 'Покупка';
+      const day = (t.traded_at || '').slice(0, 10).split('-').reverse().join('.');
+      return `<div class="deals-row">
+        <span class="deal-pill deal-pill--${cls}">${label}</span>
+        <span class="deals-date">${day}</span>
+        <span class="deals-qty">${t.quantity}шт по ${formatPriceAuto(t.price)} ₽</span>
+        <span class="deals-sum">${formatPriceAuto(t.quantity * t.price)} ₽</span>
+        <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    console.error('Ошибка загрузки сделок:', e);
+    listEl.innerHTML = '<div class="deals-empty">Не удалось загрузить сделки</div>';
+  }
+}
+
+window.saveDeal = async function() {
+  if (!dealsModalSymbol) return;
+  const side = (document.getElementById('deal-side') || {}).value === 'sell' ? 'sell' : 'buy';
+  const quantity = parseFloat(document.getElementById('deal-quantity').value);
+  const price = parseFloat(document.getElementById('deal-price').value);
+  const dateStr = document.getElementById('deal-date').value;
+
+  if (isNaN(quantity) || quantity <= 0) return showDealsError('Введите количество — положительное число.');
+  if (isNaN(price) || price <= 0) return showDealsError('Введите цену сделки — положительное число.');
+  if (!dateStr) return showDealsError('Укажите дату сделки.');
+  hideDealsError();
+
+  try {
+    const res = await window.fetchWithTimeout(API_BASE + '/api/portfolio/transactions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: dealsModalSymbol, side, quantity, price, traded_at: dateStr })
+    }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    // Позиция изменилась: сначала перечитываем портфель (снимок для шапки
+    // «Позиция: …» в модалке), затем журнал; кеш символов (бейдж «в
+    // портфеле») и метки сделок на графике инвалидируем
+    await loadPortfolio();
+    await loadDealsList();
+    window.loadPortfolioSymbols(true);
+    if (typeof window.wlChartInvalidateTrades === 'function') window.wlChartInvalidateTrades();
+    log(`Сделка записана: ${side === 'buy' ? 'покупка' : 'продажа'} ${quantity} @ ${price} (${dealsModalSymbol})`, 'success');
+  } catch (e) {
+    showDealsError('Не удалось записать сделку: ' + e.message);
+  }
+};
+
+// Удаляет запись журнала сделок (крестик в строке истории). Позиция
+// не пересчитывается — журнал служит историей для модалки и меток на
+// графике; метка удалённой сделки убирается с графика инвалидацией
+window.deleteDeal = async function(txnId) {
+  if (!confirm('Удалить запись из журнала сделок? Позиция не изменится.')) return;
+  try {
+    const res = await window.fetchWithTimeout(`${API_BASE}/api/portfolio/transactions/${txnId}`, {
+      method: 'DELETE'
+    }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    await loadDealsList();
+    if (typeof window.wlChartInvalidateTrades === 'function') window.wlChartInvalidateTrades();
+    log('Запись журнала сделок удалена', 'success');
+  } catch (e) {
+    showDealsError('Не удалось удалить запись: ' + e.message);
   }
 };

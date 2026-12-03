@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from pydantic import BaseModel
 from typing import Dict, Any, Optional, List
 
@@ -31,6 +33,23 @@ class PositionCreate(BaseModel):
     quantity: float
     avg_price: float
     sector: str = "Не указан"
+
+
+class TransactionCreate(BaseModel):
+    """Новая сделка по позиции (POST /api/portfolio/transactions).
+
+    side — buy|sell; сделка синхронно обновляет позицию (покупка доливает
+    по средневзвешенной, продажа уменьшает количество, ноль удаляет
+    позицию) и попадает в журнал portfolio_transactions — историю в
+    разделе «Портфель» и метки на графике watchlist.
+    traded_at — дата сделки от формы ('YYYY-MM-DD' или с временем);
+    не передана — считается «сейчас».
+    """
+    symbol: str
+    side: str                    # buy | sell
+    quantity: float
+    price: float
+    traded_at: Optional[datetime] = None
 
 
 class WatchlistAdd(BaseModel):

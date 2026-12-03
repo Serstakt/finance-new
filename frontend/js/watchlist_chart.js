@@ -1188,14 +1188,59 @@
     });
   };
 
+  // Метка сделки портфеля (покупка/продажа) на графике — как в TradingView:
+  // зелёный треугольник вверх под ценой у покупки, красный вниз над ценой
+  // у продажи, без подписей. Объекты создаются программно из журнала
+  // сделок (refreshTradeMarks ниже) и разметкой не являются: в
+  // сериализацию (persistOverlays/serializeOverlays) не попадают —
+  // overlayIds хранит только фигуры пользователя, а id меток живут
+  // в отдельном tradeMarkIds.
+  const TRADE_COLORS = { buy: '#26a69a', sell: '#ef5350' };
+  const registerTradeOverlay = () => {
+    if (typeof klinecharts === 'undefined') return;
+    klinecharts.registerOverlay({
+      name: 'tc-trade',
+      totalStep: 2,
+      needDefaultPointFigure: false,
+      createPointFigures: ({ coordinates, overlay }) => {
+        if (!coordinates || !coordinates.length) return [];
+        const c = coordinates[0];
+        const ext = (overlay && overlay.extendData) || {};
+        const buy = ext.side !== 'sell';
+        const color = buy ? TRADE_COLORS.buy : TRADE_COLORS.sell;
+        const r = 5;   // половина основания треугольника, px
+        const gap = 4; // отступ вершины от точки цены, px
+        if (buy) {
+          // Покупка: треугольник ПОД ценой, вершина смотрит вверх
+          const baseY = c.y + gap + 2 * r;
+          return [{
+            type: 'polygon',
+            attrs: { coordinates: [{ x: c.x, y: c.y + gap }, { x: c.x - r, y: baseY }, { x: c.x + r, y: baseY }] },
+            styles: { style: 'fill', color },
+            ignoreEvent: true,
+          }];
+        }
+        // Продажа: треугольник НАД ценой, вершина смотрит вниз
+        const baseY = c.y - gap - 2 * r;
+        return [{
+          type: 'polygon',
+          attrs: { coordinates: [{ x: c.x, y: c.y - gap }, { x: c.x - r, y: baseY }, { x: c.x + r, y: baseY }] },
+          styles: { style: 'fill', color },
+          ignoreEvent: true,
+        }];
+      },
+    });
+  };
+
   // Все кастомные overlay-шаблоны (прямоугольник, стрелка, кисть,
-  // измеритель) + пере-регистрация встроенных без осевых меток.
-  // registerOverlay идемпотентен — безопасно звать повторно.
+  // измеритель, метки сделок) + пере-регистрация встроенных без осевых
+  // меток. registerOverlay идемпотентен — безопасно звать повторно.
   const registerCustomOverlays = () => {
     registerRectOverlay();
     registerArrowOverlay();
     registerBrushOverlay();
     registerMeasureOverlay();
+    registerTradeOverlay();
     registerCleanAxisOverlays();
   };
 
@@ -2219,6 +2264,9 @@
       // Измеритель — временнЫй объект, в сериализацию разметки попадать
       // не должен (страховка на случай разметки из старых сборок)
       if (s.name === 'tc-measure') continue;
+      // Метки сделок — данные журнала, а не разметка (страховка на случай
+      // снимка, собранного старой сборкой с другими правилами сериализации)
+      if (s.name === 'tc-trade') continue;
       const points = convertSpecPoints(s.points);
       if (!points.length) continue;
       const id = chartInstance.createOverlay({
@@ -2231,6 +2279,126 @@
       if (id) { overlayIds.push(id); restored++; }
     }
     return restored;
+  };
+
+  // ---- Метки сделок портфеля на графике ----
+  // Журнал сделок (portfolio_transactions) читается в кеш с TTL: тикеры
+  // меняются часто, журнал небольшой, и метки нужны сразу при смене
+  // тикера. Связь с тикером графика — по БАЗОВОМУ тикеру: позиция может
+  // храниться как 'SBER', а тикер графика — 'MOEX:SBER'. Поэтому весь
+  // журнал фильтруется на клиенте (серверный ?symbol= с точным совпадением
+  // тут не подходит). Инвалидация кеша — из раздела Портфель после записи
+  // сделки (window.wlChartInvalidateTrades в portfolio.js).
+  let tradeMarkIds = [];   // id overlay-меток текущего тикера (не в overlayIds — разметкой не считаются)
+  let tradesCache = null;  // { list: [...], fetchedAt }
+  let tradeRefreshSeq = 0; // номер пересчёта: у параллельных пересчётов результат устаревшего отбрасывается
+  const TRADES_TTL_MS = 60000;
+
+  const portfolioBaseTicker = (s) => {
+    const v = String(s || '').replace(/\s+/g, '').toUpperCase();
+    const i = v.lastIndexOf(':');
+    return i >= 0 ? v.slice(i + 1) : v;
+  };
+
+  const fetchPortfolioTrades = async () => {
+    if (tradesCache && Date.now() - tradesCache.fetchedAt < TRADES_TTL_MS) return tradesCache.list;
+    try {
+      const res = await window.fetchWithTimeout(`${API_BASE}/api/portfolio/transactions`, {}, 15000);
+      const data = await res.json();
+      // Форму ответа проверяем, а не статус: сбой бэкенда отдаёт {detail}
+      // без transactions — такой результат в кеш не попадает
+      if (!data || !Array.isArray(data.transactions)) throw new Error('Некорректный ответ журнала сделок');
+      tradesCache = { list: data.transactions, fetchedAt: Date.now() };
+    } catch (e) {
+      // Журнал недоступен — график работает без меток, но кеш не затираем:
+      // следующий тикер попробует снова
+      console.debug('Журнал сделок портфеля недоступен:', e);
+      return tradesCache ? tradesCache.list : [];
+    }
+    return tradesCache.list;
+  };
+
+  const removeTradeMarks = () => {
+    if (chartInstance) {
+      for (const id of tradeMarkIds) {
+        try { chartInstance.removeOverlay(id); } catch (e) { /* уже удалён */ }
+      }
+    }
+    tradeMarkIds = [];
+  };
+
+  // Свеча под сделку: сделка привязана к дате (время обычно начало суток),
+  // а бар того же дня может открываться в другое время (сессия, недельные
+  // бары от понедельника). Выбираем бар с минимальным «штрафом»: тот же
+  // КАЛЕНДАРНЫЙ день (по ЛОКАЛЬНЫМ полям — свечи и сделки парсятся в одном
+  // часовом поясе браузера, локальная дата у обоих = дата из строки)
+  // всегда ближе любого другого дня, внутри дня — ближайший по времени.
+  const snapTradeTimestamp = (ts, list) => {
+    if (!Number.isFinite(ts) || !list || !list.length) return null;
+    const first = list[0].timestamp;
+    const last = list[list.length - 1].timestamp;
+    // Вне загруженной истории СТАРШЕ первой свечи отметку не ставим:
+    // после догрузки старых экранов (loadMore → refreshTradeMarks)
+    // она появится на своём месте
+    if (ts < first) return null;
+    // Сделка «сегодня» — позже метки последней свечи (та открывается в
+    // начале дня/недели/месяца): ставим её на текущую формирующуюся свечу
+    if (ts > last) return last;
+    const sameDay = (a, b) => {
+      const x = new Date(a); const y = new Date(b);
+      return x.getFullYear() === y.getFullYear()
+        && x.getMonth() === y.getMonth()
+        && x.getDate() === y.getDate();
+    };
+    const YEAR_MS = 31536000000;
+    let best = null;
+    let bestScore = Infinity;
+    for (const k of list) {
+      const score = Math.abs(k.timestamp - ts) + (sameDay(k.timestamp, ts) ? 0 : YEAR_MS);
+      if (score < bestScore) { bestScore = score; best = k.timestamp; }
+    }
+    return best;
+  };
+
+  const refreshTradeMarks = async (ticker) => {
+    if (!chartInstance || !ticker) return;
+    const seq = ++tradeRefreshSeq;
+    const requested = ticker;
+    removeTradeMarks();
+    const trades = await fetchPortfolioTrades();
+    // Пока журнал грузился: тикер/ТФ сменили или стартовал более свежий
+    // пересчёт (инвалидация из Портфеля поверх загрузки графика) —
+    // результаты этого пересчёта отбрасываем
+    if (seq !== tradeRefreshSeq) return;
+    if (!chartInstance || lastTicker !== requested) return;
+    const base = portfolioBaseTicker(requested);
+    const mine = trades.filter(t => portfolioBaseTicker(t.symbol) === base);
+    if (!mine.length) return;
+    const list = chartInstance.getDataList();
+    for (const t of mine) {
+      const qty = Number(t.quantity);
+      const price = Number(t.price);
+      if (!Number.isFinite(qty) || !Number.isFinite(price) || !t.traded_at) continue;
+      const ts = snapTradeTimestamp(new Date(t.traded_at).getTime(), list);
+      if (ts == null) continue;
+      const id = chartInstance.createOverlay({
+        name: 'tc-trade',
+        // Метка — данные журнала: не перетаскивается и не удаляется
+        // правым кликом (в отличие от пользовательской разметки)
+        lock: true,
+        extendData: { side: t.side === 'sell' ? 'sell' : 'buy' },
+        points: [{ timestamp: ts, value: price }],
+        onRightClick: () => true,
+      });
+      if (id) tradeMarkIds.push(id);
+    }
+  };
+
+  // Инвалидация из раздела Портфель (portfolio.js после записи сделки):
+  // кеш сбрасываем и сразу перерисовываем метки текущего тикера
+  window.wlChartInvalidateTrades = function () {
+    tradesCache = null;
+    if (lastTicker) refreshTradeMarks(lastTicker);
   };
 
   // ---- Данные: маппинг свечей и поллинг ----
@@ -2998,6 +3166,9 @@
       if (older.length) {
         setStatus(`График ${ticker} · свечей: ${chartInstance.getDataList().length} · `
           + `${sourceNote(ticker)} · +${older.length} свечей истории`);
+        // Догрузились старые бары — сделки, раньше стоявшие вне истории,
+        // теперь на своих местах (кеш журнала свежий, перерисовка дешёвая)
+        refreshTradeMarks(ticker);
       }
     } catch (e) {
       // Разблокируем повторную попытку с задержкой (см. комментарий выше)
@@ -3147,6 +3318,9 @@
       instance.loadMore((oldestTs) => loadMoreHistory(oldestTs));
 
       const restored = symbolChanged ? restoreOverlays(ticker) : 0;
+      // Метки сделок портфеля: на смене тикера их снял removeOverlay(),
+      // на смене ТФ пересоздаём, чтобы перепривязаться к барам нового ТФ
+      refreshTradeMarks(ticker);
       startPolling(ticker, interval);
       // Сохранённые линии сравнения этого тикера — поверх свежих данных
       // (не ждём: tcAddCompare сам проверит, что график не сменился)

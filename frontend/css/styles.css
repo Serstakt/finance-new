@@ -2020,6 +2020,124 @@ tv-market-data a[href*="tradingview.com"] { display: none !important; }
   border-color: #ef5350;
 }
 
+/* Ячейка тикера портфеля: логотип + тикер + отметка «есть алерт»
+   (раньше flex был инлайн, теперь класс — бейдж добавляется точечно) */
+.portfolio-ticker-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+/* Кнопка «История сделок» в строке портфеля — акцент при наведении */
+.portfolio-table .btn-icon.deals:hover {
+  background: rgba(41, 98, 255, 0.1);
+  color: #2962ff;
+  border-color: #2962ff;
+}
+
+/* ==========================================================================
+    Связь портфеля с алертами: отметка «есть алерт» в таблице портфеля
+    и бейдж «в портфеле» в модалке алерта (js/portfolio.js)
+   ========================================================================== */
+
+/* Колокольчик в строке портфеля: у тикера есть активный алерт;
+   клик открывает модалку алерта этого тикера */
+.pos-alert-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  flex: none;
+  background: rgba(255, 202, 40, 0.12);
+  border: 1px solid rgba(255, 202, 40, 0.35);
+  border-radius: 4px;
+  color: var(--al-warn);
+  cursor: pointer;
+  transition: all 0.15s var(--al-ease);
+}
+.pos-alert-badge svg { width: 12px; height: 12px; }
+.pos-alert-badge:hover { background: rgba(255, 202, 40, 0.25); color: var(--al-text); }
+
+/* Бейдж «в портфеле» в заголовке модалки алерта (рядом с тикером) */
+.alert-portfolio-badge {
+  background: rgba(38, 166, 154, 0.15);
+  border: 1px solid rgba(38, 166, 154, 0.4);
+  color: var(--al-success);
+  padding: 2px 8px;
+  border-radius: var(--al-radius-sm);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.alert-portfolio-badge[hidden] { display: none; }
+
+/* ==========================================================================
+    История сделок позиции (модалка раздела Портфель, js/portfolio.js)
+   ========================================================================== */
+
+.deals-position-line {
+  font-size: 12.5px;
+  color: var(--al-text-muted);
+  margin-bottom: 12px;
+}
+.deals-position-line b { color: var(--al-text); font-weight: 600; }
+
+/* Сегмент Покупка/Продажа переиспользует .alert-seg; активный сегмент
+   подсвечивается цветом направления — зелёный покупка / красный продажа */
+.alert-seg-btn.active[data-side='buy'] { background: rgba(38, 166, 154, 0.18); color: var(--al-success); }
+.alert-seg-btn.active[data-side='sell'] { background: rgba(239, 83, 80, 0.18); color: var(--al-danger); }
+
+.deals-list {
+  margin-top: 14px;
+  max-height: 220px;
+  overflow-y: auto;
+  border-top: 1px solid var(--al-surface-3);
+}
+.deals-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--al-surface-2);
+  font-size: 12px;
+  color: var(--al-text);
+}
+.deal-pill {
+  padding: 1px 8px;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 700;
+  flex: none;
+}
+.deal-pill--buy { background: rgba(38, 166, 154, 0.15); color: var(--al-success); }
+.deal-pill--sell { background: rgba(239, 83, 80, 0.15); color: var(--al-danger); }
+.deals-date { color: var(--al-text-muted); flex: none; }
+.deals-qty { color: var(--al-text-muted); }
+.deals-sum { margin-left: auto; font-weight: 600; white-space: nowrap; }
+/* Крестик удаления записи журнала (позиция не меняется) */
+.deals-del {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: 4px;
+  color: var(--al-text-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.15s var(--al-ease);
+}
+.deals-del:hover { background: rgba(239, 83, 80, 0.15); color: var(--al-danger); }
+.deals-empty {
+  padding: 12px 2px;
+  color: var(--al-text-muted);
+  font-size: 12px;
+}
+
 @media (max-width: 768px) {
   .portfolio-summary {
     grid-template-columns: 1fr;

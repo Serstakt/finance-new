@@ -464,9 +464,17 @@ let fetchQueue = []; const fetchUrls = [];
 // той же ручки, что и строки watchlist. Пустая очередь = сбой ручки —
 // легенда остаётся на расчёте по свечам (фолбэк)
 let quoteQueue = [];
+// Журнал сделок портфеля (/api/portfolio/transactions) — своя очередь:
+// график читает его для меток сделок (tc-trade) и не должен при этом
+// распотреблять свечные ответы. Кеш журнала с TTL — запрос уходит один
+// раз, сброс — window.wlChartInvalidateTrades()
+let journalQueue = [{ transactions: [] }];
 const fetchWithTimeout = async url => {
   fetchUrls.push(url);
-  const q = String(url).includes('/api/prices/') ? quoteQueue : fetchQueue;
+  const s = String(url);
+  const q = s.includes('/api/prices/') ? quoteQueue
+    : s.includes('/api/portfolio/transactions') ? journalQueue
+    : fetchQueue;
   const item = q.shift();
   if (!item) throw new Error('no queued response');
   return { json: async () => item };
@@ -528,6 +536,11 @@ const statusOf = () => ({
   err: els['watchlist-chart-status']._classes.has('error'),
 });
 const liveOverlays = () => [...overlayStore.values()].filter(o => !o.removed);
+// Последний запрос СВЕЧЕЙ: после загрузки графика легитимно уходит запрос
+// журнала сделок (/api/portfolio/transactions — метки tc-trade), поэтому
+// «последний URL» для свечных ассертов берём с фильтром
+const lastCandleUrl = () => [...fetchUrls].reverse()
+  .find(u => String(u).includes('/api/candles/')) || '';
 const candle = (day, close, month = 11) => ({
   begin: `2026-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')} 00:00:00`,
   open: close - 5, high: close + 5, low: close - 7, close, volume: 10,
@@ -552,7 +565,7 @@ const candle = (day, close, month = 11) => ({
   assert(els['tc-tf-7']._classes.has('active') && !els['tc-tf-24']._classes.has('active'),
     'загрузка: кнопка ТФ 1н активна (дефолт — недельный, а не дневной)');
   assert(applied.length === 2, 'загрузка: график SBER построен по символу из списка');
-  assert(/slice=1/.test(fetchUrls[fetchUrls.length - 1]), 'начальная загрузка: оконный режим slice=1');
+  assert(/slice=1/.test(lastCandleUrl()), 'начальная загрузка: оконный режим slice=1');
   assert(loadMoreCb != null, 'loadMore: callback зарегистрирован');
   assert(!store.has('test_chart_last'), 'последний тикер больше не сохраняется (символ — из списка)');
   assert(sandbox.window.wlChartIsCurrent('SBER') === true, 'wlChartIsCurrent: SBER сейчас на графике');
@@ -663,7 +676,7 @@ const candle = (day, close, month = 11) => ({
   await sandbox.window.wlChartLoad('GAZP');
   await flush();
   const st1 = statusOf();
-  assert(fetchUrls[fetchUrls.length - 1] === '/api/candles/GAZP?interval=7',
+  assert(lastCandleUrl() === '/api/candles/GAZP?interval=7',
     'фолбэк: второй запрос без slice (полный, через хранилище)');
   assert(st1.warn && !st1.err, 'note бэкенда — warn, не error');
   assert(st1.text.includes('накопленную историю'), 'текст note попал в статус');
@@ -671,6 +684,53 @@ const candle = (day, close, month = 11) => ({
     'легенда: без имени в ответе имя скрыто, тикер GAZP в поле ввода');
   assert(els['tc-leg-change'].textContent === '+2,00 (+1,43%)' && els['tc-leg-change']._classes.has('up'),
     'легенда: без котировки дельта по свечам «+2,00 (+1,43%)» (ru-формат, как в списке)');
+
+  // 1b) Метки сделок портфеля: журнал с тремя сделками GAZP (одна —
+  //     старше загруженной истории, одна — «сегодня», позже метки
+  //     последней свечи) — на графике два tc-trade, в разметку
+  //     (БД/буфер) метки не попадают. Инвалидация кеша журнала — из
+  //     раздела Портфель (wlChartInvalidateTrades)
+  journalQueue = []; // выжигаем тёплый после шага 0a кеш журнала (TTL): пересчёт собьётся
+  sandbox.window.wlChartInvalidateTrades();
+  await flush();
+  journalQueue = [{ transactions: [
+    { id: 1, symbol: 'GAZP', side: 'buy', quantity: 20, price: 95,
+      traded_at: '2026-11-18T12:00:00' },                                   // совпадает со свечой 18-го
+    { id: 2, symbol: 'MOEX:GAZP', side: 'sell', quantity: 10, price: 120,
+      traded_at: '2026-01-15T00:00:00' },                                   // старше истории — метки не будет
+    { id: 3, symbol: 'GAZP', side: 'sell', quantity: 1, price: 97,
+      traded_at: '2026-11-20T09:27:00' },                                   // «сегодня» — на последнюю свечу
+  ] }];
+  fetchQueue = [{
+    symbol: 'MOEX:GAZP', interval: 24, candles: [candle(18, 140), candle(19, 142)],
+  }];
+  quoteQueue = [];
+  await sandbox.window.wlChartLoad('GAZP');
+  await flush();
+  const tradeMarks = liveOverlays().filter(o => o.name === 'tc-trade');
+  assert(tradeMarks.length === 2,
+    'метки сделок: сделка в истории + «сегодняшняя» созданы, старше истории — нет');
+  const buyMark = tradeMarks.find(o => o.extendData.side === 'buy');
+  assert(buyMark && tradeMarks.some(o => o.extendData.side === 'sell'),
+    'метки сделок: сторона покупки/продажи в extendData (без подписей)');
+  assert(buyMark.points.length === 1
+    && buyMark.points[0].timestamp === new Date('2026-11-18T00:00:00').getTime()
+    && buyMark.points[0].value === 95,
+    'метка сделки: привязана к свече того же дня по цене сделки');
+  // lock мок хранит в opts (как реальные опции overlay)
+  assert(buyMark.opts && buyMark.opts.lock === true, 'метка сделки: залочена (не перетаскивается, не удаляется правым кликом)');
+  // «Сегодняшняя» сделка позже метки последней свечи (та открывается
+  // в начале дня) — прижимается к текущей формирующейся свече
+  const todayMark = tradeMarks.find(o => o.extendData.side === 'sell');
+  assert(todayMark && todayMark.points.length === 1
+    && todayMark.points[0].timestamp === new Date('2026-11-19T00:00:00').getTime(),
+    'метка сделки: «сегодняшняя» на последней формирующейся свече');
+  // Журнал опустел (сделки удалили) — метки убираются с того же графика
+  journalQueue = [{ transactions: [] }];
+  sandbox.window.wlChartInvalidateTrades();
+  await flush();
+  assert(liveOverlays().filter(o => o.name === 'tc-trade').length === 0,
+    'метки сделок: инвалидация пустым журналом убирает метки с графика');
 
   // 2) Поллинг: обновление последней свечи + дописывание новой
   fetchQueue = [{
@@ -770,7 +830,7 @@ const candle = (day, close, month = 11) => ({
     candles: [candle(18, 305), candle(19, 315)], // одна старше oldest, одна совпадает (отфильтруется)
   }];
   await loadMoreCb(oldestTs); await flush();
-  assert(/from=1900-01-01&till=\d{4}-\d{2}-\d{2}&slice=1/.test(fetchUrls[fetchUrls.length - 1]),
+  assert(/from=1900-01-01&till=\d{4}-\d{2}-\d{2}&slice=1/.test(lastCandleUrl()),
     'loadMore: запрошен срез старше старшей свечи (from+till+slice)');
   assert(applied.length === 3 && applied[0].close === 305,
     'loadMore: старая свеча добавлена, дубль отфильтрован');
