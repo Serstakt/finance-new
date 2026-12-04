@@ -111,7 +111,19 @@ body {
 }
 .nav-btn:hover { background: var(--surface-2); color: var(--text); }
 .nav-btn.active { background: var(--accent); color: #fff; }
-.nav-title { font-size: 16px; font-weight: 700; color: var(--text); margin-right: 20px; }
+/* Логотип + название слева от кнопок: кликабельный бренд-блок («на главную»).
+   Hover-подложка — как у .nav-btn; отрицательный левый отступ компенсирует
+   собственный паддинг, чтобы логотип выравнивался по краю панели (20px). */
+.nav-brand {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: transparent; border: none; cursor: pointer;
+  padding: 5px 10px; margin-left: -10px;
+  border-radius: 6px; font-family: inherit;
+  transition: background 0.2s;
+}
+.nav-brand:hover { background: var(--surface-2); }
+.nav-brand img { display: block; }
+.nav-brand-name { font-size: 16px; font-weight: 700; color: var(--text); letter-spacing: -0.2px; }
 
 /* Кнопка-иконка (переключатель темы): прижата к правому краю навбара */
 .nav-icon-btn {
@@ -235,12 +247,27 @@ body {
   margin-top: -96px;
   height: calc(100% + 96px);
 }
-/* Тёмная тема: у виджета darkTheme красит только шапку/колонки, тело строк
-   остаётся белым. Параметрами это не лечится — инвертируем iframe целиком:
-   белое поле уходит в тёмное, а красный/зелёный возвращается компенсирующим
-   hue-rotate(180deg). Только для тёмной: в светлой таблица и так в тон. */
+/* Тёмная тема собирается из двух слоёв. Виджет всегда грузится в lightTheme
+   (см. index.html), поэтому базовый слой — полная инверсия: белый фон уходит
+   в чёрный, чёрный текст — в светлый, а hue-rotate(180deg) возвращает
+   красному/зелёному исходные оттенки (частичная инверсия 0.89 мылила цвета —
+   сочность восстанавливаем saturate, яркость белого подгоняем под --text
+   через brightness). Второй слой — overlay c mix-blend-mode: lighten:
+   их чёрное тело таблицы и полосатые строки «поднимаются» до --surface,
+   поэтому карточка сливается с палитрой терминала; светлому тексту и
+   цветным значениям блендинг не меняет ничего (max с поверхностью).
+   Оверлей с pointer-events:none — таблица виджета остаётся интерактивной.
+   Только для тёмной: в светлой таблица и так в тон. */
+.investing-widget-container { position: relative; }
+:root[data-theme='dark'] .investing-widget-container::after {
+  content: '';
+  position: absolute; inset: 0;
+  pointer-events: none;
+  background: var(--surface);
+  mix-blend-mode: lighten;
+}
 :root[data-theme='dark'] .investing-widget-container iframe {
-  filter: invert(0.89) hue-rotate(180deg);
+  filter: invert(1) hue-rotate(180deg) saturate(1.35) brightness(0.87);
 }
 
 /* Адаптивность: на экранах меньше 1024px виджеты встанут друг под другом */

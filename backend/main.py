@@ -43,6 +43,9 @@ async def lifespan(application: FastAPI):
     """Монтируем статику фронтенда при старте, чтобы "/..." не перехватывал /api/*-маршруты."""
     application.mount("/css", NoCacheStaticFiles(directory=FRONTEND_PATH / "css"), name="css")
     application.mount("/js", NoCacheStaticFiles(directory=FRONTEND_PATH / "js"), name="js")
+    # img — иконки фронтенда (favicon.svg/favicon.ico/apple-touch-icon.png):
+    # без маунта ссылки из index.html дают 404 и вкладка остаётся с глобусом.
+    application.mount("/img", NoCacheStaticFiles(directory=FRONTEND_PATH / "img"), name="img")
 
     # Фоновый цикл проверки ценовых алертов: алерты живут в таблице
     # price_alerts и проверяются сервером каждые 60 с — даже когда вкладка
@@ -85,12 +88,14 @@ async def root():
 
 
 # Иконка сайта: без неё браузер просит /favicon.ico и запрос «висит»,
-# из-за чего вкладка показывает бесконечную загрузку.
+# из-за чего вкладка показывает бесконечную загрузку. Файл лежит в
+# frontend/img/favicon.ico (туда же указывает <link rel="icon"> в
+# index.html); маршрут нужен как фолбэк автозапроса браузера по /favicon.ico.
 @app.get("/favicon.ico", include_in_schema=False)
 async def favicon():
-    icon = FRONTEND_PATH / "favicon.ico"
+    icon = FRONTEND_PATH / "img" / "favicon.ico"
     if icon.exists():
-        return FileResponse(icon)
+        return FileResponse(icon, headers={"Cache-Control": "no-cache"})
     # Пустой ответ 204 вместо зависающего/бесконечного 404
     return Response(status_code=204)
 
