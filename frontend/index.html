@@ -106,10 +106,31 @@
                 var tvBox = document.getElementById('tv-market-overview');
                 if (!tvBox) return;
                 tvBox.innerHTML = '';
+                // Фоллбек различает две причины: «заблокирован скрипт» = сам файл
+                // не загрузился (adblock/расширение, DNS, прокси), «не отрисовался»
+                // = скрипт загрузился, но данные TradingView не пришли за 15с.
+                // Кнопка «Повторить»: сбой часто разовый (медленный первый заход),
+                // не заставляем перезагружать всю страницу.
+                function fail(reason) {
+                  console.warn('TradingView overview widget failed:', reason);
+                  tvBox.innerHTML = '';
+                  var box = document.createElement('div');
+                  box.className = 'widget-fallback';
+                  var label = document.createElement('span');
+                  label.textContent = '⚠️ Виджет TradingView недоступен (' + reason + ')';
+                  var retry = document.createElement('button');
+                  retry.type = 'button';
+                  retry.className = 'widget-fallback-retry';
+                  retry.textContent = 'Повторить';
+                  retry.addEventListener('click', buildTvWidget);
+                  box.appendChild(label);
+                  box.appendChild(retry);
+                  tvBox.appendChild(box);
+                }
                 var mod = document.createElement('script');
                 mod.type = 'module';
                 mod.src = 'https://widgets.tradingview-widget.com/w/ru/tv-market-data.js';
-                mod.onerror = function () { tvBox.innerHTML = '<div class="widget-fallback">⚠️ Виджет TradingView недоступен (заблокирован сетью)</div>'; };
+                mod.onerror = function () { fail('скрипт заблокирован — adblock/расширение, DNS или сеть'); };
                 var el = document.createElement('tv-market-data');
                 el.setAttribute('symbol-sectors', '[{"sectionName":"Indices","symbols":["FOREXCOM:SPXUSD","FOREXCOM:NSXUSD","FOREXCOM:DJI","INDEX:NKY","RUS:IRUS","RUS:RTSI","RUS:RGBI","CAPITALCOM:DXY","OANDA:XAUUSD","BLACKBULL:BRENT","NASDAQ:TLT","BITSTAMP:BTCUSD"]}]');
                 el.setAttribute('view', 'performance');
@@ -117,14 +138,25 @@
                 tvBox.appendChild(mod);
                 tvBox.appendChild(el);
                 // Модуль может «тихо» подвиснуть в сети: onerror уже не сработает,
-                // и карточка останется пустой. Если через 15с элемент так и не
-                // отрисовался (высота ~0) — показываем фоллбек. При пересоздании
-                // виджета на 'themechange' старый таймер безвреден: el уже не в DOM.
-                setTimeout(function () {
-                  if (tvBox.contains(el) && (el.offsetHeight || 0) < 40) {
-                    tvBox.innerHTML = '<div class="widget-fallback">⚠️ Виджет TradingView недоступен (заблокирован сетью)</div>';
+                // и карточка останется пустой. Проверяем отрисовку ТОЛЬКО пока
+                // раздел виден: неактивные .page — display:none, и offsetHeight
+                // = 0 даже у исправного виджета. Прежняя разовая проверка через
+                // 15с давала ложный сбой, если пользователь уходил в другой
+                // раздел и возвращался к уже «сработавшему» фоллбеку.
+                // Отрисовался (высота ≥ 40) — интервал снимается; виджет
+                // пересоздан на 'themechange' — старый интервал безвреден:
+                // el уже не в DOM.
+                var visibleMs = 0;
+                var renderCheck = setInterval(function () {
+                  if (!tvBox.contains(el)) { clearInterval(renderCheck); return; }
+                  if ((el.offsetHeight || 0) >= 40) { clearInterval(renderCheck); return; }
+                  if (tvBox.offsetParent === null) return; // раздел скрыт — не считаем
+                  visibleMs += 500;
+                  if (visibleMs >= 15000) {
+                    clearInterval(renderCheck);
+                    fail('скрипт загружен, но данные TradingView не отвечают');
                   }
-                }, 15000);
+                }, 500);
               }
 
               function buildInvestingWidget() {
