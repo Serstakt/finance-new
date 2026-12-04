@@ -527,6 +527,32 @@ vm.createContext(sandbox);
 // а не при загрузке скрипта — добавляем в контекст после createContext.
 sandbox.window.appState = fakeApp;
 sandbox.window.setMarkupInDb = fakeSetMarkupInDb;
+// Двойники ui.js (в браузере подключён раньше графика): график форматирует
+// цены/дельты шапки и легенды через его хелперы (autoPriceDecimals,
+// trimTrailingZeros). Реализации держим синхронными с ui.js.
+const countDecimalsOfUi = (n) => {
+  const s = String(Math.abs(n));
+  if (s.includes('e-')) {
+    const [mantissa, exp] = s.split('e-');
+    const mantissaDecimals = mantissa.includes('.') ? mantissa.split('.')[1].length : 0;
+    return Number(exp) + mantissaDecimals;
+  }
+  return s.includes('.') ? s.split('.')[1].length : 0;
+};
+sandbox.window.autoPriceDecimals = (num) => {
+  const n = Math.abs(Number(num));
+  if (!Number.isFinite(n) || n === 0) return 2;
+  if (n >= 1000) return 2;
+  if (n >= 1) return Math.min(Math.max(countDecimalsOfUi(n), 2), 4);
+  const d = Math.ceil(-Math.log10(n)) + 3;
+  return Math.min(Math.max(d, 4), 10);
+};
+sandbox.window.trimTrailingZeros = (formatted, decimalSep = ',') => {
+  const i = String(formatted).lastIndexOf(decimalSep);
+  if (i === -1) return formatted;
+  const frac = String(formatted).slice(i + 1).replace(/0+$/, '');
+  return frac ? String(formatted).slice(0, i + 1) + frac : String(formatted).slice(0, i);
+};
 const SRC = path.join(__dirname, '..', 'js', 'watchlist_chart.js');
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox);
 
@@ -589,16 +615,16 @@ const candle = (day, close, month = 11) => ({
     'легенда: имя инструмента из candles-ответа показано перед «Откр»');
   assert(fetchUrls.some(u => String(u).includes('/api/prices/SBER')),
     'котировка: дельта легенды запрошена из ручки списка /api/prices');
-  assert(els['tc-leg-change'].textContent === '+3,50 (+1,14%)' && els['tc-leg-change']._classes.has('up'),
-    'легенда: дельта из котировки списка «+3,50 (+1,14%)» зелёным (ru-формат, как в списке)');
-  assert(els['tc-sym-price'].textContent === '308.00',
+  assert(els['tc-leg-change'].textContent === '+3,5 (+1,14%)' && els['tc-leg-change']._classes.has('up'),
+    'легенда: дельта из котировки списка «+3,5 (+1,14%)» зелёным (ru-формат, как в списке)');
+  assert(els['tc-sym-price'].textContent === '308',
     'поле на шкале: цена последней свечи из данных графика');
 
   // 0a2) Легенда OHLCV по последней свече, цвет по направлению
-  assert(els['tc-leg-o'].textContent === '303.00' && els['tc-leg-h'].textContent === '313.00' &&
-    els['tc-leg-l'].textContent === '301.00' && els['tc-leg-c'].textContent === '308.00' &&
+  assert(els['tc-leg-o'].textContent === '303' && els['tc-leg-h'].textContent === '313' &&
+    els['tc-leg-l'].textContent === '301' && els['tc-leg-c'].textContent === '308' &&
     els['tc-leg-v'].textContent === '10',
-    'легенда: O/H/L/C/Vol последней свечи');
+    'легенда: O/H/L/C/Vol последней свечи (хвостовые нули срезаны)');
   assert(els['tc-legend']._classes.has('up') && !els['tc-legend']._classes.has('down'),
     'легенда: класс направления up (close >= open)');
   assert(precisions.length === 0,
@@ -606,10 +632,10 @@ const candle = (day, close, month = 11) => ({
 
   // 0a3) Кроссхейр: легенда следует за курсором, с курсора — на последнюю
   actions['onCrosshairChange']({ kLineData: applied[0] }); // курсор на свечу 18-го
-  assert(els['tc-leg-c'].textContent === '305.00' && els['tc-leg-o'].textContent === '300.00',
+  assert(els['tc-leg-c'].textContent === '305' && els['tc-leg-o'].textContent === '300',
     'легенда: под курсором — значения свечи 18-го');
   actions['onCrosshairChange']({ kLineData: applied[applied.length - 1] }); // ушли с графика
-  assert(els['tc-leg-c'].textContent === '308.00', 'легенда: уход курсора вернул последнюю свечу');
+  assert(els['tc-leg-c'].textContent === '308', 'легенда: уход курсора вернул последнюю свечу');
 
   // 0a4) Русская ось времени (setCustomApi {formatDate}): «Июнь» вместо
   //      «2026-06», дни числом, полная дата в кроссхейре — ДД.ММ.ГГГГ
@@ -682,8 +708,8 @@ const candle = (day, close, month = 11) => ({
   assert(st1.text.includes('накопленную историю'), 'текст note попал в статус');
   assert(els['tc-sym-input'].value === 'GAZP' && els['tc-sym-name'].style.display === 'none',
     'легенда: без имени в ответе имя скрыто, тикер GAZP в поле ввода');
-  assert(els['tc-leg-change'].textContent === '+2,00 (+1,43%)' && els['tc-leg-change']._classes.has('up'),
-    'легенда: без котировки дельта по свечам «+2,00 (+1,43%)» (ru-формат, как в списке)');
+  assert(els['tc-leg-change'].textContent === '+2 (+1,43%)' && els['tc-leg-change']._classes.has('up'),
+    'легенда: без котировки дельта по свечам «+2 (+1,43%)» (ru-формат, как в списке)');
 
   // 1b) Метки сделок портфеля: журнал с тремя сделками GAZP (одна —
   //     старше загруженной истории, одна — «сегодня», позже метки
@@ -743,7 +769,7 @@ const candle = (day, close, month = 11) => ({
   assert(applied.length === 3 && applied[2].close === 150, 'поллинг: новая свеча дописана');
   assert(/from=\d{4}-\d{2}-\d{2}/.test(fetchUrls[fetchUrls.length - 1]), 'поллинг: from= дата последней свечи');
   assert(statusOf().text.includes('обновлено'), 'поллинг: статус обновлён');
-  assert(els['tc-leg-change'].textContent === '+2,00 (+1,35%)',
+  assert(els['tc-leg-change'].textContent === '+2 (+1,35%)',
     'легенда: дельта обновилась на тике поллинга (котировка перезапрошена)');
 
   // 2a) Отсчёт до закрытия бара: живая свеча (недельный ТФ — дефолт,
@@ -803,7 +829,7 @@ const candle = (day, close, month = 11) => ({
     'viewport: setBarSpace и setOffsetRightDistance после applyNewData, в нужном порядке');
   assert(barSpace === 15 && offsetRight === 120, 'viewport: зум и сдвиг восстановлены');
   assert(statusOf().text.includes('разметка восстановлена: 1'), 'статус сообщает о восстановлении разметки SBER');
-  assert(els['tc-leg-change'].textContent === '+3,00 (+0,95%)',
+  assert(els['tc-leg-change'].textContent === '+3 (+0,95%)',
     'легенда: дельта пересчитана для новых данных');
   assert(/^\d+д\d{1,2}ч$/.test(els['tc-sym-countdown'].textContent),
     'отсчёт: остывшие данные — проекция к следующей границе недели (как в TV)');
@@ -1112,7 +1138,7 @@ const candle = (day, close, month = 11) => ({
   assert(statusOf().text.includes('5 с'), 'Binance: статус обещает автообновление 5 с');
   assert(els['tc-sym-input'].value === 'BINANCE:BTCUSDT' && els['tc-sym-name'].textContent === 'Bitcoin',
     'шапка: тикер с префиксом BINANCE: в поле (готов к повторному вводу), имя монеты показано');
-  assert(els['tc-leg-c'].textContent === '95,500.00', 'легенда: цена с разделением разрядов');
+  assert(els['tc-leg-c'].textContent === '95,500', 'легенда: цена с разделением разрядов');
   assert(els['tc-leg-change'].textContent === '' && !els['tc-leg-change']._classes.has('up'),
     'шапка: дельты нет, когда предыдущей свечи нет');
   assert(precisions.length === 0,
@@ -1134,8 +1160,8 @@ const candle = (day, close, month = 11) => ({
   await flush();
   assert(precisions.length === 1 && precisions[0].price === 9 && precisions[0].volume === 0,
     'точность: для SHIB setPrecision({price: 9}) вызван один раз');
-  assert(els['tc-leg-o'].textContent === '0.000015400' && els['tc-leg-c'].textContent === '0.000015400',
-    'точность: легенда O/C не схлопывается в нули');
+  assert(els['tc-leg-o'].textContent === '0.0000154' && els['tc-leg-c'].textContent === '0.0000154',
+    'точность: легенда O/C не схлопывается в нули, хвостовых нулей нет');
   assert(els['tc-leg-change'].textContent.startsWith('+0,000015246'),
     'точность: дельта с теми же знаками, что и цена');
 
@@ -1404,8 +1430,8 @@ const candle = (day, close, month = 11) => ({
     'измеритель: прямоугольник растянут между двумя точками');
   assert(measRect && measRect.styles.borderColor === '#26a69a',
     'измеритель: рост цены — зелёная рамка');
-  assert(measTexts.some(t => t.includes('+10.00 (+10.00%)')),
-    'измеритель: дельта цены и проценты в подписи');
+  assert(measTexts.some(t => t.includes('+10 (+10.00%)')),
+    'измеритель: дельта цены (без хвостовых нулей) и проценты в подписи');
   assert(measTexts.some(t => t.includes('10 баров') && t.includes('3д')),
     'измеритель: число баров и длительность в подписи');
 
@@ -1519,7 +1545,7 @@ const candle = (day, close, month = 11) => ({
     barSpace: { bar: 8 }, precision: 2, thousandsSeparator: ' ',
   });
   const measVtsTexts = measVtsFigs.filter(f => f.type === 'text').map(f => f.attrs.text);
-  assert(measVtsTexts.some(t => t.includes('-10.00')),
+  assert(measVtsTexts.some(t => t.includes('-10')),
     'измеритель: дельта цены считается у точек без timestamp (по vts)');
   assert(measVtsTexts.some(t => t.includes('10д')),
     'измеритель: длительность считается у точек без timestamp (по vts)');
@@ -1664,8 +1690,8 @@ const candle = (day, close, month = 11) => ({
   assert(fibFigs23.length === 2 && fibFigs23[0].type === 'line' && fibFigs23[1].type === 'text'
     && fibFigs23[0].attrs.length === 7 && fibFigs23[1].attrs.length === 7,
     'оси: уровни Фибоначчи — 7 линий с подписями');
-  assert(fibFigs23[1].attrs[0].text.includes('100.00 (100.0%)'),
-    'оси: подпись уровня Фибоначчи 100% с ценой');
+  assert(fibFigs23[1].attrs[0].text.includes('100 (100.0%)'),
+    'оси: подпись уровня Фибоначчи 100% с ценой (хвостовые нули срезаны)');
 
   // 24) Догоняющий клик: быстрый последний клик фигуры (9.6 глотает его в
   //     окне dblclick — ни click, ни dblclick) достраивает фигуру без
@@ -2114,7 +2140,7 @@ const candle = (day, close, month = 11) => ({
   assert(cmpRow && cmpRow.children[0].textContent === 'SVCB',
     'сравнение: строка «SVCB значения ×» в легендах на графике');
   const cmpVal = cmpRow.children[1].textContent;
-  assert(cmpVal.includes('315,00') || cmpVal.includes('315.00'), `сравнение: значение линии — в масштабе SBER (${cmpVal})`);
+  assert(cmpVal.includes('315') && !cmpVal.includes('315.00'), `сравнение: значение линии — в масштабе SBER (${cmpVal})`);
   const cmpCalc = registeredIndicators[cmpName].calc(applied);
   assert(cmpCalc.length === applied.length
     && Math.abs(cmpCalc[0].value - 315) < 1e-9,
@@ -2461,9 +2487,9 @@ const candle = (day, close, month = 11) => ({
   // свечи расходился с ценой в списке. ui.js пушит цены отрисованных строк
   // (wlChartApplyListPrices): график подтягивает к ним последнюю свечу.
   sandbox.window.wlChartApplyListPrices({ 'MOEX:GAZP': { price: 205.5 } });
-  assert(els['tc-sym-price'].textContent === '205.50',
+  assert(els['tc-sym-price'].textContent === '205.5',
     'цена строки: плашка на оси показывает цену из списка, а не close свечи (12)');
-  assert(els['tc-leg-c'].textContent === '205.50',
+  assert(els['tc-leg-c'].textContent === '205.5',
     'цена строки: «Закр» легенды — то же число, что в списке');
   const lastBar = applied[applied.length - 1];
   assert(lastBar.close === 205.5 && lastBar.high === 205.5 && lastBar.low === 5,
@@ -2476,7 +2502,7 @@ const candle = (day, close, month = 11) => ({
   sandbox.window.wlChartApplyListPrices({ 'MOEX:SBER': { price: 310 } });
   fetchQueue = [{ symbol: 'MOEX:GAZP', interval: 24, candles: [candle(20, 12)] }];
   await timers[timers.length - 1].cb(); await flush();
-  assert(els['tc-sym-price'].textContent === '12.00',
+  assert(els['tc-sym-price'].textContent === '12',
     'цена строки: тикера нет в списке — снова close последней свечи');
 
   // Пока тикер в списке, тик поллинга не сбивает цену: источник обновил
@@ -2484,7 +2510,7 @@ const candle = (day, close, month = 11) => ({
   sandbox.window.wlChartApplyListPrices({ 'MOEX:GAZP': { price: 205.5 } });
   fetchQueue = [{ symbol: 'MOEX:GAZP', interval: 24, candles: [candle(20, 150)] }];
   await timers[timers.length - 1].cb(); await flush();
-  assert(els['tc-sym-price'].textContent === '205.50'
+  assert(els['tc-sym-price'].textContent === '205.5'
     && applied[applied.length - 1].close === 205.5,
     'цена строки: на тике поллинга свеча «тикнула» из источника, а цена осталась из списка');
 

@@ -995,13 +995,14 @@
   };
 
   // Формат цены с точностью инструмента и разделителем тысяч
-  // (precision/thousandsSeparator приходят в createPointFigures)
+  // (precision/thousandsSeparator приходят в createPointFigures),
+  // без хвостовых нулей — как в шапке/легенде (fmtNum)
   const formatPriceValue = (v, precision, thousandsSeparator) => {
     const n = Number(v);
     if (!Number.isFinite(n)) return '—';
     const p = Number.isFinite(precision) ? precision : 2;
     const fixed = Math.abs(n).toFixed(p);
-    const parts = fixed.split('.');
+    const parts = window.trimTrailingZeros(fixed, '.').split('.');
     parts[0] = parts[0].replace(/\B(?=(\d{3})+(?!\d))/g, thousandsSeparator || ' ');
     return (n < 0 ? '-' : '') + parts.join('.');
   };
@@ -2725,9 +2726,12 @@
 
   const fmtNum = (v) => {
     const n = Number(v);
-    return Number.isFinite(n)
-      ? n.toLocaleString('en-US', { minimumFractionDigits: pricePrecision, maximumFractionDigits: pricePrecision })
-      : '—';
+    if (!Number.isFinite(n)) return '—';
+    // Хвостовые нули не информативны: при pricePrecision 4 цена 0.12
+    // печаталась «0.1200» — срезаем, как в списке (ui.js trimTrailingZeros)
+    return window.trimTrailingZeros(
+      n.toLocaleString('en-US', { minimumFractionDigits: pricePrecision, maximumFractionDigits: pricePrecision }),
+      '.');
   };
 
   const fmtVol = (v) => {
@@ -2759,18 +2763,26 @@
   const applyPricePrecision = (list) => {
     if (!chartInstance || !list || !list.length) return;
     let max = 0;
+    let cap = 0;
     for (const k of list) {
       for (const v of [k.open, k.high, k.low, k.close]) {
         const n = Number(v);
         if (Number.isFinite(n) && n > 0) {
           const d = countDecimals(n);
           if (d > max) max = d;
+          // Потолок по значащим цифрам (window.autoPriceDecimals из ui.js):
+          // свеча с шумом в 8-м знаке не должна раздувать шкалу — цена
+          // 0.00077676 при 8 знаках печаталась «0.00077676», как в списке —
+          // «0.0007768». У SHIB (0.00001541 → 8) потолок не режет.
+          const a = typeof window.autoPriceDecimals === 'function'
+            ? window.autoPriceDecimals(n) : PRICE_PRECISION_CAP;
+          if (a > cap) cap = a;
         }
       }
     }
     // Пол 2 знаков: у большинства инструментов источник и так отдаёт 2+,
     // а инструменты с целочисленным тиком получают прежний вид «308.00»
-    const p = Math.min(Math.max(max, 2), PRICE_PRECISION_CAP);
+    const p = Math.min(Math.max(Math.min(max, cap || PRICE_PRECISION_CAP), 2), PRICE_PRECISION_CAP);
     if (p === pricePrecision) return;
     pricePrecision = p;
     try { chartInstance.setPrecision({ price: pricePrecision, volume: 0 }); } catch (e) {}
@@ -2858,7 +2870,11 @@
           ? window.autoPriceDecimals(n)
           : (Math.abs(n) < 1 ? 4 : 2)));
     const sign = n >= 0 ? '+' : '';
-    return `${sign}${fmtListNum(n, decimals)}`;
+    // Как в списке (ui.js formatChange): проценты и ноль — фикс. знаки,
+    // остальным срезаем хвостовые нули («+2,00» → «+2»)
+    const fixed = fmtListNum(n, decimals);
+    const text = isPercent || n === 0 ? fixed : window.trimTrailingZeros(fixed);
+    return `${sign}${text}`;
   };
 
   // Котировка из ручки списка: changeValue/changeDay официальной дельты.

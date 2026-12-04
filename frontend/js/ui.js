@@ -32,13 +32,27 @@ window.autoPriceDecimals = function(num) {
   return Math.min(Math.max(d, 4), 10);
 };
 
-// Цена с адаптивной точностью и ru-форматом (запятая, разделители разрядов).
+// Срез хвостовых нулей у уже отформатированного числа: «0,1200» → «0,12»,
+// «308,00» → «308». Хвостовые нули дробной части не несут информации
+// (цена 0,12 печаталась «0,1200», 0,0007 — «0,0007000»); значащие цифры
+// не режем — «0,0007768» остаётся собой. decimalSep — разделитель дробной
+// части формата (ru «,», en «.»); lastIndexOf — разделители разрядов у
+// en-формата тоже запятые («1,234.50»), десятичный — всегда последний.
+window.trimTrailingZeros = function(formatted, decimalSep = ',') {
+  const i = formatted.lastIndexOf(decimalSep);
+  if (i === -1) return formatted;
+  const frac = formatted.slice(i + 1).replace(/0+$/, '');
+  return frac ? formatted.slice(0, i + 1) + frac : formatted.slice(0, i);
+};
+
+// Цена с адаптивной точностью и ru-форматом (запятая, разделители разрядов),
+// без хвостовых нулей: 0.12 → «0,12», 0.0007 → «0,0007», 308 → «308».
 window.formatPriceAuto = function(num) {
   if (num === null || num === undefined) return '—';
   const n = Number(num);
   if (!Number.isFinite(n)) return '—';
   const d = window.autoPriceDecimals(n);
-  return n.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d });
+  return window.trimTrailingZeros(n.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }));
 };
 
 window.formatChange = function(change, isPercent = true) {
@@ -46,8 +60,13 @@ window.formatChange = function(change, isPercent = true) {
   const sign = change >= 0 ? '+' : '';
   // Абсолютная дельта — с той же адаптивной точностью, что и цена: у SHIB
   // изменение ~0.0000001 при фиксированных 4 знаках печаталось «0,0000».
+  // Проценты — фикс. 2 знака; нулевой дельте «0,00» оставляем (голое «+0»
+  // читается хуже), остальным срезаем хвостовые нули, как у цены.
   const decimals = isPercent ? 2 : window.autoPriceDecimals(change);
-  const formatted = isPercent ? formatNumber(change, decimals) + '%' : formatNumber(change, decimals);
+  const fixed = formatNumber(change, decimals);
+  const formatted = isPercent || Number(change) === 0
+    ? (isPercent ? fixed + '%' : fixed)
+    : window.trimTrailingZeros(fixed);
   return `<span>${sign}${formatted}</span>`;
 };
 
