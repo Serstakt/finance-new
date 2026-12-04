@@ -1698,9 +1698,6 @@ window.loadAlertsFromDb = async function() {
     console.error('Ошибка загрузки алертов из БД:', e);
   }
   refreshAllBells();
-  // Отметки «есть алерт» в таблице портфеля (js/portfolio.js): тот же снимок
-  // dbAlerts — строки с активным алертом получают колокольчик без запроса
-  if (typeof window.applyPortfolioAlertMarks === 'function') window.applyPortfolioAlertMarks();
   return window.dbAlerts;
 };
 
