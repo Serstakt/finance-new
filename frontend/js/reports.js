@@ -1383,7 +1383,7 @@
         return;
       }
       window.showToast && window.showToast(
-        `Отчетность по ${pending} недоступна — бумага не в списке раздела`, 'info',
+        `Отчётность по ${pending} недоступна — бумага не в списке раздела`, 'info',
       );
     }
     const saved = savedCompany();

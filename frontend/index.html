@@ -2,7 +2,7 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>finance-new</title>
+    <title>Финансовый терминал</title>
     <!-- Иконка вкладки (favicon) — три восходящие свечи на фирменном синем
          (#2962ff, см. css/styles.css): та же лексика, что 📊 в шапке навбара
          и свечные графики KLineChart. Порядок ссылок важен: браузеры, умеющие
@@ -67,16 +67,17 @@
          читаемое название. -->
     <button class="nav-brand" data-page="home" onclick="navigateTo('home')" title="На главную">
         <img src="img/favicon.svg" alt="" width="20" height="20">
-        <span class="nav-brand-name">finance-new</span>
+        <span class="nav-brand-name">Финансовый терминал</span>
     </button>
     <button class="nav-btn" data-page="home" onclick="navigateTo('home')">Главная</button>
-    <button class="nav-btn" data-page="watchlist" onclick="navigateTo('watchlist')">Watchlist</button>
-    <!-- FUTOI — отдельный раздел справа от Watchlist: открытые позиции по
-         фьючерсам в разрезе физ./юр. лиц, дневной график (js/futoi.js). -->
-    <button class="nav-btn" data-page="futoi" onclick="navigateTo('futoi')">FUTOI</button>
-    <!-- Отчетность — справа от FUTOI: бумаги watchlist (кроме crypto),
+    <button class="nav-btn" data-page="watchlist" onclick="navigateTo('watchlist')">График</button>
+    <!-- Фьючерсы — отдельный раздел справа от «Графика» (данные FUTOI):
+         открытые позиции по фьючерсам в разрезе физ./юр. лиц, дневной
+         график (js/futoi.js). -->
+    <button class="nav-btn" data-page="futoi" onclick="navigateTo('futoi')">Фьючерсы</button>
+    <!-- Отчётность — справа от «Фьючерсов»: бумаги watchlist (кроме crypto),
          таблица показателей по периодам и загрузка PDF/ZIP — js/reports.js. -->
-    <button class="nav-btn" data-page="reports" onclick="navigateTo('reports')">Отчетность</button>
+    <button class="nav-btn" data-page="reports" onclick="navigateTo('reports')">Отчётность</button>
     <button class="nav-btn" data-page="portfolio" onclick="navigateTo('portfolio')">Портфель</button>
     <!-- Переключатель тёмной/светлой темы: прижат к правому краю (margin-left:auto
          в CSS), иконка меняется в js/theme.js по текущему состоянию -->
@@ -263,7 +264,7 @@
     </div>
 
     <div id="watchlist-page" class="page">
-        <button id="show-watchlist-btn" title="Показать Watchlist"><span class="btn-icon btn-icon-vertical" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>Списки</button>
+        <button id="show-watchlist-btn" title="Показать списки"><span class="btn-icon btn-icon-vertical" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 18 6-6-6-6"/></svg></span>Списки</button>
         <div id="watchlist">
             <div id="watchlist-header">
                 <div id="list-controls">
@@ -1011,7 +1012,7 @@
         <div class="portfolio-container">
             <!-- Заголовок и кнопки управления -->
             <div class="portfolio-header">
-                <h2 class="portfolio-title">Мой Портфель</h2>
+                <h2 class="portfolio-title">Портфель</h2>
                 <div class="portfolio-actions">
                     <button class="btn-primary" onclick="openAddPositionModal()">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -1402,11 +1403,12 @@
 <script defer src="js/symbol_search.js"></script>
 <script defer src="js/ui.js"></script>
 <script defer src="js/heatmap.js"></script>
-<!-- FUTOI (раздел справа от Watchlist): дневной график открытых позиций.
-     Подключён до main.js — navigateTo('futoi') вызывает window.loadFutoiPage
-     уже после разбора HTML, но до DOMContentLoaded, как и остальные разделы -->
+<!-- Фьючерсы (раздел справа от «Графика», данные FUTOI): дневной график
+     открытых позиций. Подключён до main.js — navigateTo('futoi') вызывает
+     window.loadFutoiPage уже после разбора HTML, но до DOMContentLoaded,
+     как и остальные разделы -->
 <script defer src="js/futoi.js"></script>
-<!-- Отчетность (раздел справа от FUTOI): бумаги watchlist, таблица
+<!-- Отчётность (раздел справа от «Фьючерсов»): бумаги watchlist, таблица
      показателей по периодам, загрузка PDF/ZIP и исходные таблицы.
      Подключён до main.js — navigateTo('reports') вызывает
      window.loadReportsPage так же, как остальные разделы -->

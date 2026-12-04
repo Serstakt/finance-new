@@ -96,6 +96,19 @@ window.navigateTo = function(pageName) {
   const targetPage = document.getElementById(`${pageName}-page`);
   if (targetPage) targetPage.classList.add('active');
 
+  // Заголовок вкладки браузера: «раздел · Финансовый терминал». Названия
+  // повторяют кнопки навбара (index.html); на «Главной» — только имя
+  // приложения. navigateTo вызывается и при первом открытии страницы
+  // (с savedPage из sessionStorage), поэтому заголовок верен без F5.
+  const PAGE_TITLES = {
+    watchlist: 'График',
+    futoi: 'Фьючерсы',
+    reports: 'Отчётность',
+    portfolio: 'Портфель',
+  };
+  const section = PAGE_TITLES[pageName];
+  document.title = section ? `${section} · Финансовый терминал` : 'Финансовый терминал';
+
   document.querySelectorAll('.nav-btn').forEach(btn => {
     btn.classList.remove('active');
     if (btn.dataset.page === pageName) btn.classList.add('active');
