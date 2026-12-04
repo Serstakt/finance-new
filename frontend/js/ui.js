@@ -1295,39 +1295,38 @@ window.moveSectionBlockAfterHeader = function(headerNode, followers) {
   }
 };
 
-// Ближайшая граница раздела для позиции drop. nodes — список БЕЗ
-// перетаскиваемого блока, pos — позиция в нём. Заголовок раздела не должен
-// попадать внутрь чужого блока: тикеры, оставшиеся после заголовка, привязались
-// бы к перетаскиваемому разделу. Границы — заголовок раздела и место сразу
-// после последнего тикера блока (следующий заголовок либо конец списка).
-// Тикеры до первого заголовка разделу не принадлежат, поэтому drop среди них
-// не снапим: забирать у раздела нечего, а «новый раздел начинается здесь» —
-// осмысленное поведение.
-window.snapSectionDropIndex = function(nodes, pos) {
-  const isHeader = (n) => !!(n && n.classList && n.classList.contains('section-header'));
-  const list = nodes || [];
-  const at = Math.max(0, Math.min(pos, list.length));
-  let header = -1; // заголовок раздела, внутрь блока которого попал drop
-  for (let i = 0; i < at; i++) if (isHeader(list[i])) header = i;
-  if (header < 0) return at;
-  let blockEnd = list.length;
-  for (let i = at; i < list.length; i++) if (isHeader(list[i])) { blockEnd = i; break; }
-  const distStart = at - header;
-  const distEnd = blockEnd - at;
-  if (distStart === 0 || distEnd === 0) return at; // drop уже на границе
-  return distStart <= distEnd ? header : blockEnd;
-};
-
-// Ставит блок раздела (заголовок + его тикеры) в точку drop, подтягивая его к
-// границе раздела. Возвращает итоговую позицию блока в списке БЕЗ его
-// собственных элементов — она же target_index для бэкенда.
+// Ставит заголовок раздела в точку drop. В плоском порядке заголовок
+// «разрезает» список в этой точке: строки ниже (до следующего заголовка)
+// отходят этому разделу. Так работает и ПУСТОЙ раздел («создал раздел и
+// подвину его под нужные тикеры, чтобы выделить группу»), и раздел с
+// тикерами — поднятие/опускание его «границы» внутри соседнего блока.
+//
+// Исключения (не разрез):
+// 1) Бросок в зазор между чужим заголовком и его первым тикером — это жест
+//    «поставить раздел НАД чужим блоком» (перестановка разделов): снапим к
+//    позиции над чужим заголовком, блок перевозится целиком. Без этого
+//    случайный задев зазора опустошал бы соседний раздел.
+// 2) Бросок ВНУТРИ собственного блока (между двумя своими тикерами) —
+//    опускание границы: тикеры выше точки броска уходят предыдущему разделу,
+//    ниже — остаются. Спутники не перевозятся.
+// В остальных случаях спутники, не попавшие в диапазон нового раздела
+// (строки между заголовком и следующим заголовком), едут следом за
+// заголовком — иначе раздел тащили бы «без своих тикеров».
+//
+// Возвращает { pos, carried }: pos — позиция заголовка в списке БЕЗ его
+// элементов (target_index для бэкенда), carried — спутники, которых
+// пришлось перевезти. carried.length === 0 означает, что в БД достаточно
+// передвинуть одну строку заголовка (main.js выбирает между /move и
+// /move-block).
 window.resolveSectionDrop = function(headerNode, followers) {
   const container = document.getElementById('ticker-list');
   const parent = headerNode ? headerNode.parentNode : null;
-  if (!headerNode || !container || !parent) return -1;
+  if (!headerNode || !container || !parent) return { pos: -1, carried: [] };
   const followersList = followers || [];
+  const followerSet = new Set(followersList);
   const blockNodes = new Set([headerNode, ...followersList]);
   const kids = Array.from(container.children);
+  const headerIdx = kids.indexOf(headerNode);
   const rest = kids.filter(n => !blockNodes.has(n));
   // Сколько НЕ принадлежащих блоку элементов стоит перед заголовком — это и
   // есть позиция drop в списке без блока (Sortable перенёс только заголовок).
@@ -1336,14 +1335,43 @@ window.resolveSectionDrop = function(headerNode, followers) {
     if (n === headerNode) break;
     if (!blockNodes.has(n)) pos++;
   }
-  pos = typeof snapSectionDropIndex === 'function' ? snapSectionDropIndex(rest, pos) : pos;
-  // Переносим блок целиком в вычисленную точку. remove() перед insertBefore,
-  // чтобы при переносе внутри родителя не осталось дублей.
+  const prevKid = headerIdx > 0 ? kids[headerIdx - 1] : null;
+  const nextKid = kids[headerIdx + 1] || null;
+  const isFollower = (n) => !!(n && followerSet.has(n));
+  if (isFollower(prevKid) && isFollower(nextKid)) {
+    // Бросок внутри собственного блока: опускаем/поднимаем границу своего
+    // раздела — тикеры выше точки броска отходят предыдущему разделу.
+    // Заголовок уже там, куда его поставил Sortable; ничего не перевозим.
+    return { pos: headerIdx, carried: [] };
+  }
+  // Зазор «чужой заголовок | его первый тикер» (у блока есть тикеры) — жест
+  // «поставить раздел НАД чужим блоком»: снап к позиции над чужим заголовком.
+  // Зазор ПОСЛЕ пустого чужого блока (pos совпадает с границей) не снапим.
+  let headerAbove = -1;
+  for (let i = 0; i < pos; i++) {
+    if (rest[i].classList && rest[i].classList.contains('section-header')) headerAbove = i;
+  }
+  if (headerAbove >= 0 && pos === headerAbove + 1) {
+    let blockEnd = rest.length;
+    for (let i = headerAbove + 1; i < rest.length; i++) {
+      if (rest[i].classList && rest[i].classList.contains('section-header')) { blockEnd = i; break; }
+    }
+    if (blockEnd > headerAbove + 1) pos = headerAbove;
+  }
+  // Заголовок — в вычисленную точку. remove() перед insertBefore, чтобы при
+  // переносе внутри родителя не осталось дублей.
   const before = rest[pos] || null;
   headerNode.remove();
   parent.insertBefore(headerNode, before);
-  moveSectionBlockAfterHeader(headerNode, followersList);
-  return pos;
+  // Диапазон нового раздела: строки после заголовка до следующего заголовка.
+  const inRange = new Set();
+  for (let n = headerNode.nextElementSibling; n; n = n.nextElementSibling) {
+    if (n.classList && n.classList.contains('section-header')) break;
+    inRange.add(n);
+  }
+  const carried = followersList.filter(n => !inRange.has(n));
+  moveSectionBlockAfterHeader(headerNode, carried);
+  return { pos, carried };
 };
 
 // === ЛЁГКАЯ ПЕРЕРИСОВКА (БЕЗ ЗАПРОСА ЦЕН) ===

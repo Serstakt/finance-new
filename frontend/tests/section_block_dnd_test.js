@@ -16,7 +16,7 @@ const vm = require('vm');
 let failures = 0;
 function assert(cond, msg) {
   if (cond) console.log('PASS:', msg);
-  else { failures++; console.error('FAIL:', msg); }
+  else { failures++; console.error('FAIL:', msg, '\n   ACTUAL:', typeof domSymbols === 'function' ? domSymbols().join(',') : '(нет DOM)'); }
 }
 
 // ---------- Мини-DOM ----------
@@ -318,43 +318,61 @@ async function renderFresh(tickers) {
   assert(sandbox.sectionFollowerNodes(headerA).map(n => n.dataset.symbol).join(',') === 'A1,A2,A3',
          'Тикеры Альфы идут сразу за её заголовком');
 
-  // --- Сценарий 2: снап ВВЕРХ — бросили сразу после заголовка Беты ---
-  // Без снапа раздел встал бы внутрь блока Беты и «забрал» её тикеры B1..B4.
+  // --- Сценарий 2: бросок в зазор «чужой заголовок | первый тикер» — это жест
+  // «поставить раздел НАД чужим блоком»: снап к позиции над заголовком Беты,
+  // блок Альфы переезжает целиком (иначе случайный задев зазора опустошил бы Бету).
   dragSection('SECTION:Альфа', sandbox.__rowsCache.map.get('B1').el);
   assert(domSymbols().join(',') === 'SECTION:Альфа,A1,A2,A3,SECTION:Бета,B1,B2,B3,B4',
-         'Бросок внутрь блока Беты подтянут к его началу (перед заголовок)');
-  assert(counterOf('SECTION:Бета') === '4', 'Бета не потеряла тикеры при снапе вверх');
+         'Бросок в зазор под заголовком Беты: перестановка разделов (снап вверх)');
+  assert(counterOf('SECTION:Бета') === '4', 'Бета сохранила тикеры при перестановке');
   assert(counterOf('SECTION:Альфа') === '3', 'Альфа не «украла» тикеры Беты');
 
-  // --- Сценарий 3: снап ВНИЗ — бросили ближе к концу блока Беты ---
+  // --- Сценарий 3: бросок в середину чужого блока — «разрез» в точке броска:
+  // строки ниже точки (B3, B4) отходят Альфе, строки выше (B1, B2) остаются Бете.
+  await renderFresh(['SECTION:Бета', ...B, 'SECTION:Альфа', ...A]);
   dragSection('SECTION:Альфа', sandbox.__rowsCache.map.get('B3').el);
-  assert(domSymbols().join(',') === 'SECTION:Бета,B1,B2,B3,B4,SECTION:Альфа,A1,A2,A3',
-         'Бросок в середину блока Беты подтянут к его концу');
-  assert(counterOf('SECTION:Бета') === '4', 'Бета не потеряла тикеры при снапе вниз');
+  assert(domSymbols().join(',') === 'SECTION:Бета,B1,B2,SECTION:Альфа,B3,B4,A1,A2,A3',
+         'Бросок перед B3: блок Беты разрезан в точке drop');
+  assert(counterOf('SECTION:Бета') === '2', 'Бета сохранила тикеры выше точки разреза');
+  assert(counterOf('SECTION:Альфа') === '5', 'Альфа забрала тикеры ниже точки разреза');
 
-  // --- Сценарий 4: заголовок протащили внутрь своего же блока — блок не рвётся ---
+  // --- Сценарий 4: заголовок бросили ровно на своё место — ничего не меняется ---
   const before = domSymbols().join(',');
-  dragSection('SECTION:Альфа', sandbox.__rowsCache.map.get('A1').el);
-  assert(domSymbols().join(',') === before, 'Заголовок, брошенный внутри своего блока, возвращается на место');
+  dragSection('SECTION:Альфа', sandbox.__rowsCache.map.get('B3').el);
+  assert(domSymbols().join(',') === before, 'Заголовок, брошенный на своё место, не двигает строки');
 
-  // --- Сценарий 5: свёрнутый раздел переезжает вместе с (скрытыми) тикерами ---
+  // --- Сценарий 5: свёрнутый раздел переезжает вместе с (скрытыми) тикерами.
+  // После разреза в сценарии 3 блок Альфы — это B3,B4,A1..A3 (плоский диапазон),
+  // и при перестановке над Бетой он переезжает целиком.
   list.collapsedSections = ['SECTION:Альфа'];
   sandbox.applySectionCollapse(list);
   assert(sandbox.__rowsCache.map.get('A1').el.style.display === 'none', 'Тикеры свёрнутого раздела скрыты');
   dragSection('SECTION:Альфа', sandbox.__rowsCache.map.get('SECTION:Бета'));
-  assert(domSymbols().join(',') === 'SECTION:Альфа,A1,A2,A3,SECTION:Бета,B1,B2,B3,B4',
-         'Свёрнутый раздел переехал вместе с тикерами');
+  assert(domSymbols().join(',') === 'SECTION:Альфа,B3,B4,A1,A2,A3,SECTION:Бета,B1,B2',
+         'Свёрнутый раздел переехал вместе со своим (плоским) диапазоном тикеров');
   assert(sandbox.__rowsCache.map.get('A1').el.style.display === 'none',
          'Свёрнутость сохранена после переезда');
-  assert(counterOf('SECTION:Альфа') === '3', 'Счётчик свёрнутого раздела не поехал');
+  assert(counterOf('SECTION:Альфа') === '5', 'Счётчик свёрнутого раздела не поехал');
 
-  // --- Сценарий 6: ПУСТОЙ раздел не забирает тикеры чужого блока ---
+  // --- Сценарий 6: ПУСТОЙ раздел ставится ровно в точку drop («разрезает» чужой блок).
+  // Регрессия: раньше пустой раздел снапился к границе чужого блока, и его было
+  // невозможно подвинуть под нужные тикеры (бросок улетал к границе).
   delete list.collapsedSections;
+  await renderFresh(['SECTION:Бета', ...B, 'SECTION:Пусто']);
+  dragSection('SECTION:Пусто', sandbox.__rowsCache.map.get('B3').el);
+  assert(domSymbols().join(',') === 'SECTION:Бета,B1,B2,SECTION:Пусто,B3,B4',
+         'Пустой раздел, брошенный между тикерами блока, остаётся в точке drop');
+  assert(counterOf('SECTION:Бета') === '2', 'Тикеры выше точки drop остаются у Беты');
+  assert(counterOf('SECTION:Пусто') === '2', 'Тикеры ниже точки drop отходят пустому разделу');
+
+  // --- Сценарий 6б: пустой раздел в зазоре «заголовок Беты | B1» — снап вверх
+  // (перестановка разделов), как и для раздела с тикерами ---
   await renderFresh(['SECTION:Бета', ...B, 'SECTION:Пусто']);
   dragSection('SECTION:Пусто', sandbox.__rowsCache.map.get('B1').el);
   assert(domSymbols().join(',') === 'SECTION:Пусто,SECTION:Бета,B1,B2,B3,B4',
-         'Пустой раздел, брошенный внутрь блока, встал перед ним');
-  assert(counterOf('SECTION:Бета') === '4', 'Пустой раздел не забрал тикеры Беты');
+         'Пустой раздел в зазоре под заголовком Беты снапится над блоком');
+  assert(counterOf('SECTION:Бета') === '4', 'Бета сохранила тикеры');
+  assert(counterOf('SECTION:Пусто') === '0', 'Пустой раздел остался пустым');
 
   // --- Сценарий 7: перенос раздела с одним тикером ---
   await renderFresh(['SECTION:Гамма', 'G1', 'SECTION:Дельта']);
@@ -362,13 +380,54 @@ async function renderFresh(tickers) {
   assert(domSymbols().join(',') === 'SECTION:Дельта,SECTION:Гамма,G1',
          'Раздел с одним тикером переезжает вместе с ним');
 
-  // --- Сценарий 8: тикеры до первого заголовка разделу не принадлежат —
-  // drop среди них не снапится, раздел встаёт именно туда (он «начинается здесь»)
+  // --- Сценарий 8: бросок среди тикеров без раздела — раздел «начинается
+  // здесь», тикеры ниже точки броска (T2, T3 и его собственные) отходят ему.
   ['T1', 'T2', 'T3'].forEach((s, i) => { priceStore[s] = { price: 50 + i, changeValue: 0, changeDay: 0 }; });
   await renderFresh(['T1', 'T2', 'T3', 'SECTION:Бета', ...B]);
   dragSection('SECTION:Бета', sandbox.__rowsCache.map.get('T2').el);
-  assert(domSymbols().join(',') === 'T1,SECTION:Бета,B1,B2,B3,B4,T2,T3',
-         'Drop среди тикеров без раздела не подтягивается к границе');
+  assert(domSymbols().join(',') === 'T1,SECTION:Бета,T2,T3,B1,B2,B3,B4',
+         'Drop среди тикеров без раздела разрезает список в точке броска');
+  assert(counterOf('SECTION:Бета') === '6', 'Бета забрала T2, T3 и сохранила свои тикеры');
+
+  // --- Сценарий 9 (регрессия пользователя): раздел С тикером сдвигают ВВЕРХ
+  // внутри соседнего блока — граница поднимается, тикеры между старой и новой
+  // границей отходят разделу. Прежний снап возвращал заголовок обратно.
+  ['X1', 'X2', 'X3', 'X4', 'S1'].forEach((s, i) => { priceStore[s] = { price: 70 + i, changeValue: 0, changeDay: 0 }; });
+  await renderFresh(['SECTION:ИТ', 'X1', 'X2', 'X3', 'X4', 'SECTION:Новый', 'S1']);
+  dragSection('SECTION:Новый', sandbox.__rowsCache.map.get('X2').el);
+  assert(domSymbols().join(',') === 'SECTION:ИТ,X1,SECTION:Новый,X2,X3,X4,S1',
+         'Раздел с тикером поднят выше: остаётся в точке drop (без снапа)');
+  assert(counterOf('SECTION:ИТ') === '1', 'ИТ оставил себе только тикеры выше новой границы');
+  assert(counterOf('SECTION:Новый') === '4', 'Новый раздел забрал X2..X4, его S1 остался на месте');
+
+  // --- Сценарий 10: обратное движение — границу опустили обратно, тикеры
+  // возвращаются предыдущему разделу (двигается только заголовок).
+  dragSection('SECTION:Новый', sandbox.__rowsCache.map.get('S1').el);
+  assert(domSymbols().join(',') === 'SECTION:ИТ,X1,X2,X3,X4,SECTION:Новый,S1',
+         'Граница опущена обратно: разрез перед S1');
+  assert(counterOf('SECTION:ИТ') === '4', 'ИТ вернул себе X2..X4');
+  assert(counterOf('SECTION:Новый') === '1', 'В новом разделе остался только S1');
+
+  // --- Сценарий 11: раздел тащат ВНИЗ мимо его собственных тикеров —
+  // спутники вне диапазона нового раздела переезжают следом за заголовком.
+  ['V1', 'M1', 'M2', 'N1'].forEach((s, i) => { priceStore[s] = { price: 30 + i, changeValue: 0, changeDay: 0 }; });
+  await renderFresh(['SECTION:Верх', 'V1', 'SECTION:Среда', 'M1', 'M2', 'SECTION:Низ', 'N1']);
+  dragSection('SECTION:Среда', null);
+  assert(domSymbols().join(',') === 'SECTION:Верх,V1,SECTION:Низ,N1,SECTION:Среда,M1,M2',
+         'Раздел уехал в конец вместе со своими тикерами (они не остались в середине)');
+  assert(counterOf('SECTION:Верх') === '1', 'Верх сохранил свой тикер');
+  assert(counterOf('SECTION:Низ') === '1', 'Низ не забрал чужие тикеры');
+  assert(counterOf('SECTION:Среда') === '2', 'Среда привезла оба своих тикера');
+
+  // --- Сценарий 12: бросок ВНУТРИ собственного блока — опускание границы:
+  // тикеры выше точки броска уходят предыдущему разделу, ниже — остаются.
+  ['S1', 'S2', 'S3'].forEach((s, i) => { priceStore[s] = { price: 40 + i, changeValue: 0, changeDay: 0 }; });
+  await renderFresh(['SECTION:Верх', 'V1', 'SECTION:Своя', 'S1', 'S2', 'S3']);
+  dragSection('SECTION:Своя', sandbox.__rowsCache.map.get('S2').el);
+  assert(domSymbols().join(',') === 'SECTION:Верх,V1,S1,SECTION:Своя,S2,S3',
+         'Бросок между своими тикерами: граница опущена, S1 отошёл Верху');
+  assert(counterOf('SECTION:Верх') === '2', 'Верх забрал V1 и S1');
+  assert(counterOf('SECTION:Своя') === '2', 'Своя оставила себе S2, S3');
 
   // --- Статическая защита: main.js реально использует хелперы блока ---
   const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'main.js'), 'utf8');
@@ -377,15 +436,21 @@ async function renderFresh(tickers) {
   assert(/sectionFollowerNodes\s*\(\s*evt\.item\s*\)/.test(mainSrc.slice(startIdx, startIdx + 900)),
          'main.js: onStart запоминает тикеры раздела через sectionFollowerNodes');
   assert(/resolveSectionDrop\s*\(\s*evt\.item\s*,\s*dragBlock\.followers\s*\)/.test(mainSrc),
-         'main.js: onEnd ставит блок раздела через resolveSectionDrop (со снапом к границам)');
+         'main.js: onEnd ставит заголовок раздела через resolveSectionDrop');
+  assert(/headerOnlyCut\s*=\s*placed\.carried\.length\s*===\s*0/.test(mainSrc),
+         'main.js: различает «сдвиг границы» (carried пуст) и перевозку тикеров');
   assert(/moveBlockOrderToDb\s*\(\s*appState\.activeListId\s*,\s*blockSymbols\s*,\s*targetIndex\s*\)/.test(mainSrc),
-         'main.js: блок сохраняется одним запросом moveBlockOrderToDb');
+         'main.js: перевозимый блок сохраняется одним запросом moveBlockOrderToDb');
   const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui.js'), 'utf8');
-  assert(/snapSectionDropIndex/.test(uiSrc) && /section-header/.test(uiSrc),
-         'ui.js: snapSectionDropIndex ищет границы по заголовкам разделов');
+  assert(/const carried = followersList\.filter\(n => !inRange\.has\(n\)\)/.test(uiSrc),
+         'ui.js: resolveSectionDrop разрезает список в точке drop и возит только внесистемных спутников');
+  assert(!/snapSectionDropIndex/.test(uiSrc) && !/snapSectionDropIndex/.test(mainSrc),
+         'Снап к границам убран: заголовок раздела не должен отклоняться от точки drop');
   const stateSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'state.js'), 'utf8');
   assert(/\/api\/watchlist\/move-block/.test(stateSrc),
          'state.js: moveBlockOrderToDb ходит в /api/watchlist/move-block');
+  assert(/\/api\/watchlist\/move(?!-block)/.test(stateSrc),
+         'state.js: moveOrderToDb ходит в /api/watchlist/move (сдвиг границы)');
 
   console.log(failures === 0 ? '\nALL TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
   process.exit(failures === 0 ? 0 : 1);

@@ -688,15 +688,17 @@ if (typeof Sortable !== 'undefined') {
       } : null;
     },
     onEnd: function (evt) {
-      // Перетащили заголовок раздела — переносим его тикеры следом за ним,
-      // иначе они остались бы на старом месте (то есть в предыдущем разделе).
-      // resolveSectionDrop заодно подтягивает блок к границе раздела: заголовок
-      // не должен вставать внутрь чужого блока (см. ui.js).
+      // Перетащили заголовок раздела — ставим его в точку drop. В плоском
+      // порядке он «разрезает» список: строки ниже точки броска отходят этому
+      // разделу. resolveSectionDrop возвращает, пришлось ли перевозить его
+      // тикеры (carried): если нет — в БД двигается только строка заголовка.
       let blockSymbols = null;
+      let headerOnlyCut = false; // раздел сдвинул границу: тикеры остались на местах
       if (dragBlock && dragBlock.item === evt.item && typeof resolveSectionDrop === 'function') {
-        const placedAt = resolveSectionDrop(evt.item, dragBlock.followers);
-        if (placedAt >= 0) {
+        const placed = resolveSectionDrop(evt.item, dragBlock.followers);
+        if (placed && placed.pos >= 0) {
           blockSymbols = [evt.item, ...dragBlock.followers].map(nodeSymbol).filter(Boolean);
+          headerOnlyCut = placed.carried.length === 0 && dragBlock.followers.length > 0;
         }
       }
       const blockStart = dragBlock ? dragBlock.startIndex : -1;
@@ -734,16 +736,23 @@ if (typeof Sortable !== 'undefined') {
           if (s && !movedSet.has(s)) othersBefore++;
         }
         targetIndex = Math.max(0, Math.min(othersBefore, newList.length - movedSet.size));
+        // Сдвиг границы (в БД едет только строка заголовка): сервер двигает
+        // один символ, поэтому target_index — позиция заголовка среди всех
+        // остальных строк (тикетки раздела выше/ниже остаются на местах).
+        if (headerOnlyCut) targetIndex = Math.max(0, Math.min(posInKids, newList.length - 1));
         // Блок уже на прежнем месте (заголовок протащили внутри его же
         // раздела) — сохранять нечего, иначе лишний запрос в БД.
-        if (blockSymbols && blockStart === othersBefore) targetIndex = -1;
+        if (blockSymbols && blockStart === (headerOnlyCut ? posInKids : othersBefore)) targetIndex = -1;
       }
       if (targetIndex >= 0) {
-        if (blockSymbols && blockSymbols.length > 1 && typeof moveBlockOrderToDb === 'function') {
+        if (blockSymbols && blockSymbols.length > 1 && !headerOnlyCut && typeof moveBlockOrderToDb === 'function') {
           // Раздел едет вместе с тикерами — одним запросом, чтобы на сервере
           // блок вырезался и вставлялся атомарно.
           moveBlockOrderToDb(appState.activeListId, blockSymbols, targetIndex);
         } else {
+          // Пустой раздел и раздел, просто сдвинувший границу (его тикеры уже
+          // в диапазоне нового раздела): в БД меняется положение только
+          // строки заголовка, остальные остаются на местах.
           // fav-списки пропускаются внутри moveOrderToDb
           window.moveOrderToDb(appState.activeListId, symbol, targetIndex);
         }
