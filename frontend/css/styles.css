@@ -136,7 +136,6 @@ body {
    4. 🏠 ГЛАВНАЯ СТРАНИЦА (HOME)
    ========================================================================== */
 #home-page { flex-direction: column; padding: 20px; overflow-y: auto; }
-.home-header { font-size: 24px; font-weight: 700; margin-bottom: 20px; color: var(--text); }
 /* ==========================================================================
    Контейнер виджетов главной: карточки в общем стиле тепловой карты —
    «шапка (заголовок + источник) + тело с виджетом». Каркас повторяет
@@ -448,16 +447,6 @@ body {
 .hm-tip-symbol { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
 .hm-tip-row { margin-bottom: 3px; }
 .hm-tip-note { margin-top: 6px; font-size: 11px; color: var(--muted); }
-
-.quick-actions { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 15px; }
-.action-card {
-  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
-  padding: 20px; cursor: pointer; transition: all 0.2s; display: flex; align-items: center; gap: 15px;
-}
-.action-card:hover { background: var(--surface-2); border-color: var(--accent); }
-.action-icon { font-size: 32px; }
-.action-info h3 { font-size: 16px; font-weight: 600; margin-bottom: 5px; }
-.action-info p { font-size: 12px; color: var(--muted); }
 
 /* ==========================================================================
    5. 💼 СТРАНИЦА ПОРТФЕЛЯ
@@ -1246,8 +1235,6 @@ body {
 .btn-icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; }
 /* Вертикальная линия (инструмент «Дата») — та же иконка уровня, повёрнутая на 90° */
 .btn-icon-vertical svg { transform: rotate(90deg); }
-/* SVG-иконки карточек «Быстрые действия» вместо эмодзи */
-.action-icon svg { width: 32px; height: 32px; fill: none; stroke: currentColor; }
 /* Иконка во вкладке «Новости» (вместо emoji 📰): lucide «newspaper»
    (https://lucide.dev/icons/newspaper) — контурная, наследует цвет вкладки. */
 .tab-news-icon { display: inline-flex; align-items: center; vertical-align: -2px; margin-right: 4px; }
