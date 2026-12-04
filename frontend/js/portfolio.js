@@ -38,9 +38,6 @@ window.loadPortfolio = async function() {
 
 // === СВЯЗЬ ПОРТФЕЛЯ С АЛЕРТАМИ (таблица price_alerts связана по symbol) ===
 
-// Иконка колокольчика (inline SVG, как у кнопок в строках таблицы)
-const POS_BELL_SVG = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H4s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg>';
-
 // Базовый тикер без префикса источника ('MOEX:SBER' -> 'SBER').
 // Портфель хранит символы как их ввёл пользователь (часто без 'MOEX:'),
 // а watchlist/алерты — с префиксом, поэтому связка «в позиции есть
@@ -87,42 +84,6 @@ window.updateAlertPortfolioBadge = async function(symbol) {
   const badgeNow = document.getElementById('alert-portfolio-badge');
   if (!badgeNow) return;
   badgeNow.hidden = !window.isInPortfolio(symbol);
-};
-
-// Есть ли у тикера активный алерт — по кешу window.dbAlerts (ui.js):
-// актуальный снимок из БД, обновляется при каждом изменении алертов
-// и после фоновых проверок (loadAlertsFromDb вызывает наши отметки сам)
-function hasActiveAlert(symbol) {
-  const base = window.portfolioBaseTicker(symbol);
-  return (window.dbAlerts || []).some(a =>
-    a.status === 'active' && window.portfolioBaseTicker(a.symbol) === base);
-}
-
-// Синхронизирует отметки «есть алерт» в таблице портфеля с кешем dbAlerts.
-// Вызывается из ui.js (loadAlertsFromDb) после каждого изменения алертов —
-// поэтому строки не перерисовываем целиком, а добавляем/убираем бейдж точечно.
-window.applyPortfolioAlertMarks = function() {
-  const tbody = document.getElementById('portfolio-tbody');
-  if (!tbody) return;
-  tbody.querySelectorAll('tr[data-symbol]').forEach(tr => {
-    const symbol = tr.getAttribute('data-symbol');
-    const cell = tr.querySelector('.portfolio-ticker-cell');
-    if (!cell) return;
-    let badge = cell.querySelector('.pos-alert-badge');
-    if (hasActiveAlert(symbol)) {
-      if (!badge) {
-        badge = document.createElement('button');
-        badge.type = 'button';
-        badge.className = 'pos-alert-badge';
-        badge.title = 'Есть активный алерт — нажмите, чтобы посмотреть';
-        badge.setAttribute('onclick', `openAlertModal('${symbol}')`);
-        badge.innerHTML = POS_BELL_SVG;
-        cell.appendChild(badge);
-      }
-    } else if (badge) {
-      badge.remove();
-    }
-  });
 };
 
 // === СОРТИРОВКА ТАБЛИЦЫ ПОЗИЦИЙ ===
@@ -241,18 +202,12 @@ function renderPortfolio(data) {
     const logoInnerHtml = buildLogoHtml(pos.symbol, baseTicker, null);
     // ==============================================
 
-    // Отметка «есть алерт» рисуется сразу по кешу window.dbAlerts
-    const alertBadge = hasActiveAlert(pos.symbol)
-      ? `<button type="button" class="pos-alert-badge" onclick="openAlertModal('${pos.symbol}')" title="Есть активный алерт — нажмите, чтобы посмотреть">${POS_BELL_SVG}</button>`
-      : '';
-
     return `
       <tr data-symbol="${pos.symbol}">
         <td>
           <div class="portfolio-ticker-cell">
             <div class="ticker-logo-container">${logoInnerHtml}</div>
             <strong>${baseTicker}</strong>
-            ${alertBadge}
           </div>
         </td>
         <td>${pos.quantity.toFixed(2)}</td>
