@@ -2,7 +2,18 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
-    <title>Финансовый терминал</title>
+    <title>finance-new</title>
+    <!-- Иконка вкладки (favicon) — три восходящие свечи на фирменном синем
+         (#2962ff, см. css/styles.css): та же лексика, что 📊 в шапке навбара
+         и свечные графики KLineChart. Порядок ссылок важен: браузеры, умеющие
+         в SVG (Chrome/Firefox/Edge), берут favicon.svg — масштаб без потерь;
+         Safari и старые браузеры берут ICO (PNG 16/32/48 внутри);
+         apple-touch-icon — «на главный экран» в iOS/Android: полный квадрат
+         без прозрачности, углы скругляет сама ОС. Геометрия SVG и растра
+         синхронизирована — правки делать в обоих местах (img/favicon.svg). -->
+    <link rel="icon" href="img/favicon.svg" type="image/svg+xml">
+    <link rel="icon" href="img/favicon.ico" sizes="16x16 32x32 48x48">
+    <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
     <!-- Тема применяется до первой отрисовки (иначе — вспышка не той темы, FOUC):
          localStorage перекрывает системную настройку, дефолт — как в ОС. -->
     <script>
@@ -29,7 +40,7 @@
          (.ql-toolbar/.ql-container) должны идти последними.
          Версия запинена: кастомная тёмная тема рассчитана на разметку 2.0.x. -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
-    <link rel="stylesheet" href="css/styles.css?v=20261203">
+    <link rel="stylesheet" href="css/styles.css?v=20261204">
     <!-- DOMPurify — санитайзер HTML заметок (whitelist тегов/атрибутов).
          Загружается до js/ui.js: renderNotesTab/notesDoSave используют его
          при каждом чтении/сохранении. Если CDN недоступен — в ui.js остаётся
@@ -50,7 +61,14 @@
 </head>
 <body>
 <nav id="nav-bar">
-    <div class="nav-title">📊 Финансовый терминал</div>
+    <!-- Логотип + название: клик ведёт на «Главную» (логотип-ссылка, как в
+         веб-приложениях). Иконка — тот же img/favicon.svg, что на вкладке
+         браузера: один файл поддерживает оба места. alt пустой — рядом
+         читаемое название. -->
+    <button class="nav-brand" data-page="home" onclick="navigateTo('home')" title="На главную">
+        <img src="img/favicon.svg" alt="" width="20" height="20">
+        <span class="nav-brand-name">finance-new</span>
+    </button>
     <button class="nav-btn" data-page="home" onclick="navigateTo('home')">Главная</button>
     <button class="nav-btn" data-page="watchlist" onclick="navigateTo('watchlist')">Watchlist</button>
     <!-- FUTOI — отдельный раздел справа от Watchlist: открытые позиции по
@@ -162,15 +180,20 @@
               function buildInvestingWidget() {
                 var invBox = document.getElementById('investing-widget-container');
                 if (!invBox) return;
-                // iframe пересоздаём: смена theme в src перезагружает его содержимое.
                 // Шапку виджета (логотип + заголовок, ~96px) срезает CSS —
                 // margin-top:-96px на iframe внутри overflow:hidden тела карточки.
                 // Набор пар: majors (EUR/GBP/JPY/CHF/CAD/NZD), золото и рублёвые
                 // (BYN/USD, BYN/EUR, BYN/RUB, CNY/RUB) — ID проверены по рендеру.
                 invBox.innerHTML = '';
                 var frame = document.createElement('iframe');
-                frame.src = 'https://ru.widgets.investing.com/live-currency-cross-rates?theme='
-                  + (widgetTheme() === 'light' ? 'lightTheme' : 'darkTheme')
+                // Тема всегда lightTheme: их darkTheme красит только шапку,
+                // тело остаётся белым (параметр игнорируется частично), и
+                // инвертировать полутёмный виджет в тёмной теме (см.
+                // styles.css) — значит получить искажённые цвета. Ровно
+                // светлый источник + полная инверсия дают предсказуемый
+                // тёмный вид таблицы. src не зависит от темы терминала,
+                // поэтому при 'themechange' iframe не пересоздаётся.
+                frame.src = 'https://ru.widgets.investing.com/live-currency-cross-rates?theme=lightTheme'
                   // скругления даёт само тело карточки — двойное только портит углы
                   + '&roundedCorners=false&cols=last,change,changePerc,time'
                   + '&pairs=1,2,3,4,7,8,8830,1073358,1073359,1073360,9530';
@@ -187,11 +210,13 @@
                 try { buildTvWidget(); } catch (e) { console.warn('TradingView overview widget failed:', e); }
                 try { buildInvestingWidget(); } catch (e) { console.warn('Investing widget failed:', e); }
               });
-              // Виджеты — «тёмные острова»: при смене темы пересоздаются
-              // (слушатель сразу, а не в load — переключение возможно и до него)
+              // TradingView-виджет — «тёмный остров»: при смене темы
+              // пересоздаётся с новым значением (слушатель сразу, а не в
+              // load — переключение возможно и до него). Investing не
+              // пересоздаём: его src от темы не зависит, тёмный вид даёт
+              // CSS-инверсия (styles.css), менять разметку не нужно.
               document.addEventListener('themechange', function () {
                 try { buildTvWidget(); } catch (e) { console.warn('TradingView rebuild failed:', e); }
-                try { buildInvestingWidget(); } catch (e) { console.warn('Investing rebuild failed:', e); }
               });
             </script>
 
