@@ -6,7 +6,7 @@
 //     тема, обновление цен/новостей;
 //   * секвенции «g …» как в TV: g h / g w / g f / g r / g p — разделы;
 //   * ? (Shift+/) — шпаргалка по всем горячим клавишам (<dialog>);
-//   * 1/2/3/4 — таймфреймы 1ч/1д/1н/1М (на открытой Watchlist);
+//   * 1/2/3/4 — таймфреймы 1ч/1д/1н/1М (в открытом разделе «График»);
 //   * t — тема, r — обновить цены, n — обновить новости.
 //
 // Правила безопасности перехвата: ничего не ловим, пока фокус в текстовом
@@ -60,9 +60,9 @@
   // клавиатурный путь для подсказки справа и для шпаргалки «?».
   const COMMANDS = [
     { id: 'nav-home', label: 'Главная', hint: 'Обзор рынка и тепловая карта', keys: 'g h', run: () => call('navigateTo', 'home') },
-    { id: 'nav-watchlist', label: 'Watchlist', hint: 'Списки наблюдения и график', keys: 'g w', run: () => call('navigateTo', 'watchlist') },
-    { id: 'nav-futoi', label: 'FUTOI', hint: 'Открытые позиции по фьючерсам', keys: 'g f', run: () => call('navigateTo', 'futoi') },
-    { id: 'nav-reports', label: 'Отчетность', hint: 'Показатели компаний из отчётов', keys: 'g r', run: () => call('navigateTo', 'reports') },
+    { id: 'nav-watchlist', label: 'График', hint: 'Списки наблюдения, свечи, новости и заметки', keys: 'g w', run: () => call('navigateTo', 'watchlist') },
+    { id: 'nav-futoi', label: 'Фьючерсы', hint: 'Открытые позиции по фьючерсам (FUTOI)', keys: 'g f', run: () => call('navigateTo', 'futoi') },
+    { id: 'nav-reports', label: 'Отчётность', hint: 'Показатели компаний из отчётов', keys: 'g r', run: () => call('navigateTo', 'reports') },
     { id: 'nav-portfolio', label: 'Портфель', hint: 'Позиции, P&L и сделки', keys: 'g p', run: () => call('navigateTo', 'portfolio') },
     { id: 'tf-60', label: 'Таймфрейм: 1 час', hint: 'График watchlist', keys: '1', section: 'chart', run: () => call('tcSetInterval', '60') },
     { id: 'tf-24', label: 'Таймфрейм: 1 день', hint: 'График watchlist', keys: '2', section: 'chart', run: () => call('tcSetInterval', '24') },
@@ -236,16 +236,16 @@
       title: 'Навигация',
       rows: [
         ['g затем h', 'Раздел «Главная»'],
-        ['g затем w', 'Раздел «Watchlist»'],
-        ['g затем f', 'Раздел «FUTOI»'],
-        ['g затем r', 'Раздел «Отчетность»'],
+        ['g затем w', 'Раздел «График»'],
+        ['g затем f', 'Раздел «Фьючерсы»'],
+        ['g затем r', 'Раздел «Отчётность»'],
         ['g затем p', 'Раздел «Портфель»'],
       ],
     },
     {
       title: 'График и данные',
       rows: [
-        ['1 / 2 / 3 / 4', 'Таймфрейм 1ч / 1д / 1н / 1М (Watchlist)'],
+        ['1 / 2 / 3 / 4', 'Таймфрейм 1ч / 1д / 1н / 1М («График»)'],
         ['r', 'Обновить цены списка'],
         ['n', 'Обновить новости тикера'],
         ['Ctrl+Z / Ctrl+Y', 'Отменить / повторить разметку графика'],
