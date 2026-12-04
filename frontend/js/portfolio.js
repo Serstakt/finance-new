@@ -265,10 +265,12 @@ function updatePortfolioSummary(data) {
 
 // Отрисовка графиков
 function renderPortfolioCharts(data) {
-  // Единый шрифт подписей Chart.js = шрифт терминала (идемпотентно)
-  if (window.Chart && !window.Chart.defaults.font.familyApplied) {
+  // Единый шрифт подписей Chart.js = шрифт терминала, размер — как у осей
+  // canvas-графиков FUTOI (11px) (идемпотентно)
+  if (window.Chart && !window.Chart.defaults.font.fontApplied) {
     window.Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
-    window.Chart.defaults.font.familyApplied = true;
+    window.Chart.defaults.font.size = 11;
+    window.Chart.defaults.font.fontApplied = true;
   }
   renderPieChart(data.positions);
   renderBarChart(data.positions);

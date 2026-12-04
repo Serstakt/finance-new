@@ -515,9 +515,14 @@
   // Цвета «хрома» холста: сетка, оси, перекрестие. Зависят от темы
   // (фолбэк — тёмные литералы для тестов/рендера вне браузера).
   function futoiChrome() {
+    // Шрифт подписей осей = шрифт терминала (--font-main через body),
+    // как в Chart.js (portfolio.js); фолбэк — для рендера вне браузера
+    const font = (typeof document !== 'undefined' && document.body)
+      ? getComputedStyle(document.body).fontFamily
+      : "Inter, -apple-system, 'Segoe UI', sans-serif";
     return (window.getTheme && window.getTheme() === 'light')
-      ? { zeroLine: '#c9ced9', grid: '#eef1f7', axisText: '#6a6d78', crosshair: 'rgba(19, 23, 34, 0.35)', pointOutline: '#ffffff' }
-      : { zeroLine: '#3a3f4b', grid: '#232836', axisText: '#787b86', crosshair: 'rgba(209, 212, 220, 0.35)', pointOutline: '#131722' };
+      ? { zeroLine: '#c9ced9', grid: '#eef1f7', axisText: '#6a6d78', crosshair: 'rgba(19, 23, 34, 0.35)', pointOutline: '#ffffff', font }
+      : { zeroLine: '#3a3f4b', grid: '#232836', axisText: '#787b86', crosshair: 'rgba(209, 212, 220, 0.35)', pointOutline: '#131722', font };
   }
 
   function drawChart() {
@@ -576,7 +581,7 @@
 
     // --- сетка и подписи Y ---
     const chrome = futoiChrome();
-    ctx.font = '11px Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
+    ctx.font = '11px ' + chrome.font;
     ctx.textAlign = 'right';
     ctx.textBaseline = 'middle';
     ctx.lineWidth = 1;
