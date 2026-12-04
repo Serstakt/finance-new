@@ -2262,29 +2262,9 @@ dialog.modal-overlay::backdrop {
 }
 
 /* ==========================================================================
-    Связь портфеля с алертами: отметка «есть алерт» в таблице портфеля
-    и бейдж «в портфеле» в модалке алерта (js/portfolio.js)
+    Связь портфеля с алертами: бейдж «в портфеле» в модалке алерта
+    (js/portfolio.js)
    ========================================================================== */
-
-/* Колокольчик в строке портфеля: у тикера есть активный алерт;
-   клик открывает модалку алерта этого тикера */
-.pos-alert-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 20px;
-  height: 20px;
-  padding: 0;
-  flex: none;
-  background: color-mix(in srgb, var(--warn) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
-  border-radius: 4px;
-  color: var(--al-warn);
-  cursor: pointer;
-  transition: all 0.15s var(--al-ease);
-}
-.pos-alert-badge svg { width: 12px; height: 12px; }
-.pos-alert-badge:hover { background: color-mix(in srgb, var(--warn) 25%, transparent); color: var(--al-text); }
 
 /* Бейдж «в портфеле» в заголовке модалки алерта (рядом с тикером) */
 .alert-portfolio-badge {
