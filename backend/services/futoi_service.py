@@ -16,10 +16,12 @@
 
 Авторизация — тот же Bearer-токен MOEX_API_TOKEN, что у котировок
 (см. moex_service): с токеном запросы идут на apim.moex.com, без него —
-на анонимный iss.moex.com. Бесплатный тариф ISS+ отдаёт FUTOI с задержкой
-14 дней, поэтому диапазон автоматически укорачивается по дате из ответа
-(«Free users can't receive data for the last 14 days (YYYY-MM-DD)»), а в
-ответе ставится delayed=True.
+на анонимный iss.moex.com. По доке Algopack (algopack.moex.com/docs/api)
+анонимный ISS отдаёт FUTOI с задержкой 15 дней, поэтому диапазон
+автоматически укорачивается по дате из ответа («Free users can't receive
+data for the last 14 days (YYYY-MM-DD)»; дата в сообщении — первый
+запрещённый день, разрешённый диапазон заканчивается днём раньше —
+см. apply_error_limit), а в ответе ставится delayed=True.
 """
 import asyncio
 import re
@@ -169,15 +171,32 @@ def _as_int(value) -> Optional[int]:
 
 
 def parse_error_limit(message: str) -> Optional[str]:
-    """Достаёт допустимую дату из ответа «Free users can't receive data…».
+    """Достаёт дату из ответа «Free users can't receive data…».
 
-    ISS+ на бесплатном тарифе отдаёт FUTOI с задержкой 14 дней и на запрос
-    свежих дат отвечает ERROR_MESSAGE с последней разрешённой датой:
-    «Invalid date. Free users can't receive data for the last 14 days
-    (2026-11-12).» Возвращает 'YYYY-MM-DD' или None.
+    ISS+ на бесплатном тарифе отдаёт FUTOI с задержкой и на запрос свежих
+    дат отвечает ERROR_MESSAGE с первым запрещённым днём: «Invalid date.
+    Free users can't receive data for the last 14 days (2026-11-12).» —
+    по 2026-11-12 включительно данных уже не отдадут (по доке Algopack
+    анонимный ISS задерживает данные на 15 дней, т.е. последняя доступная
+    дата — сегодня − 15). Возвращает 'YYYY-MM-DD' или None; для разрешённого
+    till используйте apply_error_limit.
     """
     m = re.search(r"(\d{4}-\d{2}-\d{2})", message or "")
     return m.group(1) if m else None
+
+
+def apply_error_limit(cursor_till: date, limit: str) -> Optional[date]:
+    """Разрешённый till по ограничению бесплатного тарифа.
+
+    Дата в сообщении ISS — первый запрещённый день (сегодня − 14), поэтому
+    диапазон укорачивается до дня перед ней; если курсор и так раньше —
+    остаётся без изменений. None — дату из сообщения разобрать не удалось.
+    """
+    try:
+        allowed = date.fromisoformat(limit) - timedelta(days=1)
+    except ValueError:
+        return None
+    return min(cursor_till, allowed)
 
 
 def aggregate_daily(columns: list, rows: list) -> list[dict]:
@@ -302,22 +321,23 @@ async def _fetch_daily_rows(ticker: str, from_date: date, till_date: date) -> di
         error_message = _error_message(data)
         if error_message:
             limit = parse_error_limit(error_message)
-            # Бесплатный тариф: укорачиваем диапазон до разрешённой даты
+            # Бесплатный тариф: укорачиваем диапазон до разрешённой даты —
+            # день перед датой из сообщения (согласно доке Algopack анонимный
+            # ISS задерживает данные на 15 дней, дата в сообщении — первый
+            # запрещённый день, https://algopack.moex.com/docs/api/get-all-futoi) —
             # и повторяем один раз (затем пагинация идёт уже от неё).
-            if limit and not delayed:
-                try:
-                    cursor_till = min(cursor_till, date.fromisoformat(limit))
-                except ValueError:
-                    return {"error": error_message}
-                delayed = True
-                actual_till = cursor_till
-                # Окно могло сдвинуться за пределы разрешённой даты (запрос
-                # «последние N дней» на бесплатном тарифе) — оставляем хотя бы
-                # неделю истории перед ограничением.
-                if from_date > cursor_till:
-                    from_date = cursor_till - timedelta(days=7)
-                continue
-            return {"error": error_message}
+            allowed = apply_error_limit(cursor_till, limit) if limit else None
+            if delayed or allowed is None:
+                return {"error": error_message}
+            cursor_till = allowed
+            delayed = True
+            actual_till = cursor_till
+            # Окно могло сдвинуться за пределы разрешённой даты (запрос
+            # «последние N дней» на бесплатном тарифе) — оставляем хотя бы
+            # неделю истории перед ограничением.
+            if from_date > cursor_till:
+                from_date = cursor_till - timedelta(days=7)
+            continue
 
         block = data.get("futoi") or {}
         page_columns = block.get("columns") or []
@@ -411,7 +431,7 @@ async def fetch_instruments() -> dict:
 
     Берётся последний снимок по всем инструментам (latest=1) — он же
     показывает, на какую дату доступны данные (на бесплатном тарифе ISS+
-    это ~14 дней назад, поэтому в ответе delayed/delay_days).
+    это ~15 дней назад, поэтому в ответе delayed/delay_days).
     """
     now = time.monotonic()
     cached = _instruments_cache.get("value")
@@ -527,7 +547,7 @@ async def fetch_futoi_series(ticker: str, days: int = 365, force: bool = False) 
             "requested_from": from_date.isoformat(),
             "requested_till": _msk_today().isoformat(),
             # Фактический конец данных: у бесплатного тарифа он укорачивается
-            # до «сегодня − 14 дней».
+            # до последней разрешённой даты (сегодня − 15 по доке Algopack).
             "till": raw.get("till"),
             "latest": latest,
             "updated": series[-1].get("systime") if series else None,
@@ -538,6 +558,6 @@ async def fetch_futoi_series(ticker: str, days: int = 365, force: bool = False) 
         }
         if raw.get("delayed"):
             result["note"] = ("Бесплатный тариф MOEX API отдаёт FUTOI с задержкой "
-                              "14 дней — данные доступны по последнюю разрешённую дату.")
+                              "15 дней — данные доступны по последнюю разрешённую дату.")
         _series_cache[key] = (time.monotonic(), result)
         return result

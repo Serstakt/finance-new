@@ -5,11 +5,15 @@
     (побеждает последний снимок дня, группы FIZ/YUR, суммы total,
     отсутствующая группа -> None);
   * parse_error_limit — дата из ограничения бесплатного тарифа ISS+;
+  * apply_error_limit — граница бесплатного тарифа: дата в сообщении ISS
+    запрещена сама, разрешённый till — день перед ней;
   * display_name — читаемые подписи популярных инструментов и фолбэки;
   * регрессия пагинации: строки с ERROR_MESSAGE не попадают в ряд.
 
 Запуск: python -m backend.tests_futoi
 """
+from datetime import date
+
 from backend.services import futoi_service as svc
 
 COLUMNS = [
@@ -86,6 +90,20 @@ check(svc.parse_error_limit(msg) == "2026-11-12",
 check(svc.parse_error_limit("Invalid date value.") is None,
       "parse_error_limit: сообщение без даты -> None")
 check(svc.parse_error_limit("") is None, "parse_error_limit: пустая строка -> None")
+
+
+# =============================================================================
+# 2b. apply_error_limit: дата из сообщения запрещена сама (дока Algopack:
+# анонимный ISS задерживает данные на 15 дней — till = дата − 1)
+# =============================================================================
+check(svc.apply_error_limit(date(2026, 12, 4), "2026-11-20") == date(2026, 11, 19),
+      "apply_error_limit: till = дата из сообщения − 1 (регрессия «Invalid date»)")
+check(svc.apply_error_limit(date(2026, 11, 10), "2026-11-20") == date(2026, 11, 10),
+      "apply_error_limit: курсор раньше ограничения — без изменений")
+check(svc.apply_error_limit(date(2026, 12, 4), "2026-11-12") == date(2026, 11, 11),
+      "apply_error_limit: день перед датой из сообщения разрешён")
+check(svc.apply_error_limit(date(2026, 12, 4), "мусор") is None,
+      "apply_error_limit: неразборчивая дата -> None")
 
 
 # =============================================================================
