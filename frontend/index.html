@@ -48,7 +48,7 @@
          (.ql-toolbar/.ql-container) должны идти последними.
          Версия запинена: кастомная тёмная тема рассчитана на разметку 2.0.x. -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
-    <link rel="stylesheet" href="css/styles.css?v=20261204mobile2">
+    <link rel="stylesheet" href="css/styles.css?v=20261206portfolio">
     <!-- DOMPurify — санитайзер HTML заметок (whitelist тегов/атрибутов).
          Загружается до js/ui.js: renderNotesTab/notesDoSave используют его
          при каждом чтении/сохранении. Если CDN недоступен — в ui.js остаётся
@@ -1154,12 +1154,18 @@
                         </svg>
                         Добавить позицию
                     </button>
-                    <button class="btn-secondary" onclick="refreshPortfolio()">
+                    <!-- На телефоне (≤768px) «Обновить» остаётся иконкой: подпись
+                         .portfolio-btn-label скрыта мобильным слоем styles.css, а
+                         две полные подписи в ряд не помещаются уже на 360px.
+                         Имя для скринридеров и всплывающей подсказки дают
+                         aria-label/title. -->
+                    <button class="btn-secondary" onclick="refreshPortfolio()"
+                            title="Обновить портфель" aria-label="Обновить портфель">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                             <polyline points="23 4 23 10 17 10"></polyline>
                             <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
                         </svg>
-                        Обновить
+                        <span class="portfolio-btn-label">Обновить</span>
                     </button>
                 </div>
             </div>
@@ -1189,7 +1195,9 @@
 
             <div class="portfolio-charts">
                 <div class="chart-container">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
+                    <!-- .chart-header-row — хук мобильного слоя (styles.css,
+                         раздел «21»): заголовок и переключатель переносятся -->
+                    <div class="chart-header-row" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                         <h3 class="chart-title" style="margin-bottom: 0;">Распределение портфеля</h3>
                         <div class="chart-mode-switch">
                             <button id="chart-mode-ticker" class="btn-secondary active" onclick="setChartMode('ticker')">По тикерам</button>
@@ -1208,10 +1216,39 @@
                 </div>
             </div>
 
-            <!-- Таблица позиций -->
+            <!-- Таблица позиций. На телефоне (≤768px) каждая строка — карточка:
+                 раскладку ведёт мобильный слой (styles.css, раздел «21»), подписи
+                 ячеек — из data-label, которые ставит renderPortfolio
+                 (js/portfolio.js) вместе с классами колонок .pos-*. -->
             <div class="portfolio-table-container">
                 <div class="table-header-row">
                     <h3 class="table-title">Позиции</h3>
+                    <!-- Сортировка на телефоне (≤768px): шапка таблицы там
+                         скрыта, строки — карточки, поэтому поле сортировки
+                         выбирает <select>, направление — кнопка рядом. На
+                         десктопе блок скрыт, работает клик по заголовку.
+                         Варианты <select> строит initPortfolioTableSort
+                         (js/portfolio.js) из тех же th[data-sort] — второй
+                         список полей не заводится. Состояние общее с
+                         заголовками (portfolioSort), синхронизация —
+                         syncPortfolioSortControls. -->
+                    <div class="portfolio-sort" id="portfolio-sort" role="group" aria-label="Сортировка позиций">
+                        <div class="portfolio-sort-field">
+                            <svg xmlns="http://www.w3.org/2000/svg" class="portfolio-sort-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"></path><path d="M7 20V4"></path><path d="m21 8-4-4-4 4"></path><path d="M17 4v16"></path></svg>
+                            <!-- «По порядку» = без сортировки, позиции как вернул
+                                 бэкенд. Подпись короткая намеренно: на 320px в
+                                 свёрнутом виде селекта помещается ~110px -->
+                            <select class="portfolio-sort-select" id="portfolio-sort-select" aria-label="Поле сортировки">
+                                <option value="">По порядку</option>
+                            </select>
+                        </div>
+                        <button type="button" class="portfolio-sort-dir" id="portfolio-sort-dir"
+                                title="Направление сортировки" aria-label="Направление сортировки" data-dir="none" disabled>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="portfolio-sort-dir-neutral" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m3 16 4 4 4-4"></path><path d="M7 20V4"></path><path d="m21 8-4-4-4 4"></path><path d="M17 4v16"></path></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="portfolio-sort-dir-up" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="18 15 12 9 6 15"></polyline></svg>
+                            <svg xmlns="http://www.w3.org/2000/svg" class="portfolio-sort-dir-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
+                        </button>
+                    </div>
                     <!-- Пересборка позиций из журнала сделок: количество =
                          нетто сделок тикера, средняя = средневзвешенная с
                          учётом продаж (полное закрытие сбрасывает среднюю),
@@ -1262,20 +1299,25 @@
              (top-layer) бесплатно; P8: поля обёрнуты в <form> с нативной
              валидацией (required/min/pattern), у каждого поля — <label>
              вместо плейсхолдера-подписи. Submit = «Добавить» или Enter
-             (js/portfolio.js вешает обработчик на #add-position-form). -->
-        <dialog class="modal-overlay" id="add-position-modal">
+             (js/portfolio.js вешает обработчик на #add-position-form).
+             Класс .portfolio-modal — хук мобильного слоя (styles.css, раздел
+             «21»): на телефоне модалки портфеля вписываются в экран, поля
+             получают 16px (iOS не зумит страницу при фокусе). Числовым полям
+             inputmode="decimal" (разметка ниже) даёт клавиатуру с запятой. -->
+        <dialog class="modal-overlay portfolio-modal" id="add-position-modal">
             <form class="modal-box" id="add-position-form">
                 <div class="modal-title">Добавить позицию</div>
                 <label class="modal-label" for="position-symbol">Тикер</label>
                 <input type="text" class="modal-input" id="position-symbol" name="symbol"
                        placeholder="Например, MOEX:SBER" required maxlength="24" autocomplete="off"
+                       autocapitalize="characters" autocorrect="off" spellcheck="false"
                        pattern="[A-Za-zА-Яа-яЁё0-9:._\-]{1,24}"
                        title="Тикер с биржей или без: MOEX:SBER, SBER, BINANCE:BTCUSDT" />
                 <label class="modal-label" for="position-quantity">Количество</label>
-                <input type="number" class="modal-input" id="position-quantity" name="quantity"
+                <input type="number" inputmode="decimal" class="modal-input" id="position-quantity" name="quantity"
                        placeholder="Количество, шт" step="any" min="0.000001" required />
                 <label class="modal-label" for="position-avg-price">Цена входа</label>
-                <input type="number" class="modal-input" id="position-avg-price" name="avg_price"
+                <input type="number" inputmode="decimal" class="modal-input" id="position-avg-price" name="avg_price"
                        placeholder="Например, 250.5" step="any" min="0.000001" required />
                 <label class="modal-label" for="position-sector">Сектор</label>
                 <select class="modal-input" id="position-sector" style="cursor: pointer;">
@@ -1303,13 +1345,13 @@
              брокером. Журнал сделок не пополняется и меток на графике
              не создаёт (это корректировка, а не сделка) — js/portfolio.js,
              PUT /api/portfolio/{symbol}. P7/P8: <dialog> + <form> с <label>. -->
-        <dialog class="modal-overlay" id="edit-position-modal">
+        <dialog class="modal-overlay portfolio-modal" id="edit-position-modal">
             <form class="modal-box" id="edit-position-form">
                 <div class="modal-title">Изменить позицию <span class="alert-symbol-badge" id="edit-position-symbol-name"></span></div>
                 <label class="modal-label" for="edit-position-quantity">Количество</label>
-                <input type="number" step="any" min="0.000001" required class="modal-input" id="edit-position-quantity" name="quantity" placeholder="Количество, шт" />
+                <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="edit-position-quantity" name="quantity" placeholder="Количество, шт" />
                 <label class="modal-label" for="edit-position-avg-price">Средняя цена входа</label>
-                <input type="number" step="any" min="0.000001" required class="modal-input" id="edit-position-avg-price" name="avg_price" placeholder="Например, 250.5" />
+                <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="edit-position-avg-price" name="avg_price" placeholder="Например, 250.5" />
                 <label class="modal-label" for="edit-position-sector">Сектор</label>
                 <select class="modal-input" id="edit-position-sector" style="cursor: pointer;">
                     <option value="Не указан">Не указан</option>
@@ -1460,7 +1502,7 @@
      на графике watchlist (js/watchlist_chart.js, оверлей tc-trade).
      Стилизация повторяет модалку алерта: сегмент Покупка/Продажа — тот же
      .alert-seg, inline-ошибка вместо window.alert, Enter/Esc (js/portfolio.js). -->
-<dialog class="modal-overlay" id="deals-modal">
+<dialog class="modal-overlay portfolio-modal" id="deals-modal">
     <!-- P8: форма записи сделки — нативная валидация required/min до
          вызова saveDeal, Enter в полях сабмитит форму (старый keydown-
          обработчик Enter убран, чтобы сделка не записывалась дважды). -->
@@ -1477,9 +1519,9 @@
         </div>
         <input type="hidden" id="deal-side" value="buy" />
         <label class="alert-field-label" for="deal-quantity">Количество</label>
-        <input type="number" step="any" min="0.000001" required class="modal-input" id="deal-quantity" placeholder="Количество, шт (например, 10)" />
+        <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="deal-quantity" placeholder="Количество, шт (например, 10)" />
         <label class="alert-field-label" for="deal-price">Цена сделки</label>
-        <input type="number" step="any" min="0.000001" required class="modal-input" id="deal-price" placeholder="Цена сделки (например, 250.5)" />
+        <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="deal-price" placeholder="Цена сделки (например, 250.5)" />
         <label class="alert-field-label" for="deal-date">Дата сделки</label>
         <input type="date" class="modal-input" id="deal-date" required />
         <div class="alert-error" id="deals-error" style="display: none;"></div>
