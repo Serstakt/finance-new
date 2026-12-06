@@ -109,7 +109,10 @@ window.navigateTo = function(pageName) {
   const section = PAGE_TITLES[pageName];
   document.title = section ? `${section} · Финансовый терминал` : 'Финансовый терминал';
 
-  document.querySelectorAll('.nav-btn').forEach(btn => {
+  // Подсветка активного раздела в обеих навигациях: верхняя (.nav-btn) и
+  // мобильная нижняя панель вкладок (.tabbar-btn, разметка в index.html рядом
+  // с #nav-bar; на десктопе панель скрыта и классов не получает).
+  document.querySelectorAll('.nav-btn, .tabbar-btn').forEach(btn => {
     btn.classList.remove('active');
     if (btn.dataset.page === pageName) btn.classList.add('active');
   });

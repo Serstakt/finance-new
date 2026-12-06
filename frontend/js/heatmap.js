@@ -50,6 +50,14 @@
   const HIDE_CHANGE_W = 62, HIDE_CHANGE_H = 42;
   const HIDE_LABEL_W = 42, HIDE_LABEL_H = 26;
 
+  // Мобильное упрощение карты (≤768px — тот же брейкпоинт, что в css/styles.css
+  // раздел «21. Мобильная адаптация» и в inline-виджетах index.html): ~90
+  // тикеров на экране телефона превращаются в нечитаемую мозаику. В каждой
+  // зоне оставляем топ-N по модулю изменения за текущий период — плитки
+  // становятся в 3–4 раза крупнее, тикер и % читаются без зума.
+  const HM_MOBILE_MQL = window.matchMedia('(max-width: 768px)');
+  const HM_MOBILE_ZONE_LIMIT = 6;
+
   // --- состояние карты ---
   let hmPeriod = (() => {
     try { return localStorage.getItem(HM_PERIOD_KEY) || 'day'; } catch (e) { return 'day'; }
@@ -70,6 +78,18 @@
   // {тип актива: [symbol, ...]}. По нему решаем, пора ли пересортировать
   // плитки после прихода свежих данных (см. fetchHeatmapData).
   const hmBuiltOrder = new Map();
+  // Полный (до мобильной срезки) состав зон последнего рендера — нужен, чтобы
+  // заметить изменение САМОГО набора топ-N на телефоне (см. heatmapMembershipStale).
+  const hmBuiltFull = new Map();
+  // Мобильный пейджинг: свайп по зоне листает «страницы» её рейтинга по
+  // |изменению| (стр. k показывает движков k*6+1…(k+1)*6 этой зоны) — зоны
+  // листаются НЕЗАВИСИМО, свайп по Акциям не двигает Крипту.
+  const hmMobilePages = new Map();  // тип зоны -> текущая страница
+  const hmZoneMaxPage = new Map();  // тип зоны -> последняя страница (по числу тикеров)
+  // Режим последнего рендера (была ли мобильная срезка): сверяется с media
+  // query на каждом опросе — на случай, если смена вьюпорта прошла без
+  // resize/mql-событий (бывает во встроенных вьюпортах и эмуляциях).
+  let hmBuiltMobile = false;
 
   // === ТИП АКТИВА (группировка зон) ===
   // Зеркало классификации бэкенда (moex_service.fetch_moex_prices_batch):
@@ -217,6 +237,39 @@
     return [...known, ...unknown].map(e => e.sym);
   }
 
+  // Рейтинг зоны для пейджинга под текущий режим сортировки:
+  //   «рост»    — от самых прибыльных к убыточным;
+  //   «падение» — от самых убыточных к прибыльным;
+  //   «по списку» — порядок как в watchlist-списках.
+  // Тикеры без данных — в хвосте рейтинга (их значение окраски неизвестно).
+  // Границы страниц сквозные: стр. 1 (плитки 7–12) продолжает стр. 0, так что
+  // в «росте» листом вниз видна монотонная последовательность «прибыльнее -> хуже».
+  function hmRankedZone(symbols) {
+    if (hmSort !== 'gainers' && hmSort !== 'losers') return symbols;
+    const asc = hmSort === 'losers';
+    const known = [];
+    const unknown = [];
+    for (const sym of symbols) {
+      const v = window.hmPeriodChangeOf(sym);
+      (v === null || v === undefined ? unknown : known).push({ sym, v: Number(v) });
+    }
+    known.sort((a, b) => asc ? a.v - b.v : b.v - a.v);
+    return [...known, ...unknown].map(e => e.sym);
+  }
+
+  // Мобильная срезка зоны: страница hmRankedZone-рейтинга, вне мобильного
+  // режима список как есть. Зона короче запрошенной страницы — показываем
+  // её последнюю страницу.
+  function hmCapZone(type, symbols) {
+    if (!HM_MOBILE_MQL.matches || symbols.length <= HM_MOBILE_ZONE_LIMIT) return symbols;
+    const ranked = hmRankedZone(symbols);
+    const start = (hmMobilePages.get(type) || 0) * HM_MOBILE_ZONE_LIMIT;
+    const page = start < ranked.length
+      ? ranked.slice(start, start + HM_MOBILE_ZONE_LIMIT)
+      : ranked.slice(-HM_MOBILE_ZONE_LIMIT);
+    return page; // hmRankedZone уже вернул массив тикеров-строк
+  }
+
   // === ДАННЫЕ ===
 
   // Состав тикеров всех списков: GET /api/watchlists/symbols (без SECTION,
@@ -309,9 +362,14 @@
     }
     // P12: неудачное обновление — видимый бейдж поверх молча устаревших плиток
     if (failed) showHeatmapStaleBadge();
+    // Смена режима (мобильная срезка ↔ полная карта) без событий resize/mql:
+    // приводим раскладку в соответствие вьюпорту не позже ближайшего опроса.
+    if (hmBuiltMobile !== HM_MOBILE_MQL.matches) {
+      window.renderHeatmap();
     // Активная сортировка: если свежие данные изменили порядок тикеров —
     // пересобираем раскладку (один «прыжок» вместо дёргания каждый опрос).
-    if (hmSort !== 'list' && heatmapOrderStale()) {
+    // На мобильном ещё и смену самого набора топ-N (heatmapMembershipStale).
+    } else if ((hmSort !== 'list' && heatmapOrderStale()) || heatmapMembershipStale()) {
       window.renderHeatmap();
     } else {
       window.updateHeatmapColors();
@@ -323,6 +381,17 @@
     if (!hmBuiltOrder.size) return false;
     for (const [type, built] of hmBuiltOrder) {
       if (hmSortedSymbols(built).join('|') !== built.join('|')) return true;
+    }
+    return false;
+  }
+
+  // Мобильная срезка: свежие данные могли вывести тикер из топ-N зоны (или
+  // ввести нового) — сравниваем пересчитанный набор с построенным при рендере.
+  function heatmapMembershipStale() {
+    if (!HM_MOBILE_MQL.matches || !hmBuiltFull.size) return false;
+    for (const [type, full] of hmBuiltFull) {
+      const built = hmBuiltOrder.get(type);
+      if (!built || hmSortedSymbols(hmCapZone(type, full)).join('|') !== built.join('|')) return true;
     }
     return false;
   }
@@ -353,25 +422,79 @@
       if (!groups.has(type)) groups.set(type, []);
       groups.get(type).push(symbol);
     }
+    // Мобильное упрощение: режем состав зон ДО расчёта весов — усечённая зона
+    // занимает пропорционально меньше места, оставшиеся плитки крупнее.
+    // hmZoneOrig хранит исходные размеры для подписи «1–6 из 61»,
+    // hmZoneFull — исходные составы для контроля актуальности топ-N.
+    const mobileCap = HM_MOBILE_MQL.matches;
+    hmBuiltMobile = mobileCap;
+    const hmZoneOrig = new Map();
+    const hmZoneFull = new Map();
+    if (mobileCap) {
+      hmZoneMaxPage.clear();
+      for (const [t, arr] of groups) {
+        hmZoneOrig.set(t, arr.length);
+        hmZoneFull.set(t, arr);
+        if (arr.length > HM_MOBILE_ZONE_LIMIT) {
+          // Страница зоны клампится под её текущий размер (списки могли
+          // поредеть с прошлого рендера)
+          const zmax = Math.floor((arr.length - 1) / HM_MOBILE_ZONE_LIMIT);
+          hmZoneMaxPage.set(t, zmax);
+          hmMobilePages.set(t, Math.min(hmMobilePages.get(t) || 0, zmax));
+          groups.set(t, hmCapZone(t, arr));
+        }
+      }
+    } else {
+      hmZoneMaxPage.clear();
+    }
     const types = Array.from(groups.keys())
       .sort((a, b) => GROUP_ORDER.indexOf(a) - GROUP_ORDER.indexOf(b));
 
+    // Вес зоны для раскладки — СТАБИЛЬНЫЙ, от размера зоны, а не от числа
+    // плиток текущей страницы пейджинга: иначе на последней короткой странице
+    // (например, 1 плитка из 61) зона «сдувается» и squarify меняет зоны
+    // местами. Капим до лимита: у всех зон с пейджингом вес одинаковый,
+    // положение зон не зависит от того, какую страницу листает пользователь.
     const groupRects = window.hmSquarify(
-      types.map(t => ({ key: t, weight: groups.get(t).length })),
+      types.map(t => ({
+        key: t,
+        weight: mobileCap
+          ? Math.min(hmZoneOrig.get(t) || groups.get(t).length, HM_MOBILE_ZONE_LIMIT)
+          : groups.get(t).length,
+      })),
       { x: 0, y: 0, w: w, h: h });
 
     area.innerHTML = '';
     hmBuiltOrder.clear();
+    hmBuiltFull.clear();
     for (const gr of groupRects) {
       const g = document.createElement('div');
       g.className = 'hm-group';
+      // data-zone — цель свайпа: по какой зоне провели пальцем, та и листается
+      g.dataset.zone = gr.key;
       g.style.left = gr.x + 'px';
       g.style.top = gr.y + 'px';
       g.style.width = gr.w + 'px';
       g.style.height = gr.h + 'px';
       const label = document.createElement('div');
       label.className = 'hm-group-label';
-      label.textContent = `${GROUP_LABELS[gr.key] || gr.key} · ${groups.get(gr.key).length}`;
+      const zoneName = GROUP_LABELS[gr.key] || gr.key;
+      const zoneOrig = hmZoneOrig.get(gr.key);
+      if (mobileCap && zoneOrig > HM_MOBILE_ZONE_LIMIT) {
+        // Мобильный пейджинг: «Акции · 1–6 из 61 ›» — стрелки подсказывают,
+        // что зона листается свайпом (независимо от других зон). Страница
+        // клампится под размер зоны: короткая зона на глубокой странице
+        // показывает свой последний лист, стрелки — по СОБСТВЕНному числу страниц.
+        const zoneMaxPage = hmZoneMaxPage.get(gr.key) ?? Math.floor((zoneOrig - 1) / HM_MOBILE_ZONE_LIMIT);
+        const zp = Math.min(hmMobilePages.get(gr.key) || 0, zoneMaxPage);
+        const from = zp * HM_MOBILE_ZONE_LIMIT + 1;
+        const to = Math.min((zp + 1) * HM_MOBILE_ZONE_LIMIT, zoneOrig);
+        const left = zp > 0 ? '‹ ' : '';
+        const right = zp < zoneMaxPage ? ' ›' : '';
+        label.textContent = `${left}${zoneName} · ${from}–${to} из ${zoneOrig}${right}`;
+      } else {
+        label.textContent = `${zoneName} · ${groups.get(gr.key).length}`;
+      }
       const inner = document.createElement('div');
       inner.className = 'hm-group-area';
       g.appendChild(label);
@@ -383,6 +506,9 @@
       // Плитки зоны: под активную сортировку («рост»/«падение») или как в списках
       const groupSymbols = hmSortedSymbols(groups.get(gr.key));
       hmBuiltOrder.set(gr.key, groupSymbols);
+      // Полный состав зоны (до срезки): по нему heatmapMembershipStale замечает
+      // смену самого набора топ-N между опросами данных.
+      hmBuiltFull.set(gr.key, hmZoneFull.get(gr.key) || groups.get(gr.key));
       const tiles = window.hmSquarify(
         groupSymbols.map(sym => ({ key: sym, weight: 1 })),
         { x: 0, y: 0, w: iw, h: ih });
@@ -512,16 +638,57 @@
     if (!area || area.dataset.hmBound) return;
     area.dataset.hmBound = '1';
 
+    // Тач-устройства (матч '(hover: none)', проверяется в момент события —
+    // режим может смениться, например, при подключении мыши к планшету):
+    // плитки «только отображение» — без hover-подсказки и без перехода в
+    // «График» по тапу (решение по мобильной адаптации). Эмулированный тапом
+    // mousemove гасит подсказку, а не просто выходит: иначе на гибридных
+    // устройствах (тач + мышь) она «залипнет» без mouseleave.
+    const isTouchOnly = () => window.matchMedia('(hover: none)').matches;
+
     area.addEventListener('mousemove', (e) => {
+      if (isTouchOnly()) { window.hideHeatmapTooltip(); return; }
       const tile = e.target.closest ? e.target.closest('.hm-tile') : null;
       if (!tile || !tile.dataset.symbol) { window.hideHeatmapTooltip(); return; }
       window.showHeatmapTooltip(tile.dataset.symbol, e.clientX, e.clientY);
     });
     area.addEventListener('mouseleave', () => window.hideHeatmapTooltip());
     area.addEventListener('click', (e) => {
+      if (isTouchOnly()) return;
       const tile = e.target.closest ? e.target.closest('.hm-tile') : null;
       if (tile && tile.dataset.symbol) window.openHeatmapSymbol(tile.dataset.symbol);
     });
+
+    // Мобильный пейджинг: горизонтальный свайп по ЗОНЕ листает страницы её
+    // рейтинга (влево — вперёд, вправо — назад); соседние зоны не двигаются.
+    // Зону берём из точки начала жеста. Решение «горизонтальность» принимаем
+    // по факту жеста, без preventDefault — вертикальный скролл страницы
+    // остаётся нативным.
+    let touchX = null, touchY = null, touchZone = null;
+    area.addEventListener('touchstart', (e) => {
+      if (e.touches.length !== 1) { touchX = null; touchZone = null; return; }
+      touchX = e.touches[0].clientX;
+      touchY = e.touches[0].clientY;
+      const g = e.target.closest ? e.target.closest('.hm-group') : null;
+      touchZone = g ? g.dataset.zone : null;
+    }, { passive: true });
+    area.addEventListener('touchend', (e) => {
+      if (touchX === null || !e.changedTouches.length) return;
+      const dx = e.changedTouches[0].clientX - touchX;
+      const dy = e.changedTouches[0].clientY - touchY;
+      const zone = touchZone;
+      touchX = null;
+      touchZone = null;
+      if (Math.abs(dx) < 40 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+      if (!HM_MOBILE_MQL.matches || !zone) return;
+      const zmax = hmZoneMaxPage.get(zone);
+      if (zmax === undefined || zmax <= 0) return; // зона без страниц
+      const cur = hmMobilePages.get(zone) || 0;
+      const next = Math.min(zmax, Math.max(0, cur + (dx < 0 ? 1 : -1)));
+      if (next === cur) return;
+      hmMobilePages.set(zone, next);
+      window.renderHeatmap();
+    }, { passive: true });
 
     // Перелayout при изменении размера окна (только когда карта видна).
     window.addEventListener('resize', () => {
@@ -529,6 +696,19 @@
       clearTimeout(hmResizeTimer);
       hmResizeTimer = setTimeout(() => window.renderHeatmap(), 150);
     });
+    // Пересечение брейкпоинта 768 — срезка зон включается/выключается.
+    // Слушаем саму media query, а не только resize: в некоторых окружениях
+    // (встроенные вьюпорты, эмуляции) смена размера без resize-события
+    // молча оставляла карту в прежнем режиме.
+    const onHeatmapMobileTierChange = () => {
+      if (sessionStorage.getItem('activePage') !== 'home') return;
+      window.renderHeatmap();
+    };
+    if (HM_MOBILE_MQL.addEventListener) {
+      HM_MOBILE_MQL.addEventListener('change', onHeatmapMobileTierChange);
+    } else if (HM_MOBILE_MQL.addListener) {
+      HM_MOBILE_MQL.addListener(onHeatmapMobileTierChange); // старые Safari
+    }
   }
 
   // === КЛИК ПО ПЛИТКЕ -> WATCHLIST ===
@@ -576,6 +756,13 @@
     hmPeriod = period;
     try { localStorage.setItem(HM_PERIOD_KEY, hmPeriod); } catch (e) { /* приватный режим */ }
     updateHeatmapPeriodButtons();
+    // Мобильная срезка считается от изменений нового периода — возвращаем
+    // все зоны к первым страницам и пересобираем раскладку (на десктопе
+    // re-layout с теми же данными даёт идентичную сетку — прыжка нет).
+    if (HM_MOBILE_MQL.matches) {
+      hmMobilePages.clear();
+      window.renderHeatmap();
+    }
     // Сначала перекраска тем, что в памяти (данные прошлого периода), свежие
     // значения недели/месяца придёт следом — тогда heatmapOrderStale()
     // решит, нужно ли пересортировать плитки (один «прыжок», без дёргания).
@@ -595,6 +782,9 @@
     hmSort = sort;
     try { localStorage.setItem(HM_SORT_KEY, hmSort); } catch (e) { /* приватный режим */ }
     updateHeatmapSortButtons();
+    // Новый рейтинг пейджинга — начинаем с его начала (стр. 0: в «росте» —
+    // самые прибыльные, в «падении» — самые убыточные)
+    if (HM_MOBILE_MQL.matches) hmMobilePages.clear();
     window.renderHeatmap(); // раскладка по уже загруженным данным окраски
   };
 

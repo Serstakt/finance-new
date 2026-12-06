@@ -2,6 +2,14 @@
 <html lang="ru">
 <head>
     <meta charset="UTF-8">
+    <!-- Без viewport мобильные браузеры рисуют страницу в виртуальной ширине
+         ~980px (десктопный макет «целиком» с зумом). width=device-width + zoom 1 —
+         базис всей мобильной адаптации (см. раздел «21. Мобильная адаптация»
+         styles.css). viewport-fit=cover — контент может уходить под «уши» и
+         home-индикатор iPhone: нижняя панель вкладок сама добавляет
+         env(safe-area-inset-bottom). maximum-scale не ставим: зажимать
+         жест-зум вредно для доступности. -->
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
     <title>Финансовый терминал</title>
     <!-- Иконка вкладки (favicon) — три восходящие свечи на фирменном синем
          (#2962ff, см. css/styles.css): та же лексика, что 📊 в шапке навбара
@@ -40,7 +48,7 @@
          (.ql-toolbar/.ql-container) должны идти последними.
          Версия запинена: кастомная тёмная тема рассчитана на разметку 2.0.x. -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
-    <link rel="stylesheet" href="css/styles.css?v=20261204">
+    <link rel="stylesheet" href="css/styles.css?v=20261204mobile2">
     <!-- DOMPurify — санитайзер HTML заметок (whitelist тегов/атрибутов).
          Загружается до js/ui.js: renderNotesTab/notesDoSave используют его
          при каждом чтении/сохранении. Если CDN недоступен — в ui.js остаётся
@@ -85,6 +93,36 @@
             title="Переключить тему (сейчас: тёмная)" aria-label="Переключить тему"></button>
 </nav>
 
+<!-- Мобильная нижняя панель вкладок: дублирует кнопки навбара на экранах
+     ≤768px, где верхняя панель не помещается (см. раздел «21. Мобильная
+     адаптация» css/styles.css — там же скрытие .nav-btn в шапке). На десктопе
+     скрыта. data-page/onclick те же, что у .nav-btn: navigateTo подсвечивает
+     активные кнопки обеих панелей (селектор '.nav-btn, .tabbar-btn' в js/main.js).
+     Переключатель темы на телефоне остаётся в верхней шапке. Иконки —
+     lucide-стиль (stroke-SVG 24×24), как во всём проекте. -->
+<nav id="mobile-tabbar" aria-label="Разделы терминала">
+    <button class="tabbar-btn" data-page="home" onclick="navigateTo('home')">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+        <span>Главная</span>
+    </button>
+    <button class="tabbar-btn" data-page="watchlist" onclick="navigateTo('watchlist')">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/></svg>
+        <span>График</span>
+    </button>
+    <button class="tabbar-btn" data-page="futoi" onclick="navigateTo('futoi')">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/></svg>
+        <span>Фьючерсы</span>
+    </button>
+    <button class="tabbar-btn" data-page="reports" onclick="navigateTo('reports')">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
+        <span>Отчётность</span>
+    </button>
+    <button class="tabbar-btn" data-page="portfolio" onclick="navigateTo('portfolio')">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/><rect width="20" height="14" x="2" y="6" rx="2"/></svg>
+        <span>Портфель</span>
+    </button>
+</nav>
+
 <div id="main-content">
     <div id="home-page" class="page">
         <div class="market-widgets-container">
@@ -121,10 +159,77 @@
                 return (window.getTheme && window.getTheme() === 'light') ? 'light' : 'dark';
               }
 
+              // === Мобильные наборы колонок (≤768px, тот же брейкпоинт, что в
+              // css/styles.css раздел «21. Мобильная адаптация») ===
+              // На телефоне у обоих виджетов урезанные наборы колонок, чтобы
+              // таблица не скроллилась по горизонтали:
+              //   TV        — «Цена» и «Сегодня»;
+              //   Investing — «Цена» (last) и «Изм. %» (changePerc).
+              var TV_MOBILE_MQL = window.matchMedia('(max-width: 768px)');
+
+              // TV-виджет не даёт конфигурировать колонки: view='performance'
+              // жёстко рендерит «Цена, Сегодня, 1W, 1M, 6M, 1Y» (дефолтный view —
+              // ещё шире: 7 колонок). Компонент строит ЗАКРЫТЫЕ shadow-корни
+              // (mode:'closed') в нашем же origin (это не iframe), поэтому:
+              //   1) до загрузки модуля перехватываем attachShadow и сохраняем
+              //      корни tv-* элементов в WeakMap — иначе к ним не добраться;
+              //   2) после отрисовки срезаем tv-data-table.fields до двух колонок
+              //      (lit перестраивает и шапку, и тело таблицы) и сжимаем
+              //      колонку символов (row-header ~248px от контента) стилем.
+              // Каждый шаг деградирует безобидно: не вышло — виджет остаётся
+              // как есть (все колонки + горизонтальный скролл внутри виджета).
+              var tvShadowRoots = new WeakMap();
+              var tvShadowPatched = false;
+              function patchAttachShadowForTvWidgets() {
+                if (tvShadowPatched) return;
+                tvShadowPatched = true;
+                var orig = Element.prototype.attachShadow;
+                Element.prototype.attachShadow = function () {
+                  var root = orig.apply(this, arguments);
+                  try {
+                    if ((this.tagName || '').toLowerCase().indexOf('tv-') === 0) {
+                      tvShadowRoots.set(this, root);
+                    }
+                  } catch (e) { /* патч не должен ломать чужие компоненты */ }
+                  return root;
+                };
+              }
+
+              // Возвращает true, когда делать больше нечего (десктоп, не tv-*,
+              // неожиданный состав колонок или срезка+стиль применились).
+              function applyTvMobileColumns() {
+                if (!TV_MOBILE_MQL.matches) return true;
+                var tvBox = document.getElementById('tv-market-overview');
+                var host = tvBox && tvBox.querySelector('tv-market-data');
+                if (!host) return false;
+                var root = tvShadowRoots.get(host);
+                var table = root && root.querySelector('tv-data-table');
+                if (!table || !Array.isArray(table.fields) || table.fields.length < 2) return false;
+                // Режем только ожидаемый performance-набор: [lp, 1d, ...периоды].
+                // Иначе (TradingView изменил формат) не рискуем — оставляем как есть.
+                if (table.fields[0].Cb !== 'lp' || table.fields[1].Cb !== '1d') return true;
+                if (table.fields.length > 2) table.fields = table.fields.slice(0, 2);
+                // Колонка символов естественной ширины (~248px: лого + название
+                // до 180px) съедает тело телефона — фиксируем 128px, название
+                // укорачивается встроенным ellipsis.
+                var ttHost = tvShadowRoots.get(table) && tvShadowRoots.get(table).querySelector('tv-table');
+                var ttRoot = ttHost && tvShadowRoots.get(ttHost);
+                if (ttRoot && !ttRoot.__tvMobileSheetApplied) {
+                  var sheet = new CSSStyleSheet();
+                  sheet.replaceSync('.corner,.row-headers-scroller{width:128px!important}');
+                  ttRoot.adoptedStyleSheets = ttRoot.adoptedStyleSheets.concat(sheet);
+                  ttRoot.__tvMobileSheetApplied = true;
+                }
+                return true;
+              }
+
               function buildTvWidget() {
                 var tvBox = document.getElementById('tv-market-overview');
                 if (!tvBox) return;
                 tvBox.innerHTML = '';
+                // Патч ставим ДО вставки модуля: компонент создаёт shadow-корни
+                // при определении/подключении элемента (см. блок выше).
+                patchAttachShadowForTvWidgets();
                 // Фоллбек различает две причины: «заблокирован скрипт» = сам файл
                 // не загрузился (adblock/расширение, DNS, прокси), «не отрисовался»
                 // = скрипт загрузился, но данные TradingView не пришли за 15с.
@@ -162,18 +267,25 @@
                 // = 0 даже у исправного виджета. Прежняя разовая проверка через
                 // 15с давала ложный сбой, если пользователь уходил в другой
                 // раздел и возвращался к уже «сработавшему» фоллбеку.
-                // Отрисовался (высота ≥ 40) — интервал снимается; виджет
-                // пересоздан на 'themechange' — старый интервал безвреден:
-                // el уже не в DOM.
+                // Отрисовался (высота ≥ 40) — на десктопе интервал снимается,
+                // на мобильном ещё ждём успеха applyTvMobileColumns (поля
+                // таблицы появляются после первого рендера): тикаем до успеха
+                // или дедлайна; дедлайн молчаливый — виджет уже отрисован.
+                // Виджет пересоздан на 'themechange' — старый интервал
+                // безвреден: el уже не в DOM.
                 var visibleMs = 0;
+                var rendered = false;
                 var renderCheck = setInterval(function () {
                   if (!tvBox.contains(el)) { clearInterval(renderCheck); return; }
-                  if ((el.offsetHeight || 0) >= 40) { clearInterval(renderCheck); return; }
+                  if (!rendered && (el.offsetHeight || 0) >= 40) rendered = true;
+                  if (rendered) {
+                    if (applyTvMobileColumns()) { clearInterval(renderCheck); return; }
+                  }
                   if (tvBox.offsetParent === null) return; // раздел скрыт — не считаем
                   visibleMs += 500;
                   if (visibleMs >= 15000) {
                     clearInterval(renderCheck);
-                    fail('скрипт загружен, но данные TradingView не отвечают');
+                    if (!rendered) fail('скрипт загружен, но данные TradingView не отвечают');
                   }
                 }, 500);
               }
@@ -192,11 +304,14 @@
                 // инвертировать полутёмный виджет в тёмной теме (см.
                 // styles.css) — значит получить искажённые цвета. Ровно
                 // светлый источник + полная инверсия дают предсказуемый
-                // тёмный вид таблицы. src не зависит от темы терминала,
-                // поэтому при 'themechange' iframe не пересоздаётся.
+                // тёмный вид таблицы. Тема влияет только на CSS-инверсию,
+                // но НАБОР КОЛОНОК зависит от ширины экрана (TV_MOBILE_MQL):
+                // на мобильном — «Цена» и «Изм. %», поэтому при пересечении
+                // брейкпоинта iframe пересоздаётся (слушатель ниже).
+                var cols = TV_MOBILE_MQL.matches ? 'last,changePerc' : 'last,change,changePerc,time';
                 frame.src = 'https://ru.widgets.investing.com/live-currency-cross-rates?theme=lightTheme'
                   // скругления даёт само тело карточки — двойное только портит углы
-                  + '&roundedCorners=false&cols=last,change,changePerc,time'
+                  + '&roundedCorners=false&cols=' + cols
                   + '&pairs=1,2,3,4,7,8,8830,1073358,1073359,1073360,9530';
                 frame.width = '100%';
                 frame.height = '100%';
@@ -219,6 +334,19 @@
               document.addEventListener('themechange', function () {
                 try { buildTvWidget(); } catch (e) { console.warn('TradingView rebuild failed:', e); }
               });
+              // Пересечение брейкпоинта 768px без перезагрузки (поворот
+              // телефона, resize окна): у обоих виджетов свой набор колонок
+              // на тир — пересоздаём оба (TV заодно повторит мобильную
+              // срезку колонок через applyTvMobileColumns).
+              function rebuildWidgetsForViewportTier() {
+                try { buildTvWidget(); } catch (e) { console.warn('TradingView rebuild failed:', e); }
+                try { buildInvestingWidget(); } catch (e) { console.warn('Investing rebuild failed:', e); }
+              }
+              if (TV_MOBILE_MQL.addEventListener) {
+                TV_MOBILE_MQL.addEventListener('change', rebuildWidgetsForViewportTier);
+              } else if (TV_MOBILE_MQL.addListener) {
+                TV_MOBILE_MQL.addListener(rebuildWidgetsForViewportTier); // старые Safari
+              }
             </script>
 
         </div>
@@ -234,19 +362,24 @@
                      только в debug-лог, плитки молча показывали старые цвета).
                      Показ/текст — js/heatmap.js, клик — повторить обновление. -->
                 <span id="heatmap-stale-badge" class="heatmap-stale-badge" role="status" hidden></span>
-                <!-- Фильтры рядом: период + сортировка одной группой справа -->
+                <!-- Фильтры рядом: период + сортировка одной группой справа.
+                     Подписи кнопок двойные: .hm-btn-label — полная (десктоп),
+                     .hm-btn-label-short — компактная (мобильный ≤768px, где
+                     оба переключателя должны уместиться в одну строку — см.
+                     раздел «21. Мобильная адаптация» styles.css). Пустые title
+                     не оставляем: полная расшифровка коротких подписей — в них. -->
                 <div class="heatmap-controls">
                     <div class="heatmap-period-switch" id="heatmap-period-switch">
-                        <button class="hm-period-btn active" data-period="day" type="button" onclick="setHeatmapPeriod('day')">День</button>
-                        <button class="hm-period-btn" data-period="week" type="button" onclick="setHeatmapPeriod('week')">Неделя</button>
-                        <button class="hm-period-btn" data-period="month" type="button" onclick="setHeatmapPeriod('month')">Месяц</button>
+                        <button class="hm-period-btn active" data-period="day" type="button" onclick="setHeatmapPeriod('day')" title="День"><span class="hm-btn-label">День</span><span class="hm-btn-label-short" aria-hidden="true">Д</span></button>
+                        <button class="hm-period-btn" data-period="week" type="button" onclick="setHeatmapPeriod('week')" title="Неделя"><span class="hm-btn-label">Неделя</span><span class="hm-btn-label-short" aria-hidden="true">Н</span></button>
+                        <button class="hm-period-btn" data-period="month" type="button" onclick="setHeatmapPeriod('month')" title="Месяц"><span class="hm-btn-label">Месяц</span><span class="hm-btn-label-short" aria-hidden="true">М</span></button>
                     </div>
                     <!-- Сортировка плиток внутри зон (heatmap.js): порядок как в
                          списках, самые растущие первыми или самые падающие -->
                     <div class="heatmap-sort-switch" id="heatmap-sort-switch">
-                        <button class="hm-sort-btn active" data-sort="list" type="button" onclick="setHeatmapSort('list')" title="Порядок как в watchlist-списках">По списку</button>
-                        <button class="hm-sort-btn" data-sort="gainers" type="button" onclick="setHeatmapSort('gainers')" title="Сначала самые растущие, затем падающие">Рост ↓</button>
-                        <button class="hm-sort-btn" data-sort="losers" type="button" onclick="setHeatmapSort('losers')" title="Сначала самые падающие, затем растущие">Падение ↑</button>
+                        <button class="hm-sort-btn active" data-sort="list" type="button" onclick="setHeatmapSort('list')" title="Порядок как в watchlist-списках"><span class="hm-btn-label">По списку</span><span class="hm-btn-label-short" aria-hidden="true">Список</span></button>
+                        <button class="hm-sort-btn" data-sort="gainers" type="button" onclick="setHeatmapSort('gainers')" title="Сначала самые растущие, затем падающие"><span class="hm-btn-label">Рост ↓</span><span class="hm-btn-label-short" aria-hidden="true">Рост</span></button>
+                        <button class="hm-sort-btn" data-sort="losers" type="button" onclick="setHeatmapSort('losers')" title="Сначала самые падающие, затем растущие"><span class="hm-btn-label">Падение ↑</span><span class="hm-btn-label-short" aria-hidden="true">Падение</span></button>
                     </div>
                 </div>
             </div>

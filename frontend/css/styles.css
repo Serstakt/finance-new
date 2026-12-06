@@ -93,6 +93,10 @@ body {
   color: var(--text);
   display: flex;
   height: 100vh;
+  /* Мобильные браузеры (iOS Safari) прячут/показывают адресную строку:
+     100vh считает её видимой и даёт «прыжки» и обрезку низа. 100dvh —
+     реальная видимая высота; старые браузеры без dvh оставят 100vh выше. */
+  height: 100dvh;
   overflow: hidden;
 }
 
@@ -140,7 +144,8 @@ body {
 /* ==========================================================================
    3. 📐 ОСНОВНОЙ МАКЕТ И СТРАНИЦЫ
    ========================================================================== */
-#main-content { margin-top: 50px; flex: 1; display: flex; height: calc(100vh - 50px); }
+/* dvh — как у body: реальная высота минус навбар на мобильных браузерах */
+#main-content { margin-top: 50px; flex: 1; display: flex; height: calc(100vh - 50px); height: calc(100dvh - 50px); }
 .page { display: none; width: 100%; height: 100%; }
 .page.active { display: flex; }
 
@@ -5019,4 +5024,88 @@ dialog.modal-overlay::backdrop {
 .reports-doc {
   content-visibility: auto;
   contain-intrinsic-size: auto 56px;
+}
+
+/* ==========================================================================
+   21. 📱 МОБИЛЬНАЯ АДАПТАЦИЯ
+   ==========================================================================
+   Брейкпоинты проекта (уже использовались разрозненно, теперь зафиксированы):
+     • ≤1024px — «узкий десктоп/планшет»: существующие правила (карточки
+       Главной в колонку и т.п.) остаются на своих местах в разделах выше;
+     • ≤768px  — «телефон»: весь мобильный слой живёт ТОЛЬКО здесь, в этом
+       разделе, — десктопная вёрстка выше не тронута, специфичность не выросла.
+
+   Каркас: верхняя шапка сжимается до лого + темы, разделы переезжают в
+   нижнюю панель вкладок #mobile-tabbar (разметка — index.html, рядом с
+   #nav-bar). Активная вкладка обеих панелей синхронизируется в navigateTo
+   (js/main.js: селектор '.nav-btn, .tabbar-btn').
+   ========================================================================== */
+:root {
+  /* Высота нижней панели вкладок (без safe-area, он добавляется отдельно) */
+  --tabbar-h: 58px;
+}
+
+/* Панель по умолчанию скрыта: рисуется только в мобильном слое ниже */
+#mobile-tabbar { display: none; }
+
+/* Двойные подписи кнопок переключателей тепловой карты (разметка — index.html):
+   полная — для десктопа, короткая — для мобильного слоя ниже */
+.hm-btn-label-short { display: none; }
+
+@media (max-width: 768px) {
+
+  /* --- Каркас: шапка + нижняя панель ------------------------------------ */
+  #nav-bar { padding: 0 12px; gap: 8px; }
+  /* Кнопки разделов не помещаются на телефоне — их заменяет нижняя панель */
+  #nav-bar .nav-btn { display: none; }
+  /* Шапка сжимается до «лого + тема»: текст бренда убираем, остаётся кликабельная
+     иконка (navigateTo('home')) */
+  .nav-brand-name { display: none; }
+
+  #mobile-tabbar {
+    display: flex;
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 1000;
+    height: calc(var(--tabbar-h) + env(safe-area-inset-bottom));
+    padding-bottom: env(safe-area-inset-bottom); /* home-индикатор iPhone */
+    background: var(--surface); border-top: 1px solid var(--border);
+  }
+  .tabbar-btn {
+    flex: 1 1 0; min-width: 0;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 3px; padding: 6px 2px;
+    background: transparent; border: none; cursor: pointer;
+    color: var(--muted); font-family: inherit;
+    font-size: 10px; font-weight: 600; line-height: 1;
+    transition: color 0.2s;
+  }
+  .tabbar-btn svg { width: 20px; height: 20px; }
+  .tabbar-btn.active { color: var(--accent); }
+
+  /* Страницы скроллятся внутри себя (body overflow: hidden), поэтому нижнюю
+     панель компенсируем паддингом контейнера, а не высотой main-content.
+     Детальную подгонку разделов (График/Портфель/…) делаем на их этапах. */
+  .page.active { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
+
+  /* --- Главная: карточки виджетов ---------------------------------------- */
+  #home-page { padding: 12px; }
+  .market-widgets-container { gap: 12px; margin-bottom: 16px; }
+  .widget-card { padding: 12px; }
+  .widget-card-header h2 { font-size: 16px; }
+  /* Два стака по 400px + теплокарта — слишком долгий скролл на телефоне */
+  .widget-card-body { height: 320px; min-height: 320px; }
+
+  /* --- Главная: тепловая карта ------------------------------------------- */
+  .heatmap-section { padding: 12px; margin-bottom: 16px; }
+  /* Высота от вьюпорта, а не фикс: JS-рендер читает clientWidth/Height,
+     пере-layout на resize уже есть (js/heatmap.js) — CSS-изменение безопасно.
+     На мобильном чуть выше десктопной: плиток после срезки (топ-N зон,
+     см. js/heatmap.js) меньше — запас по высоте делает их крупнее. */
+  .heatmap-canvas-area { height: clamp(320px, 60vh, 420px); }
+  /* Компактные переключатели периода и сортировки: короткие подписи
+     (Д/Н/М, Список/Рост/Падение) позволяют обеим группам уместиться
+     в ОДНУ строку — вместо двух строк полных подписей */
+  .hm-btn-label { display: none; }
+  .hm-btn-label-short { display: inline; }
+  .hm-period-btn, .hm-sort-btn { padding: 8px 10px; font-size: 12.5px; }
+  .heatmap-controls { gap: 6px; }
 }
