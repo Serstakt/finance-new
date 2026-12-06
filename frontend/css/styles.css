@@ -2363,21 +2363,10 @@ dialog.modal-overlay::backdrop {
   font-size: 12px;
 }
 
-@media (max-width: 768px) {
-  .portfolio-summary {
-    grid-template-columns: 1fr;
-  }
-
-  .portfolio-charts {
-    grid-template-columns: 1fr;
-  }
-
-  .portfolio-header {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 16px;
-  }
-}
+/* Мобильная вёрстка страницы портфеля (≤768px) — карточки позиций вместо
+   таблицы, сводка одной панелью, диаграммы и модалки — целиком в разделе
+   «21. Мобильная адаптация» (JS-половина слоя: isPortfolioMobile в
+   js/portfolio.js) */
 
 /* ==========================================================================
    18. 📈 ГРАФИК WATCHLIST (KLineChart + свечи MOEX ISS/Binance, разметка)
@@ -5052,6 +5041,12 @@ dialog.modal-overlay::backdrop {
    полная — для десктопа, короткая — для мобильного слоя ниже */
 .hm-btn-label-short { display: none; }
 
+/* Мобильная сортировка портфеля и стрелка её кнопки направления (разметка —
+   index.html .portfolio-sort): по умолчанию скрыты, включаются в мобильном
+   слое ниже; на десктопе сортирует клик по заголовку таблицы */
+.portfolio-sort { display: none; }
+.portfolio-sort-dir-neutral, .portfolio-sort-dir-up, .portfolio-sort-dir-down { display: none; }
+
 @media (max-width: 768px) {
 
   /* --- Каркас: шапка + нижняя панель ------------------------------------ */
@@ -5083,7 +5078,9 @@ dialog.modal-overlay::backdrop {
 
   /* Страницы скроллятся внутри себя (body overflow: hidden), поэтому нижнюю
      панель компенсируем паддингом контейнера, а не высотой main-content.
-     Детальную подгонку разделов (График/Портфель/…) делаем на их этапах. */
+     Страница, задающая padding селектором по id (сильнее этого правила),
+     повторяет компенсацию у себя — см. #portfolio-page ниже. Детальную
+     подгонку остальных разделов (График/…) делаем на их этапах. */
   .page.active { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 
   /* --- Главная: карточки виджетов ---------------------------------------- */
@@ -5108,4 +5105,270 @@ dialog.modal-overlay::backdrop {
   .hm-btn-label-short { display: inline; }
   .hm-period-btn, .hm-sort-btn { padding: 8px 10px; font-size: 12.5px; }
   .heatmap-controls { gap: 6px; }
+
+  /* --- Портфель: каркас ---------------------------------------------------- */
+  /* #portfolio-page (раздел 5) задаёт padding селектором по id — он сильнее
+     общего .page.active выше, поэтому поля страницы и компенсацию нижней
+     панели повторяем здесь с той же специфичностью (иначе последние
+     позиции уезжают под вкладки). Десктопные поля контейнера (40px) и
+     страницы (20px) съедали треть ширины телефона — на мобильном поля
+     только у страницы */
+  #portfolio-page { padding: 12px; }
+  #portfolio-page.active { padding-bottom: calc(12px + var(--tabbar-h) + env(safe-area-inset-bottom)); }
+  .portfolio-container { display: flex; flex-direction: column; padding: 0; }
+  .portfolio-container > * { min-width: 0; }
+  /* Приоритет контента: на телефоне позиции стоят выше диаграмм — ради них
+     открывают раздел, а две диаграммы ростом в полтора экрана заставляли
+     листать до списка. Порядок в DOM (и порядок чтения скринридером) не
+     меняется — перестановка только визуальная */
+  .portfolio-table-container { order: 1; }
+  .portfolio-charts { order: 2; }
+
+  /* Шапка: заголовок над кнопками. Главное действие («Добавить позицию»)
+     занимает строку, тач-таргет 44px */
+  .portfolio-header { flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 16px; }
+  .portfolio-title { font-size: 24px; }
+  .portfolio-actions { gap: 10px; }
+  .portfolio-actions .btn-primary,
+  .portfolio-actions .btn-secondary { min-height: 44px; justify-content: center; }
+  .portfolio-actions .btn-primary { flex: 1 1 auto; }
+  /* «Обновить» — иконкой 44×44: две полные подписи в ряд не помещаются уже
+     на 360px. Подпись .portfolio-btn-label скрыта, имя для скринридеров
+     даёт aria-label (index.html) */
+  .portfolio-actions .btn-secondary { flex: 0 0 44px; width: 44px; padding: 0; }
+  .portfolio-btn-label { display: none; }
+
+  /* --- Портфель: сводка ---------------------------------------------------- */
+  /* Одна панель вместо четырёх карточек в столбик (те занимали ~460px —
+     почти весь первый экран). «Общая стоимость» и P&L — главные числа —
+     блоком сверху, подпись над значением: на половине ширины телефона
+     «1 234 567,89 ₽» в 28px не помещается. «Вложено» и «Количество позиций» —
+     компактными строками «подпись слева, значение справа». P&L визуально
+     следует за стоимостью (order): карточки — статичный текст без
+     фокусируемых элементов, порядок чтения остаётся осмысленным */
+  .portfolio-summary {
+    display: flex; flex-direction: column; gap: 0;
+    margin-bottom: 16px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  }
+  .summary-card {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 2px 12px; padding: 10px 14px;
+    background: transparent; border: none; border-top: 1px solid var(--border); border-radius: 0;
+  }
+  .summary-card h4 { margin-bottom: 0; }
+  /* Денежные значения не переносятся: разрыв числа по разрядам нечитаем */
+  .summary-card .value { font-size: 18px; white-space: nowrap; }
+  .summary-card .sub-value { margin-top: 0; }
+  .summary-card:first-child {
+    order: -2; flex-direction: column; align-items: flex-start; gap: 4px;
+    padding: 14px 14px 6px; border-top: none;
+  }
+  .summary-card:first-child .value { font-size: 28px; line-height: 1.25; }
+  .summary-card:nth-child(3) {
+    order: -1; justify-content: flex-start; gap: 2px 10px;
+    padding: 4px 14px 14px; border-top: none;
+  }
+  /* Подпись P&L («P&L (Прибыль/Убыток)») в строку с числами не помещается:
+     занимает свою строку, сумма и процент идут следом в одной */
+  .summary-card:nth-child(3) h4 { flex: 1 0 100%; }
+  .summary-card:nth-child(3) .value { font-size: 20px; }
+
+  /* --- Портфель: диаграммы ------------------------------------------------- */
+  /* Ориентацию столбцов P&L и легенду круговой ведёт JS — renderBarChart /
+     renderPieChart в js/portfolio.js. Здесь высота круговой: бар получает
+     inline-высоту по числу позиций */
+  .portfolio-charts { grid-template-columns: minmax(0, 1fr); gap: 12px; margin-bottom: 16px; }
+  .chart-container { padding: 12px; }
+  .chart-title { font-size: 15px; }
+  /* Заголовок и переключатель «По тикерам / По секторам» в одну строку не
+     помещаются — переключатель переносится под заголовок, сам оставаясь
+     одной строкой */
+  .chart-header-row { flex-wrap: wrap; gap: 10px; }
+  /* Тач-таргет сегментов 40px (панель переключателя целиком — 44px) */
+  .chart-mode-switch { padding: 2px; }
+  .chart-mode-switch .btn-secondary { min-height: 40px; padding: 8px 14px; }
+  .chart-wrapper { height: 260px; }
+
+  /* --- Портфель: список позиций ------------------------------------------- */
+  /* Вместо контейнера-карточки с таблицей — обособленные карточки строк,
+     поэтому сам контейнер без фона и рамки */
+  .portfolio-table-container {
+    display: flex; flex-direction: column;
+    padding: 0; overflow: visible;
+    background: transparent; border: none; border-radius: 0;
+  }
+  .table-header-row { flex-wrap: wrap; row-gap: 10px; margin-bottom: 12px; }
+  .table-header-row .table-title { flex: 1 1 auto; }
+  .table-header-row .btn-small { min-height: 40px; margin-left: auto; padding: 8px 12px; }
+
+  /* Сортировка: <select> поля + кнопка направления (40px). Кегль 16px — iOS
+     Safari не зумит страницу при фокусе. Когда строке с заголовком тесно
+     (узкие телефоны), блок переносится под неё и прижимается вправо */
+  .portfolio-sort { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+  .portfolio-sort-field { position: relative; display: flex; align-items: center; }
+  .portfolio-sort-icon {
+    position: absolute; left: 10px;
+    width: 15px; height: 15px;
+    color: var(--muted);
+    pointer-events: none; /* тап попадает в select, а не в декоративную иконку */
+  }
+  .portfolio-sort-select {
+    appearance: none;
+    -webkit-appearance: none;
+    height: 40px; min-width: 0;
+    /* Ширина по самому длинному варианту, но так, чтобы блок остался в строке
+       с заголовком «Позиции» и на 320px (152px = поля страницы + заголовок +
+       кнопка направления); длинный вариант обрезается многоточием */
+    max-width: min(200px, calc(100vw - 152px));
+    padding: 0 28px 0 30px;
+    /* Шеврон — тот же data-URI, что у .reports-company-select */
+    background: var(--surface)
+      url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23787b86' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+      no-repeat right 10px center / 14px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--text); font-family: inherit; font-size: 16px; font-weight: 600;
+    text-overflow: ellipsis;
+    cursor: pointer;
+  }
+  .portfolio-sort-select:focus { outline: none; border-color: var(--accent); }
+  .portfolio-sort-select option { background: var(--surface); color: var(--text); }
+  .portfolio-sort-dir {
+    flex: none; width: 40px; height: 40px;
+    display: inline-flex; align-items: center; justify-content: center;
+    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    color: var(--text); cursor: pointer;
+  }
+  .portfolio-sort-dir svg { width: 16px; height: 16px; }
+  /* Стрелка кнопки направления: нейтральная «⇅» без сортировки, ↑/↓ с ней */
+  .portfolio-sort-dir[data-dir='none'] .portfolio-sort-dir-neutral,
+  .portfolio-sort-dir[data-dir='asc'] .portfolio-sort-dir-up,
+  .portfolio-sort-dir[data-dir='desc'] .portfolio-sort-dir-down { display: block; }
+  .portfolio-sort-dir:disabled { opacity: 0.5; cursor: default; }
+
+  /* Строка таблицы → карточка позиции (классы колонок .pos-* и data-label
+     ставит renderPortfolio, js/portfolio.js). Шапку таблицы прячем
+     клип-ректом, а не display:none: связка «ячейка → заголовок колонки»
+     остаётся в дереве доступности, скринридер по-прежнему читает «P&L,
+     +1 250 ₽». Карточка не кликабельна, поэтому подсветка строки по hover
+     (жест мыши) на телефоне только дезориентирует */
+  .portfolio-table, .portfolio-table tbody { display: block; width: 100%; }
+  .portfolio-table thead {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+  .portfolio-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  .portfolio-table tr:hover { background: var(--surface); }
+  /* Пары «подпись слева — значение справа». Подписи в обычном регистре, а не
+     капсом как в шапке таблицы: «Стоимость» на треть уже «СТОИМОСТЬ», и пары
+     помещаются в колонку вплоть до 320px. Не помещаются (очень длинное
+     значение) — значение целиком уходит под подпись, число не рвётся */
+  .portfolio-table td {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 0 6px; min-width: 0;
+    padding: 0; border: none;
+  }
+  .portfolio-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted); font-size: 12px; font-weight: 500;
+  }
+  /* Шапка карточки: тикер слева, P&L справа — сумма над процентом */
+  .portfolio-table td.pos-ticker { grid-column: 1; grid-row: 1 / span 2; align-self: center; }
+  .portfolio-ticker-cell { min-width: 0; }
+  .portfolio-ticker-cell .ticker-logo-container { width: 28px; height: 28px; }
+  .portfolio-ticker-cell strong { font-size: 15px; overflow-wrap: anywhere; }
+  .portfolio-table td.pos-pnl { grid-column: 2; grid-row: 1; justify-content: flex-end; font-size: 15px; font-weight: 700; }
+  .portfolio-table td.pos-pnl-pct { grid-column: 2; grid-row: 2; justify-content: flex-end; font-weight: 600; }
+  /* Показатели — под разделителем */
+  .portfolio-table td.pos-qty,
+  .portfolio-table td.pos-avg { margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border); }
+  /* Действия: иконки 44×44 (на десктопе 28×28 — пальцем легко промахнуться).
+     Три кнопки встают в правой колонке последней строки, рядом с «Долей»; на
+     самом узком экране (320px) колонка уже блока кнопок — flex-wrap
+     переносит лишнюю кнопку на вторую строку */
+  .portfolio-table td.pos-actions { grid-column: 2; grid-row: 5; justify-content: flex-end; align-items: center; gap: 4px; }
+  .portfolio-table .btn-icon { width: 44px; height: 44px; margin-right: 0; border-radius: 6px; }
+  .portfolio-table .btn-icon svg { width: 18px; height: 18px; }
+  /* Пустой портфель / ошибка загрузки — карточка с сообщением */
+  .portfolio-table td.empty-state { grid-column: 1 / -1; justify-content: center; padding: 32px 12px; }
+
+  /* --- Портфель: модалки --------------------------------------------------- */
+  /* Класс .portfolio-modal на трёх <dialog> раздела. Скоуп намеренно узкий:
+     общие .modal-box / .modal-input (раздел 13) делят модалки остальных
+     разделов — их подгоняем на своих этапах */
+  dialog.portfolio-modal {
+    /* Поля = safe-area: окно не уходит под «уши» и home-индикатор iPhone */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+  }
+  .portfolio-modal .modal-box {
+    /* Фикс 320/360px упирался в края экрана (модалка сделок шире iPhone SE):
+       поле 12px от краёв. Выше экрана (альбомная ориентация, открытая
+       клавиатура на Android) — прокрутка внутри окна */
+    width: calc(100% - 24px); max-width: 400px;
+    max-height: calc(100% - 24px); overflow-y: auto;
+  }
+  /* 16px в полях: iOS Safari зумит страницу при фокусе поля с кеглем < 16px */
+  .portfolio-modal .modal-input { padding: 10px 12px; font-size: 16px; }
+  .portfolio-modal .modal-btn { min-height: 44px; font-size: 15px; }
+  /* Главной кнопке («Записать сделку», «Сохранить») — большая доля ширины:
+     при равном делении на 320px подпись переносилась на две строки */
+  .portfolio-modal .modal-btn-save { flex: 2 1 0; }
+  .portfolio-modal .modal-close { width: 36px; height: 36px; font-size: 16px; }
+  .portfolio-modal .alert-seg-btn { min-height: 40px; font-size: 14px; }
+  /* Журнал сделок: листает сам диалог — одно полотно прокрутки вместо
+     вложенного списка высотой 220px (два скролла в модалке ловят жесты
+     друг друга) */
+  .deals-list { max-height: none; overflow: visible; }
+  /* Строка журнала — в две строки: «Покупка · 05.12.2026 … ✕» и под ней
+     «10шт по 250,5 ₽ …… 2 505 ₽». В одну строку на телефоне не помещается,
+     а крестик 18×18 не попасть пальцем — здесь 36×36 */
+  .deals-row {
+    display: grid;
+    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    align-items: center; gap: 2px 8px;
+    padding: 4px 0 6px;
+  }
+  .deal-pill { grid-column: 1; grid-row: 1; }
+  .deals-date { grid-column: 2; grid-row: 1; }
+  .deals-del { grid-column: 4; grid-row: 1; width: 36px; height: 36px; font-size: 14px; }
+  .deals-qty { grid-column: 1 / 4; grid-row: 2; }
+  .deals-sum { grid-column: 4; grid-row: 2; justify-self: end; margin-left: 0; }
+}
+
+/* Самые узкие телефоны (≤340px, iPhone SE первого поколения и ровесники):
+   колонка карточки ~130px — три кнопки по 44px в неё не встают, и блок
+   ломался на две строки. Здесь иконки 40×40 вплотную (120px) — всё ещё
+   заметно больше десктопных 28px и достаточно для точного тапа. Поля
+   карточки и подписи ужаты на пиксель-другой, чтобы пара «Стоимость —
+   сумма» не переносилась */
+@media (max-width: 340px) {
+  .portfolio-table tr { padding: 10px; column-gap: 8px; }
+  .portfolio-table td { column-gap: 4px; }
+  .portfolio-table td[data-label]::before { font-size: 11px; }
+  .portfolio-table .btn-icon { width: 40px; height: 40px; }
+  .portfolio-table td.pos-actions { gap: 0; }
+}
+
+/* Тач-устройства телефонного слоя: эмулированный «hover» после тапа
+   залипает до следующего касания — модалка закрывается, а кнопка остаётся
+   подсвеченной (карандаш — жёлтым, корзина — красным), как будто выбрана.
+   Подсветки наведения экранных кнопок портфеля снимаем; на устройствах
+   с мышью блок не действует */
+@media (max-width: 768px) and (hover: none) {
+  .portfolio-actions .btn-primary:hover { background: var(--accent); transform: none; }
+  .portfolio-actions .btn-secondary:hover { background: var(--surface-2); }
+  .portfolio-table .btn-icon:hover { background: transparent; color: var(--muted); border-color: var(--surface-3); }
+  .chart-mode-switch .btn-secondary:hover:not(.active) { background: var(--surface-2); }
+  .table-header-row .btn-small:hover { background: var(--surface-2); }
+  .deals-del:hover { background: transparent; color: var(--al-text-muted); }
 }

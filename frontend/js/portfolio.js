@@ -4,6 +4,41 @@ let portfolioPieChart = null;
 let portfolioBarChart = null;
 let currentChartMode = 'ticker'; // 'ticker' или 'sector'
 
+// === МОБИЛЬНЫЙ СЛОЙ (≤768px) ===
+// Тот же брейкпоинт, что в css/styles.css раздел «21. Мобильная адаптация»
+// и в js/heatmap.js. Раскладку страницы целиком ведёт CSS (карточки позиций
+// вместо таблицы, сводка, модалки); JS решает только то, чего CSS не умеет:
+//   • диаграммы — легенда круговой под кольцом, столбцы P&L набок;
+//   • сортировка — <select> + кнопка направления вместо скрытой шапки.
+// В тестах (node:vm без matchMedia) MQL отсутствует — мобильная ветка
+// просто не включается.
+const PORTFOLIO_MOBILE_MQL = (typeof window.matchMedia === 'function')
+  ? window.matchMedia('(max-width: 768px)')
+  : null;
+
+function isPortfolioMobile() {
+  return !!(PORTFOLIO_MOBILE_MQL && PORTFOLIO_MOBILE_MQL.matches);
+}
+
+// Пересечение брейкпоинта при открытом портфеле (телефон повернули из
+// боковой ориентации, окно растянули): пересобираем диаграммы под новый
+// режим. Слушаем саму media query, как теплокарта (js/heatmap.js): в
+// некоторых окружениях смена вьюпорта проходит без события resize.
+// Скрытый раздел не трогаем — Chart.js измерит холст при следующем открытии
+// (navigateTo → loadPortfolio → renderPortfolioCharts).
+function onPortfolioTierChange() {
+  const page = document.getElementById('portfolio-page');
+  if (!page || !page.classList.contains('active')) return;
+  if (window.lastPortfolioData && window.Chart) renderPortfolioCharts(window.lastPortfolioData);
+}
+if (PORTFOLIO_MOBILE_MQL) {
+  if (typeof PORTFOLIO_MOBILE_MQL.addEventListener === 'function') {
+    PORTFOLIO_MOBILE_MQL.addEventListener('change', onPortfolioTierChange);
+  } else if (typeof PORTFOLIO_MOBILE_MQL.addListener === 'function') {
+    PORTFOLIO_MOBILE_MQL.addListener(onPortfolioTierChange); // старые Safari (< 14)
+  }
+}
+
 window.setChartMode = function(mode) {
   currentChartMode = mode;
 
@@ -152,33 +187,97 @@ function updatePortfolioSortHeaders() {
     if (active) h.dataset.dir = portfolioSort.direction;
     else delete h.dataset.dir;
   });
+  syncPortfolioSortControls();
+}
+
+// Мобильные контролы сортировки — в том же состоянии, что и заголовки:
+// значение <select> = поле (пустое — «По порядку»), стрелка кнопки
+// направления — нейтральная «⇅» без поля и ↑/↓ с ним (data-dir), без поля
+// кнопка гаснет. Зовётся из updatePortfolioSortHeaders: любая смена
+// сортировки (заголовок или select) проходит через неё, второй точки
+// синхронизации нет.
+function syncPortfolioSortControls() {
+  const select = document.getElementById('portfolio-sort-select');
+  if (select) select.value = portfolioSort.field || '';
+  const dirBtn = document.getElementById('portfolio-sort-dir');
+  if (!dirBtn) return;
+  const hasField = !!portfolioSort.field;
+  const dirLabel = portfolioSort.direction === 'desc' ? 'по убыванию' : 'по возрастанию';
+  dirBtn.disabled = !hasField;
+  dirBtn.dataset.dir = hasField ? portfolioSort.direction : 'none';
+  dirBtn.title = hasField
+    ? `Сейчас ${dirLabel}. Нажмите, чтобы сменить направление`
+    : 'Направление сортировки';
+  dirBtn.setAttribute('aria-label', dirBtn.title);
+}
+
+// Применяет сортировку: единый финал для заголовка таблицы (клик) и
+// мобильных контролов (select / кнопка направления) — подсветка, перерисовка
+// строк и запись в журнал всегда идут вместе
+function applyPortfolioSort(next) {
+  portfolioSort = next;
+  updatePortfolioSortHeaders();
+  if (window.lastPortfolioData) renderPortfolio(window.lastPortfolioData);
+  log(portfolioSort.field
+    ? `Сортировка портфеля: ${portfolioSort.field} (${portfolioSort.direction === 'asc' ? 'по возрастанию' : 'по убыванию'})`
+    : 'Сортировка портфеля сброшена', 'info');
 }
 
 // Оборачивает содержимое th[data-sort] в .column-header со стрелками и
 // вешает клик. Вызывается один раз при загрузке скрипта (defer — таблица
 // в статичном HTML уже распарсена)
 function initPortfolioTableSort() {
+  const sortSelect = document.getElementById('portfolio-sort-select');
   document.querySelectorAll('.portfolio-table th[data-sort]').forEach(th => {
     if (th.dataset.sortWired) return;
     th.dataset.sortWired = '1';
+    const field = th.dataset.sort;
+    const label = th.textContent.trim();
+    // Мобильный <select>: варианты — из тех же заголовков (порядок и подписи
+    // совпадают с шапкой таблицы), списки не расходятся
+    if (sortSelect) sortSelect.add(new Option(label, field));
     const header = document.createElement('div');
     header.className = 'column-header';
-    header.dataset.sort = th.dataset.sort;
-    header.innerHTML = th.textContent.trim() + PORTFOLIO_SORT_ICONS; // свой статичный текст + константа
+    header.dataset.sort = field;
+    header.innerHTML = label + PORTFOLIO_SORT_ICONS; // свой статичный текст + константа
     th.textContent = '';
     th.appendChild(header);
     header.addEventListener('click', () => {
-      const field = header.dataset.sort;
-      if (portfolioSort.field === field) {
-        portfolioSort.direction = portfolioSort.direction === 'asc' ? 'desc' : 'asc';
-      } else {
-        portfolioSort = { field, direction: 'asc' };
-      }
-      updatePortfolioSortHeaders();
-      if (window.lastPortfolioData) renderPortfolio(window.lastPortfolioData);
-      log(`Сортировка портфеля: ${field} (${portfolioSort.direction === 'asc' ? 'по возрастанию' : 'по убыванию'})`, 'info');
+      // Первое нажатие — по возрастанию, повторное разворачивает
+      applyPortfolioSort(portfolioSort.field === field
+        ? { field, direction: portfolioSort.direction === 'asc' ? 'desc' : 'asc' }
+        : { field, direction: 'asc' });
     });
   });
+  initPortfolioSortControls(sortSelect);
+}
+
+// Мобильная сортировка (≤768px, разметка — index.html .portfolio-sort):
+// <select> выбирает поле («По порядку» = пустое значение — порядок
+// с бэкенда), кнопка рядом разворачивает направление. Новое поле всегда
+// начинается по возрастанию — как первый клик по заголовку.
+function initPortfolioSortControls(sortSelect) {
+  if (sortSelect && !sortSelect.dataset.sortWired) {
+    sortSelect.dataset.sortWired = '1';
+    sortSelect.addEventListener('change', () => {
+      const field = sortSelect.value;
+      if (!field) applyPortfolioSort({ field: null, direction: 'asc' });
+      else if (portfolioSort.field !== field) applyPortfolioSort({ field, direction: 'asc' });
+    });
+  }
+  const dirBtn = document.getElementById('portfolio-sort-dir');
+  if (dirBtn && !dirBtn.dataset.sortWired) {
+    dirBtn.dataset.sortWired = '1';
+    dirBtn.addEventListener('click', () => {
+      if (!portfolioSort.field) return;
+      applyPortfolioSort({
+        field: portfolioSort.field,
+        direction: portfolioSort.direction === 'asc' ? 'desc' : 'asc',
+      });
+    });
+  }
+  // Исходное состояние контролов — из portfolioSort, а не из разметки
+  syncPortfolioSortControls();
 }
 initPortfolioTableSort();
 
@@ -202,24 +301,30 @@ function renderPortfolio(data) {
     const logoInnerHtml = buildLogoHtml(pos.symbol, baseTicker, null);
     // ==============================================
 
+    // Классы колонок .pos-* и data-label — мобильный слой (styles.css, раздел
+    // «21»): на телефоне строка превращается в карточку, подпись ячейки CSS
+    // берёт из data-label. На десктопе они ничего не значат — подписи даёт
+    // шапка таблицы. P&L в карточке стоит без видимой подписи (как в брокерских
+    // приложениях: сумма и процент справа цветом прибыли/убытка), поэтому
+    // для скринридеров подпись спрятана внутри ячейки.
     return `
       <tr data-symbol="${pos.symbol}">
-        <td>
+        <td class="pos-ticker">
           <div class="portfolio-ticker-cell">
             <div class="ticker-logo-container">${logoInnerHtml}</div>
             <strong>${baseTicker}</strong>
           </div>
         </td>
-        <td>${pos.quantity.toFixed(2)}</td>
+        <td class="pos-qty" data-label="Кол-во">${pos.quantity.toFixed(2)}</td>
         <!-- Цены входа/текущая — с адаптивной точностью (formatPriceAuto):
              дешёвая крипта при .toFixed(2) показывалась «0,00 ₽» -->
-        <td><strong>${formatPriceAuto(pos.avg_price)} ₽</strong></td>
-        <td>${formatPriceAuto(pos.current_price)} ₽</td>
-        <td>${formatPriceAuto(pos.quantity * pos.current_price)} ₽</td>
-        <td>${pos.weight_pct != null ? pos.weight_pct.toFixed(2) : '0.00'}%</td>
-        <td class="${pnlClass}">${pnlSign}${formatPriceAuto(pos.pnl)} ₽</td>
-        <td class="${pnlClass}">${pnlSign}${pos.pnl_pct.toFixed(2)}%</td>
-        <td>
+        <td class="pos-avg" data-label="Средняя"><strong>${formatPriceAuto(pos.avg_price)} ₽</strong></td>
+        <td class="pos-price" data-label="Текущая">${formatPriceAuto(pos.current_price)} ₽</td>
+        <td class="pos-value" data-label="Стоимость">${formatPriceAuto(pos.quantity * pos.current_price)} ₽</td>
+        <td class="pos-weight" data-label="Доля">${pos.weight_pct != null ? pos.weight_pct.toFixed(2) : '0.00'}%</td>
+        <td class="pos-pnl ${pnlClass}"><span class="visually-hidden">Прибыль/убыток: </span>${pnlSign}${formatPriceAuto(pos.pnl)} ₽</td>
+        <td class="pos-pnl-pct ${pnlClass}"><span class="visually-hidden">Прибыль/убыток, %: </span>${pnlSign}${pos.pnl_pct.toFixed(2)}%</td>
+        <td class="pos-actions">
           <button class="btn-icon deals" onclick="openDealsModal('${pos.symbol}')" title="История сделок">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M21 15v2a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v2"></path>
@@ -339,6 +444,11 @@ function renderPieChart(positions) {
   ];
 
   const th = chartTheme();
+  // Телефон (≤768px): легенда справа на узком холсте съедает больше половины
+  // ширины и сжимает кольцо — переносим её под диаграмму, маркеры — точками
+  // (в строку помещается больше тикеров). Пропорции кольца не трогаем:
+  // дефолтный кут-аут и так даёт толстое кольцо, которое легче тапать
+  const mobile = isPortfolioMobile();
   portfolioPieChart = new Chart(ctx, {
     type: 'doughnut',
     data: {
@@ -355,11 +465,12 @@ function renderPieChart(positions) {
       maintainAspectRatio: false,
       plugins: {
         legend: {
-          position: 'right',
+          position: mobile ? 'bottom' : 'right',
           labels: {
             color: th.text,
             font: { size: 12 },
-            padding: 15
+            padding: mobile ? 12 : 15,
+            ...(mobile ? { boxWidth: 8, boxHeight: 8, usePointStyle: true } : {})
           }
         },
         tooltip: {
@@ -398,6 +509,19 @@ function renderBarChart(positions) {
   const th = chartTheme();
   const colors = pnlValues.map(pnl => pnl >= 0 ? th.success : th.danger);
 
+  // Телефон (≤768px): вертикальные столбцы уже при 8–10 позициях превращаются
+  // в «забор» — Chart.js прореживает подписи оси X, и непонятно, где чей
+  // столбец. Кладём диаграмму набок (indexAxis 'y'): каждая позиция —
+  // горизонтальная строка с читаемым тикером слева, убытки влево от нуля,
+  // прибыль вправо. Высота растёт с числом позиций — фикс 300px из
+  // .chart-wrapper делился бы на все строки; при возврате к десктопу
+  // inline-высота снимается, снова действует CSS.
+  const mobile = isPortfolioMobile();
+  const barWrapper = document.getElementById('portfolio-bar-chart').parentElement;
+  if (barWrapper) {
+    barWrapper.style.height = mobile ? `${mobileBarChartHeight(positions.length)}px` : '';
+  }
+
   portfolioBarChart = new Chart(ctx, {
     type: 'bar',
     data: {
@@ -407,14 +531,23 @@ function renderBarChart(positions) {
         data: pnlValues,
         backgroundColor: colors, // Теперь переменная colors существует
         borderColor: colors,
-        borderWidth: 1
+        borderWidth: 1,
+        // Горизонтальный вариант: 1–3 позиции не должны вырастать в «брёвна»
+        ...(mobile ? { maxBarThickness: 28 } : {})
       }]
     },
     options: {
       responsive: true,
       maintainAspectRatio: false,
+      // Палец попадает в холст грубее курсора: подсказка ловится по всей
+      // строке позиции, а не только по самому столбцу (при почти нулевом P&L
+      // столбец длиной в пару пикселей — иначе его не выбрать)
+      ...(mobile ? { indexAxis: 'y', interaction: { mode: 'index', intersect: false } } : {}),
       plugins: {
         legend: {
+          // Одиночная легенда «P&L (₽)» дублирует заголовок карточки — на
+          // телефоне убираем: высота экрана дороже
+          ...(mobile ? { display: false } : {}),
           labels: { color: th.text }
         },
         tooltip: {
@@ -425,14 +558,27 @@ function renderBarChart(positions) {
           borderWidth: 1,
           callbacks: {
             label: function(context) {
-              const value = context.parsed.y;
+              // Положенная набок диаграмма (indexAxis 'y') несёт значение
+              // в parsed.x, а не в parsed.y
+              const value = mobile ? context.parsed.x : context.parsed.y;
               const sign = value >= 0 ? '+' : '';
               return `${sign}${value.toFixed(2)} ₽`;
             }
           }
         }
       },
-      scales: {
+      scales: mobile ? {
+        // Оси меняются ролями: значения — по X (с разделителями разрядов),
+        // тикеры — по Y
+        x: {
+          grid: { color: th.grid },
+          ticks: { color: th.muted, callback: (value) => formatPriceAuto(value) }
+        },
+        y: {
+          grid: { display: false },
+          ticks: { color: th.muted }
+        }
+      } : {
         y: {
           grid: { color: th.grid },
           ticks: { color: th.muted }
@@ -444,6 +590,14 @@ function renderBarChart(positions) {
       }
     }
   });
+}
+
+// Высота горизонтальной диаграммы P&L (мобильный слой): 30px на позицию +
+// поля под оси и отступы. Минимум — чтобы 1–2 позиции не выглядели
+// приплюснутыми, максимум — чтобы длинный портфель не растягивал карточку на
+// несколько экранов (дальше столбцы просто становятся тоньше)
+function mobileBarChartHeight(count) {
+  return Math.round(Math.min(560, Math.max(220, count * 30 + 56)));
 }
 
 // Модальные окна (P7: нативные <dialog>): открытие через openModal —
