@@ -105,8 +105,10 @@ ENERGY_SECTORS = (
 
 # Исключения из общего блока: у электрогенерации нет строк без источников
 # (FCF/акцию, P/FCF, Доходность FCF, CAPEX/Выручка, R&D/CAPEX, Долг/EBITDA,
-# див. доход (ао), Дивиденды/прибыль, EV, EV/EBITDA, BV/акцию, Рентаб.
-# EBITDA); у Сургутнефтегаза — EBITDA-строки.
+# див. доход (ао), Дивиденды/прибыль, EV, EV/EBITDA, Баланс-стоимость,
+# BV/акцию, Рентаб. EBITDA, Чистая рентаб.); у нефтегаза — FCF/акцию,
+# Дивиденды/прибыль, див. доход (ао), Доходность FCF, CAPEX/Выручка,
+# R&D/CAPEX, BV/акцию и EV/EBITDA; у Сургутнефтегаза — EBITDA-строки.
 GENERATION_WITHOUT = (
     "fcf_per_share",
     "p_fcf",
@@ -118,46 +120,59 @@ GENERATION_WITHOUT = (
     "dividend_payout",
     "ev",
     "ev_ebitda",
+    "book_value",
     "bv_per_share",
     "ebitda_margin",
+    "net_margin",
+)
+OILGAS_WITHOUT = (
+    "fcf_per_share",
+    "dividend_payout",
+    "div_income",
+    "fcf_yield",
+    "capex_revenue",
+    "rd_capex",
+    "bv_per_share",
+    "ev_ebitda",
 )
 SURGUT_WITHOUT = ("ebitda", "ev_ebitda")
 
 for sector in ENERGY_SECTORS:
     keys = catalog_keys(sector)
-    without = set(GENERATION_WITHOUT if sector == svc.SECTOR_ENERGY_GENERATION
-                  else SURGUT_WITHOUT if sector == svc.SECTOR_ENERGY_SURGUT
-                  else ())
+    if sector == svc.SECTOR_ENERGY_GENERATION:
+        without = GENERATION_WITHOUT
+    elif sector == svc.SECTOR_ENERGY_OILGAS:
+        without = OILGAS_WITHOUT
+    else:
+        without = SURGUT_WITHOUT
     expected = [key for key in ENERGY_COMMON_KEYS if key not in without]
     missing = [key for key in expected if key not in keys]
     check(not missing, f"{sector}: общий блок энергетики на месте ({missing})")
     extra = [key for key in without if key in keys]
     check(not extra, f"{sector}: строки-исключения убраны ({extra})")
 
-# EBITDA и EV/EBITDA: у генерации осталась только EBITDA (EV/EBITDA убрана),
-# у нефтегаза — обе строки, у Сургутнефтегаза — ни одной.
+# EBITDA и EV/EBITDA: у генерации и нефтегаза осталась только EBITDA
+# (EV/EBITDA убрана), у Сургутнефтегаза — ни одной.
 check("ebitda" in catalog_keys(svc.SECTOR_ENERGY_GENERATION)
       and "ev_ebitda" not in catalog_keys(svc.SECTOR_ENERGY_GENERATION),
       "генерация: EBITDA осталась, EV/EBITDA убрана")
 check("ebitda" in catalog_keys(svc.SECTOR_ENERGY_OILGAS)
-      and "ev_ebitda" in catalog_keys(svc.SECTOR_ENERGY_OILGAS),
-      "нефтегаз: строки EBITDA и EV/EBITDA на месте")
+      and "ev_ebitda" not in catalog_keys(svc.SECTOR_ENERGY_OILGAS),
+      "нефтегаз: EBITDA осталась, EV/EBITDA убрана")
 surgut_keys = catalog_keys(svc.SECTOR_ENERGY_SURGUT)
 check("ebitda" not in surgut_keys and "ev_ebitda" not in surgut_keys,
       "Сургутнефтегаз: строки EBITDA и EV/EBITDA убраны")
 
-# У генерации остаются строки без источников, не попавшие в исключения.
+# У генерации остаются строки, не попавшие в исключения.
 generation_keys = catalog_keys(svc.SECTOR_ENERGY_GENERATION)
-for key in ("fcf", "eps", "market_cap", "book_value", "net_margin",
+for key in ("fcf", "eps", "market_cap",
             "roe", "roa", "pe", "ps", "pb"):
     check(key in generation_keys,
           f"генерация: строка «{key}» осталась в общем блоке")
 
-# Подписи новых общих строк — по таблице энергетики.
+# Подписи оставшихся общих строк — по таблице нефтегаза.
 labels = catalog_labels(svc.SECTOR_ENERGY_OILGAS)
-for label in ("FCF/акцию", "Баланс-стоимость", "BV/акцию", "P/FCF",
-              "CAPEX/Выручка", "Доходность FCF", "R&D/CAPEX",
-              "Чистые активы", "Див. доход (ао)", "Дивиденды/прибыль"):
+for label in ("Баланс-стоимость", "P/FCF", "Чистые активы"):
     check(label in labels, f"нефтегаз: строка «{label}»")
 
 # У подгрупп все строки обязательные — показываются даже без данных.
@@ -199,13 +214,17 @@ for absent in ("capacity_factor", "power_lines_length"):
     check(absent not in generation_keys,
           f"электрогенерация: строка «{absent}» убрана из шаблона")
 
-for sector in (svc.SECTOR_ENERGY_OILGAS, svc.SECTOR_ENERGY_SURGUT):
-    keys = catalog_keys(sector)
-    labels = catalog_labels(sector)
-    check(keys[:len(OILGAS_KEYS)] == list(OILGAS_KEYS),
-          f"{sector}: натуральные показатели нефтегаза в начале таблицы")
-    for label in OILGAS_LABELS:
-        check(label in labels, f"{sector}: строка «{label}»")
+# Натуральные показатели нефтегаза: у подгруппы из шаблона убраны
+# (статьи продолжают распознаваться), у Сургутнефтегаза — на месте.
+for absent in OILGAS_KEYS:
+    check(absent not in catalog_keys(svc.SECTOR_ENERGY_OILGAS),
+          f"нефтегаз: строка «{absent}» убрана из шаблона")
+surgut_keys = catalog_keys(svc.SECTOR_ENERGY_SURGUT)
+surgut_labels = catalog_labels(svc.SECTOR_ENERGY_SURGUT)
+check(surgut_keys[:len(OILGAS_KEYS)] == list(OILGAS_KEYS),
+      "Сургутнефтегаз: натуральные показатели нефтегаза в начале таблицы")
+for label in OILGAS_LABELS:
+    check(label in surgut_labels, f"Сургутнефтегаз: строка «{label}»")
 
 # Натуральные строки в группе «Натуральные показатели».
 for row in svc.metrics_catalog(svc.SECTOR_ENERGY_GENERATION)[:len(GENERATION_KEYS)]:

@@ -147,6 +147,10 @@ _UNITS_RE = re.compile(
 _UNITS_FALLBACK_RE = re.compile(r"\b(?:млн|млрд|тыс\.?)\s*руб", re.IGNORECASE)
 _NUMERIC_RE = re.compile(r"^[([]?[-−–]?\d[\d\s\u00a0'’.,]*[)\]]?$")
 _DIGIT_RE = re.compile(r"\d")
+# Пунктуация, вставленная OCR внутрь слова («сред,ств» вместо «средств»):
+# запятая или точка между двумя буквами. Числа («1,5») не задеваются —
+# вокруг цифр, не букв.
+_INTRA_WORD_NOISE_RE = re.compile(r"(?<=[а-яёa-z])[,.](?=[а-яёa-z])")
 _YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
 _FOOTER_RE = re.compile(r"^(?:\d{1,3}|стр\.\s*\d+|page\s*\d+)$", re.IGNORECASE)
 # Подписи и примечание под таблицей: после них данных уже нет, а номер
@@ -349,8 +353,15 @@ def _finish(token: dict) -> dict:
     return token
 
 
-def _page_text(lines: list[Line]) -> tuple[str, list[tuple[int, int, int]]]:
-    """Текст страницы одной строкой + карта (начало, конец, номер строки)."""
+def _page_text(
+    lines: list[Line], denoise: bool = False,
+) -> tuple[str, list[tuple[int, int, int]]]:
+    """Текст страницы одной строкой + карта (начало, конец, номер строки).
+
+    denoise=True убирает запятые и точки между буквами одного слова —
+    мусор OCR («сред,ств»); позиции пересчитаны по очищенному тексту,
+    поэтому _line_at продолжает указывать на верную строку.
+    """
     parts: list[str] = []
     spans: list[tuple[int, int, int]] = []
     pos = 0
@@ -358,6 +369,8 @@ def _page_text(lines: list[Line]) -> tuple[str, list[tuple[int, int, int]]]:
         text = line.text
         if not text:
             continue
+        if denoise:
+            text = _INTRA_WORD_NOISE_RE.sub("", text)
         spans.append((pos, pos + len(text), idx))
         parts.append(text)
         pos += len(text) + 1
@@ -386,7 +399,9 @@ def _is_toc_page(lines: list[Line]) -> bool:
     return any(_TOC_TITLE_RE.match(line.text) for line in lines)
 
 
-def _find_heading(lines: list[Line], pattern: re.Pattern) -> Optional[int]:
+def _find_heading(
+    lines: list[Line], pattern: re.Pattern, denoise: bool = False,
+) -> Optional[int]:
     """Индекс строки, в которой заканчивается заголовок таблицы.
 
     Заголовки в отчётности переносятся на 2–3 строки, поэтому ищем по
@@ -394,8 +409,12 @@ def _find_heading(lines: list[Line], pattern: re.Pattern) -> Optional[int]:
     названия всех таблиц встречаются до самих таблиц. Из нескольких
     совпадений берём то, под которым больше чисел (настоящая таблица,
     а не упоминание в сноске).
+
+    denoise=True — второй проход по тексту с убранной пунктуацией между
+    буквами: OCR вставляет ее внутрь слова («денежных сред,ств» в ОДДС
+    Газпрома 6м2026) и строгий паттерн названия не находит.
     """
-    text, spans = _page_text(lines)
+    text, spans = _page_text(lines, denoise=denoise)
     if not text or _is_toc_page(lines):
         return None
     # Оглавление без слова «Содержание»: несколько строк с точками-выносками.
@@ -1555,6 +1574,11 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
                 continue
             heading_idx = _find_heading(lines, pattern)
             if heading_idx is None:
+                # Второй проход с очисткой внутрисловной пунктуации:
+                # OCR-мусор в заголовке («денежных сред,ств») ломал
+                # строгий паттерн, и таблица целиком выпадала из разбора.
+                heading_idx = _find_heading(lines, pattern, denoise=True)
+            if heading_idx is None:
                 continue
             table = _parse_table(
                 lines, heading_idx, page_idx + 1, definition,
@@ -1921,6 +1945,61 @@ def get_document_file(report_id: int) -> Optional[dict]:
             "filename": row.filename,
             "data": bytes(row.file_data),
             "content_type": content_type,
+        }
+
+
+def rebuild_columns(ticker: Optional[str] = None) -> dict:
+    """Пересборка columns_json из сохранённых tables_json.
+
+    tables_json в БД — исходник распознанных таблиц, columns_json —
+    производный кэш колонок периодов (шаблоны строк, формулы производных,
+    чинилки OCR). Пересборка применяет актуальную логику разбора к старым
+    загрузкам без повторной отправки файлов. Без тикера пересобираются
+    все загрузки, с тикером («GAZP» или «MOEX:GAZP») — только его.
+
+    Колонки годов, которые текущая сборка уже не создает (сравнительные
+    2025 у загрузок старее отказа от них), сохраняются из прежнего кэша —
+    те же «extras», что возвращает _columns_for_document при чтении:
+    обновление кэша не должно убирать данные, которые пользователь видит.
+    """
+    symbol = None
+    if ticker and str(ticker).strip():
+        symbol = report_metrics_service.canonical_symbol(ticker)
+        if not symbol:
+            return {"rebuilt": 0, "changed": 0, "ids": [], "ticker": ticker}
+    with get_session() as db:
+        query = db.query(ReportDocument)
+        if symbol:
+            query = query.filter(ReportDocument.ticker == symbol)
+        rows = query.order_by(ReportDocument.id.asc()).all()
+        changed_ids: list[int] = []
+        for row in rows:
+            try:
+                tables = json.loads(row.tables_json or "[]")
+                stored = json.loads(row.columns_json or "[]")
+            except ValueError:
+                continue  # битый JSON не чинится пересборкой — только перезагрузкой
+            if not isinstance(tables, list) or not tables:
+                continue
+            columns = report_metrics_service.build_columns(tables)
+            if columns:
+                years = {int(column.get("year") or 0) for column in columns}
+                extras = [
+                    column for column in stored
+                    if isinstance(column, dict)
+                    and int(column.get("year") or 0) not in years
+                ]
+                columns = columns + extras
+            payload = json.dumps(columns, ensure_ascii=False)
+            if payload != (row.columns_json or ""):
+                row.columns_json = payload
+                changed_ids.append(row.id)
+        db.commit()
+        return {
+            "rebuilt": len(rows),
+            "changed": len(changed_ids),
+            "ids": changed_ids,
+            "ticker": symbol,
         }
 
 

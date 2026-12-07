@@ -415,6 +415,22 @@ async def delete_reports_batch(payload: schemas.ReportsDeleteBatch):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/api/reports/rebuild-columns")
+async def rebuild_report_columns(payload: schemas.ReportsRebuild):
+    """Пересборка колонок периодов из сохранённых таблиц загрузок.
+
+    Применяет актуальную логику разбора (шаблоны строк, формулы
+    производных, чинилки OCR) к columns_json старых загрузок без
+    повторной отправки файлов. Без тикера пересобирается всё.
+    """
+    try:
+        return await run_in_threadpool(
+            reports_service.rebuild_columns, payload.ticker,
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
 @app.delete("/api/reports/{report_id}")
 async def delete_report(report_id: int):
     """Удаление загрузки из истории (вместе с распознанными таблицами)."""
