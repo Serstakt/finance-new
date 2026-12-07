@@ -531,7 +531,9 @@ METRICS = (
     MetricDef(
         "cash", "Денежные средства", UNIT_MONEY, GROUP_BALANCE, "balance",
         patterns=(
-            r"^денежн\w* средства и .*эквивалент",
+            # «…и их э квиваленты» (Газпром 6м2026): OCR рвёт слово
+            # «эквиваленты» внутри — ищем корень без первой буквы.
+            r"^денежн\w* средства и .*квивалент",
             # ВТБ: «Денежные средства и краткосрочные активы».
             r"^денежн\w* средства и краткосрочн\w* актив",
             r"^денежн\w* средства$",
@@ -958,7 +960,8 @@ FIN_ONLY_METRICS = (
     MetricDef(
         "ev", "EV", UNIT_MONEY, GROUP_RATIOS, "any",
         core=True,
-        hint="EV = капитализация + чистый долг; пока только из отчёта.",
+        hint="EV = текущая капитализация + чистый долг колонки; значение "
+             "из отчёта, если строка там была, приоритетнее.",
     ),
     MetricDef(
         "div_income", "Див. доход (ао)", UNIT_PERCENT, GROUP_RATIOS, "any",
@@ -2282,13 +2285,15 @@ FIN_HOLDING_TEMPLATE = (
 # ШАБЛОНЫ ПОДГРУПП ЭНЕРГЕТИКИ
 # =============================================================================
 # Состав каждой таблицы = натуральные показатели подгруппы (по типу
-# бизнеса: электрогенерация, нефтегаз) + общий блок энергетики — порядок
-# строк по колонке «Общие показатели»: выручка → опер. прибыль → EBITDA →
-# чистая прибыль → опер. ДП → CAPEX → FCF → FCF/акцию → EPS → активы →
+# бизнеса — теперь только у электрогенерации) + общий блок энергетики —
+# порядок строк по колонке «Общие показатели»: выручка → опер. прибыль →
+# EBITDA → чистая прибыль → опер. ДП → CAPEX → FCF → FCF/акцию → EPS → активы →
 # чистые активы → долг → чистый долг → капитализация → EV → EV/EBITDA →
 # баланс-стоимость → BV/акцию → рентаб. EBITDA → чистая рентаб. → ROE →
 # ROA → P/E → P/FCF → P/S → P/BV → R&D/CAPEX → CAPEX/Выручка → доходность
 # FCF → див. доход (ао) → дивиденды/прибыль → амортизация → опер. расходы.
+# Каждая подгруппа исключает из общего блока свою часть строк
+# (_ENERGY_GENERATION_WITHOUT / _ENERGY_OILGAS_WITHOUT).
 # В общий блок вплетены строки default-каталога, которых в списке нет:
 # «Чистая прибыль», «Процентные расходы», расшифровка долга (долго- и
 # краткосрочные обязательства), «Денежные средства», «Долг / EBITDA».
@@ -2343,8 +2348,8 @@ _ENERGY_WITHOUT_EBITDA = frozenset({"ebitda", "ev_ebitda"})
 # Электрогенерация: из общего блока выпадают строки, у которых у
 # генерирующих компаний источников нет (FCF/акцию, P/FCF, Доходность FCF,
 # CAPEX/Выручка, R&D/CAPEX, Долг / EBITDA, див. доход (ао),
-# Дивиденды/прибыль, EV, EV/EBITDA, BV/акцию, Рентаб. EBITDA) — у нефтегаза
-# они остаются.
+# Дивиденды/прибыль, EV, EV/EBITDA, BV/акцию, Рентаб. EBITDA), а также
+# Баланс-стоимость и Чистая рентабельность — у нефтегаза эти две остаются.
 _ENERGY_GENERATION_WITHOUT = frozenset({
     "fcf_per_share",
     "p_fcf",
@@ -2356,8 +2361,24 @@ _ENERGY_GENERATION_WITHOUT = frozenset({
     "dividend_payout",
     "ev",
     "ev_ebitda",
+    "book_value",
     "bv_per_share",
     "ebitda_margin",
+    "net_margin",
+})
+
+# Нефтегаз: из общего блока выпадают строки FCF/акцию, Дивиденды/прибыль,
+# див. доход (ао), Доходность FCF, CAPEX/Выручка, R&D/CAPEX, BV/акцию
+# и EV/EBITDA.
+_ENERGY_OILGAS_WITHOUT = frozenset({
+    "fcf_per_share",
+    "dividend_payout",
+    "div_income",
+    "fcf_yield",
+    "capex_revenue",
+    "rd_capex",
+    "bv_per_share",
+    "ev_ebitda",
 })
 
 ENERGY_GENERATION_TEMPLATE = (
@@ -2379,14 +2400,14 @@ ENERGY_GENERATION_TEMPLATE = (
 )
 
 ENERGY_OILGAS_TEMPLATE = (
-    # Натуральные показатели нефтегаза (добыча нефти — Газпром, Новатэк,
-    # СИБУР, Роснефть; переработка — Газпром, ЛУКОЙЛ, СИБУР; добыча газа —
-    # Газпром, Новатэк, Роснефть; подгруппа общая).
-    "oil_production",
-    "oil_refining",
-    "gas_production",
-    # Общий блок энергетики.
-    *_ENERGY_COMMON_KEYS,
+    # Натуральные показатели нефтегаза (добыча нефти, переработка нефти,
+    # добыча газа) в строках подгруппы не выводятся; статьи и справочник
+    # сохраняются — строки можно вернуть в шаблон, когда понадобится.
+    # Общий блок энергетики без строк-исключений.
+    *(
+        key for key in _ENERGY_COMMON_KEYS
+        if key not in _ENERGY_OILGAS_WITHOUT
+    ),
 )
 
 ENERGY_SURGUT_TEMPLATE = (
@@ -2595,10 +2616,12 @@ def _parse_number(raw: object) -> Optional[float]:
         .replace("−", "-").replace("–", "-")
     )
     # OCR теряет запятую в дробной части («39 095 9» вместо «39 095,9»,
-    # итог активов ВТБ 9м2026): хвост из одной цифры после тысячных групп
-    # — десятичная часть без запятой. Легитимное число так не выглядит:
-    # последняя группа из одной цифры в тысячном формате не встречается.
-    lost_comma = re.fullmatch(r"(\d{1,3}(?: \d{3})*) (\d)", text)
+    # итог активов ВТБ 9м2026; «19 737 404 18» вместо «19 737 404» с
+    # приклеенной первой цифрой сравнительной колонки — итог капитала
+    # Газпрома 6м2026): хвост из одной-двух цифр после тысячных групп —
+    # потерянная запятая. Легитимное число так не выглядит: последняя
+    # группа из 1–2 цифр в тысячном формате не встречается.
+    lost_comma = re.fullmatch(r"(\d{1,3}(?: \d{3})*) (\d{1,2})", text)
     if lost_comma:
         text = f"{lost_comma.group(1)}.{lost_comma.group(2)}"
     # Тот же случай без пробела перед дробной частью: последняя группа
@@ -2951,6 +2974,11 @@ def table_columns(table: dict) -> list[tuple[int, str]]:
 
 def _match_priority(metric: MetricDef, label: str) -> Optional[int]:
     value = _norm(label)
+    # Номер примечания, приклеенный OCR к названию статьи («19 Финансовые
+    # расходы», «18 Операционные расходы» Газпрома 6м/9м2026): 1–2 цифры
+    # перед названием — номер сноски, не часть статьи. Коды строк РСБУ
+    # длиннее (4 цифры) — не задеваются.
+    value = re.sub(r"^\d{1,2}\s+", "", value)
     for priority, pattern in enumerate(metric.patterns):
         if re.search(pattern, value):
             return priority
@@ -3347,6 +3375,11 @@ def _derive_quarter_flows(ordered: list[dict]) -> None:
                 changed = True
             if changed:
                 _rederive_flow_cells(values)
+                # Потоки появились после финализации колонок (дельты
+                # накопленных периодов) — производные от них (Рентаб.
+                # EBITDA, Долг / EBITDA, CAPEX/Выручка) не успели
+                # посчитаться при сборе: досчитываем.
+                _derive_column(values, str(column.get("kind") or ""))
 
 
 def _derive_column(values: dict, kind: str = "") -> None:
@@ -3421,6 +3454,29 @@ def _derive_column(values: dict, kind: str = "") -> None:
         if equity:
             values["book_value"] = dict(equity)
 
+    # «Чистая прибыль» разорвана OCR (Совкомбанк 3м2026: «отчетный» +
+    # раздел «Прибыль за период»; Газпром 6м2026: «П[!ибыль за Пе(!ИОд)») —
+    # выводим из тождества отчета: прибыль до налога − налог на прибыль
+    # (оба по модулю). Заполняются обе строки: банковский шаблон показывает
+    # net_profit_total, общий — net_profit. Восстановление — ДО блоков
+    # маржинальности ниже: иначе Газпром 6м2026 получает прибыль (557,2)
+    # без «Чистой рентабельности» — она считается раньше, чем появляется
+    # восстановленная прибыль.
+    pretax = values.get("profit_before_tax")
+    income_tax = values.get("income_tax")
+    if (
+        pretax and income_tax
+        and _same_unit(pretax, income_tax)
+    ):
+        if "net_profit_total" not in values:
+            values["net_profit_total"] = {
+                "v": round(pretax["v"] - income_tax["v"], 6),
+                "u": pretax["u"],
+            }
+        if "net_profit" not in values:
+            values["net_profit"] = dict(values["net_profit_total"])
+            net_profit = values["net_profit"]
+
     if ebitda and revenue and _same_unit(ebitda, revenue) and revenue["v"]:
         values["ebitda_margin"] = {
             "v": round(ebitda["v"] / revenue["v"] * 100, 4), "u": "pct",
@@ -3464,25 +3520,6 @@ def _derive_column(values: dict, kind: str = "") -> None:
     opex = values.get("operating_expenses")
     noi = values.get("net_operating_income")
 
-    # «Чистая прибыль» разорвана OCR (Совкомбанк 3м2026: «отчетный» +
-    # раздел «Прибыль за период»; Газпром 6м2026: «П[!ибыль за Пе(!ИОд)») —
-    # выводим из тождества отчета: прибыль до налога − налог на прибыль
-    # (оба по модулю). Заполняются обе строки: банковский шаблон показывает
-    # net_profit_total, общий — net_profit.
-    pretax = values.get("profit_before_tax")
-    income_tax = values.get("income_tax")
-    if (
-        pretax and income_tax
-        and _same_unit(pretax, income_tax)
-    ):
-        if "net_profit_total" not in values:
-            values["net_profit_total"] = {
-                "v": round(pretax["v"] - income_tax["v"], 6),
-                "u": pretax["u"],
-            }
-            net_total = values["net_profit_total"]
-        if "net_profit" not in values:
-            values["net_profit"] = dict(values["net_profit_total"])
     if noi is None:
         # Нет строки «Чистый операционный доход» (сжатые ОПиУ) — оценка
         # до резервов: операционные доходы (после резервов) + резервы +
@@ -3587,7 +3624,10 @@ def _stitch_ocr_wrapped_labels(tables: list[dict]) -> None:
       «Итого» + «активы» в балансе поднимает приоритет строки итога,
       а у OCR-сканов у таких строк бывают обрезанные числа — мусорное
       значение перебивало корректное «Итого капитал и обязательства»
-      (Совкомбанк 9м2026).
+      (Совкомбанк 9м2026);
+    * сдвиг ячеек: подпись EPS получила ячейки соседней строки, а значения
+      EPS — в следующей строке-единицах «(в российских рублях)»
+      (Газпром 9м2026) — только для небалансовых таблиц.
     """
     for table in tables:
         if not isinstance(table, dict):
@@ -3622,6 +3662,44 @@ def _stitch_ocr_wrapped_labels(tables: list[dict]) -> None:
                     )
                     row["label"] = ""
                     merged_any = True
+            # Сдвиг ячеек OCR-скана: подпись EPS получила ячейки соседней
+            # строки («Совокупный доход за период»), а сами значения EPS
+            # ушли в следующую строку-единицы «(в российских рублях)»
+            # (Газпром 9м2026). Признаки: у EPS-строки целые тысячи
+            # (значения не по акцию), у строки-единиц — малые значения
+            # с дробной частью. Тогда подпись дотягивается хвостом,
+            # значения берутся от строки-единиц, сама она опустошается.
+            for i in range(len(rows) - 1):
+                cur, nxt = rows[i], rows[i + 1]
+                cur_label = str(cur.get("label") or "")
+                nxt_label = str(nxt.get("label") or "")
+                cur_cells = [c for c in (cur.get("cells") or [])
+                             if str(c or "").strip()]
+                nxt_cells = [c for c in (nxt.get("cells") or [])
+                             if str(c or "").strip()]
+                if not cur_cells or not nxt_cells:
+                    continue
+                if "на акцию" not in cur_label.lower():
+                    continue
+                if not re.match(r"^\(в\b", nxt_label.strip()) \
+                        or "рубл" not in nxt_label.lower():
+                    continue
+                cur_vals = [_parse_number(c) for c in cur_cells]
+                nxt_vals = [_parse_number(c) for c in nxt_cells]
+                if (None in cur_vals or None in nxt_vals
+                        or not all(abs(v) >= 1000 for v in cur_vals)
+                        or not all(abs(v) < 1000 for v in nxt_vals)):
+                    continue
+                if not any(re.search(r"[.,]", str(c)) for c in nxt_cells):
+                    continue
+                cur["label"] = " ".join(
+                    part for part in (cur_label.strip(), nxt_label.strip())
+                    if part
+                )
+                cur["cells"] = nxt_cells
+                nxt["label"] = ""
+                nxt["cells"] = []
+                merged_any = True
         if merged_any:
             table["rows"] = [
                 row for row in rows if str(row.get("label") or "").strip()

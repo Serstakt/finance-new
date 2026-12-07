@@ -19,6 +19,8 @@
 //   POST   /api/reports/upload (file,ticker) -> разбор и добавление колонок
 //   GET    /api/reports/{id}                 -> исходные таблицы одного файла
 //   DELETE /api/reports/{id}                 -> удалить загрузку
+//   POST   /api/reports/rebuild-columns      -> пересобрать колонки периодов
+//          из сохранённых таблиц (тело {ticker}; пустой тикер — все бумаги)
 //
 // Рендер в духе остального vanilla-JS проекта (ср. js/futoi.js): без
 // фреймворков, разметка собирается строками, все тексты экранируются.
@@ -239,6 +241,12 @@
       const equity = pick('equity');
       if (equity && equity.v !== 0) return { v: capBn / equity.v, u: 'x' };
       return null;
+    }
+    if (metricKey === 'ev') {
+      // EV = текущая капитализация + чистый долг колонки; без чистого
+      // долга EV ≈ капитализация. Тот же принцип, что у EV/EBITDA ниже.
+      const netDebt = pick('net_debt');
+      return { v: capBn + (netDebt ? netDebt.v : 0), u: 'bn' };
     }
     if (metricKey === 'ev_ebitda') {
       const ebitda = pick('ebitda');
@@ -709,10 +717,14 @@
     const allSelected = docs.length > 0 && selectedCount === docs.length;
 
     const headRight = docs.length
-      ? `<label class="reports-docs-all" title="Отметить все документы">
-           <input type="checkbox" data-docs-select-all="1"${allSelected ? ' checked' : ''}>
-           Все
-         </label>`
+      ? `<div class="reports-docs-head-actions">
+           <label class="reports-docs-all" title="Отметить все документы">
+             <input type="checkbox" data-docs-select-all="1"${allSelected ? ' checked' : ''}>
+             Все
+           </label>
+           <button class="reports-doc-btn" type="button" data-docs-rebuild="1"
+                   title="Пересобрать колонки периодов из сохранённых таблиц загрузок — применяет исправления разбора к старым файлам без повторной загрузки">Пересобрать</button>
+         </div>`
       : '';
     const bulk = selectedCount
       ? `<div class="reports-docs-bulk">
@@ -1071,6 +1083,41 @@
     }
   }
 
+  // Пересборка колонок периодов из сохранённых таблиц загрузок
+  // (POST /api/reports/rebuild-columns): актуальные чинилки разбора и
+  // формулы производных применяются к старым загрузкам без повторной
+  // отправки файлов. Пересобирается выбранная компания; разбор быстрый
+  // (без OCR), но файлов может быть много — таймаут с запасом.
+  async function rebuildColumns() {
+    try {
+      const data = await requestJson(
+        `${API}/api/reports/rebuild-columns`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ticker: state.selected || '' }),
+        },
+        120000,
+      );
+      const rebuilt = (data && data.rebuilt) || 0;
+      const changed = (data && data.changed) || 0;
+      window.showToast && window.showToast(
+        changed
+          ? `Пересобрано загрузок: ${rebuilt}, обновлено: ${changed}`
+          : `Пересобрано загрузок: ${rebuilt}, изменений нет`,
+        'success',
+      );
+      if (changed) {
+        state.openDoc = null;
+        await refreshAll();
+      }
+    } catch (err) {
+      window.showToast && window.showToast(
+        'Не удалось пересобрать колонки: ' + err.message, 'error', 9000,
+      );
+    }
+  }
+
   async function deleteDocument(id, filename) {
     if (!window.confirm(`Удалить «${filename}» из отчётов компании?`)) return;
     try {
@@ -1254,6 +1301,10 @@
         const docsBulkDelete = event.target.closest('[data-docs-delete]');
         if (docsBulkDelete) {
           deleteDocuments([...state.selectedDocs]);
+          return;
+        }
+        if (event.target.closest('[data-docs-rebuild]')) {
+          rebuildColumns();
           return;
         }
         if (event.target.closest('[data-docs-clear]')) {

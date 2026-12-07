@@ -4534,6 +4534,11 @@ dialog.modal-overlay::backdrop {
   color: var(--text-2);
 }
 .reports-docs-head span { color: var(--muted); font-weight: 500; }
+.reports-docs-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
 .reports-doc-list { display: flex; flex-direction: column; }
 .reports-doc {
   display: flex;

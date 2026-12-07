@@ -252,3 +252,11 @@ class NotificationTest(BaseModel):
 class ReportsDeleteBatch(BaseModel):
     """Тело POST /api/reports/delete-batch — id загрузок к удалению."""
     ids: List[int]
+
+
+class ReportsRebuild(BaseModel):
+    """Тело POST /api/reports/rebuild-columns — тикер или пустая строка.
+
+    Пустой тикер = пересобрать загрузки всех бумаг.
+    """
+    ticker: str = ""

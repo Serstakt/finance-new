@@ -1496,6 +1496,177 @@ eps_cols = svc.build_columns([eps_table])
 check(eps_cols[-1]["values"].get("eps") == {"v": 0.0841, "u": "share"},
       "EPS собирается за пустой секцией-переносом названия")
 
+# =============================================================================
+# OCR-повреждения Газпрома 6м/9м2026 (насквозь по tables_json старых
+# загрузок — то же, что _columns_for_document делает на живой пересборке).
+# =============================================================================
+
+# «Итого капитал»: OCR приклеил к числу первую цифру сравнительной колонки
+# («19 737 404» + «18 893 689» → «19 737 404 18») — двухзначный хвост
+# трактуется как потерянная запятая, а не конкатенация всех цифр.
+check(svc._parse_number("19 737 404 18") == 19737404.18,
+      "двухзначный хвост после тысячных групп — потерянная запятая")
+check(svc._parse_number("1 234 567") == 1234567.0,
+      "легитимные тысячные группы не задеты")
+check(svc._parse_number("39 095 9") == 39095.9,
+      "однозначный хвост — по-прежнему потерянная запятая")
+
+# Номер примечания, приклеенный к названию статьи, не мешает сопоставлению.
+check(svc._match_priority(svc.METRICS_BY_KEY["interest_expense"],
+                          "19 Финансовые расходы") is not None,
+      "«19 Финансовые расходы» — процентные расходы")
+check(svc._match_priority(svc.METRICS_BY_KEY["revenue"],
+                          "17 Выручка от продаж") is not None,
+      "«17 Выручка от продаж» — выручка")
+check(svc._match_priority(svc.METRICS_BY_KEY["interest_expense"],
+                          "Финансовые расходы") is not None,
+      "«Финансовые расходы» без номера не сломан")
+
+# Разрыв слова внутри названия баланса («э квиваленты»).
+check(svc._match_priority(svc.METRICS_BY_KEY["cash"],
+                          "Денежные средства и их э квиваленты") is not None,
+      "«Денежные средства и их э квиваленты» — денежные средства")
+check(svc._match_priority(svc.METRICS_BY_KEY["cash"],
+                          "Денежные средства и их эквиваленты") is not None,
+      "«Денежные средства и их эквиваленты» без разрыва — на месте")
+
+# Газпром 6м2026: подпись прибыли разорвана OCR («П[!ибыль за Пе(!ИОд»),
+# прибыль восстанавливается тождеством ДО расчета маржинальности.
+gazp_6m_income = {
+    "key": "comprehensive",
+    "title": "Отчет о совокупном доходе",
+    "raw_title": "Консолидированный промежуточный сокращенный отчет "
+                 "о совокупном доходе",
+    "units": "(в миллионах российских рублей)",
+    "columns": ["Показатель", "За три месяца, 30 июня 2026",
+                "За шесть месяцев, 30 июня 2026"],
+    "rows": [
+        row("17 Выручка от продаж", ["2 502 777", "5 301 986"]),
+        row("19 Финансовые расходы", ["(98 717)", "(287 923)"]),
+        row("Прибыль до налогообложения", ["714 761", "1 309 753"]),
+        row("Налог на прибыль", ["(157 532)", "(376 869)"]),
+        row("П[!ибыль за Пе(!ИОд", ["557 229", "932 884"]),
+    ],
+}
+gazp_6m_balance = {
+    "key": "balance",
+    "title": "Бухгалтерский баланс",
+    "raw_title": "Консолидированный промежуточный сокращенный "
+                 "бухгалтерский баланс",
+    "units": "(в миллионах российских рублей)",
+    "columns": ["Показатель", "30 июня 2026", "31 декабря 2025"],
+    "rows": [
+        row("Денежные средства и их э квиваленты",
+            ["747 341", "633 190"]),
+        row("Итого капитал", ["19 737 404 18", "893 689"]),
+    ],
+}
+gazp_6m_cols = svc.build_columns([gazp_6m_income, gazp_6m_balance])
+q2_values = next((c["values"] for c in gazp_6m_cols
+                  if c["label"] == "2026Q2"), {})
+check(q2_values.get("net_margin") == {"v": 22.2644, "u": "pct"},
+      "Чистая рентабельность считается по восстановленной прибыли "
+      "(557 229 / 2 502 777)")
+check(q2_values.get("net_profit") == {"v": 557.229, "u": "bn"},
+      "Чистая прибыль восстановлена тождеством «до налог − налог»")
+check(q2_values.get("interest_expense") == {"v": 98.717, "u": "bn"},
+      "«19 Финансовые расходы» собирается в процентные расходы")
+check(q2_values.get("cash") == {"v": 747.341, "u": "bn"},
+      "«Денежные средства и их э квиваленты» собирается")
+check(q2_values.get("equity") == {"v": 19737.40418, "u": "bn"},
+      "«Итого капитал» со склеенной ячейкой не завышается в 100 раз")
+
+# Газпром 9м2026: подпись EPS получила ячейки «Совокупного дохода», сами
+# значения EPS — в следующей строке-единицах «(в российских рублях)».
+gazp_9m_eps = {
+    "key": "comprehensive",
+    "title": "Отчет о совокупном доходе",
+    "raw_title": "Консолидированный промежуточный сокращенный отчет "
+                 "о совокупном доходе",
+    "units": "(в миллионах российских рублей)",
+    "columns": ["Показатель", "За три месяца, 30 сентября 2026",
+                "За девять месяцев, 30 сентября 2026"],
+    "rows": [
+        row("Совокупный доход за период", ["288 122", "1 182 583"]),
+        row("Базовая и разводненная прибыль на акцию, приходящаяся "
+            "на долю акционеров ПАО «Газпром»",
+            ["288 122", "1 182 583"]),
+        row("(в российских рублях)", ["9,25", "44,22"]),
+    ],
+}
+gazp_9m_cols = svc.build_columns([gazp_9m_eps])
+q3_values = next((c["values"] for c in gazp_9m_cols
+                  if c["label"] == "2026Q3"), {})
+check(q3_values.get("eps") == {"v": 9.25, "u": "share"},
+      "EPS берется от строки-единиц, а не от чужих ячеек «Совокупного "
+      "дохода»")
+
+# =============================================================================
+# Пересборка columns_json из tables_json (reports_service.rebuild_columns):
+# устаревший кэш колонок обновляется без повторной загрузки файла.
+# =============================================================================
+from datetime import datetime
+
+from backend.services import reports_service as rs
+
+probe_table = {
+    "key": "income",
+    "title": "Отчет о прибылях и убытках",
+    "raw_title": "Отчет о прибылях и убытках",
+    "units": "(в миллионах российских рублей)",
+    "columns": ["Показатель", "За три месяца, 30 сентября 2026"],
+    "rows": [row("Выручка", ["1 000"])],
+}
+stale_columns = [{
+    "key": "2026-09-30:quarter", "label": "2026Q3", "full_label": "2026Q3",
+    "kind": "quarter", "year": 2026, "quarter": 3, "end": "2026-09-30",
+    "sort": 20260930, "values": {},
+}, {
+    # Сравнительная колонка 2025 у старой загрузки: текущая сборка таких
+    # не создает, но и пересборка кэша не должна их терять (те же
+    # «extras», что возвращает _columns_for_document при чтении).
+    "key": "2025-09-30:quarter", "label": "2025Q3", "full_label": "2025Q3",
+    "kind": "quarter", "year": 2025, "quarter": 3, "end": "2025-09-30",
+    "sort": 20250930, "values": {"revenue": {"v": 0.9, "u": "bn"}},
+}]
+probe_id = None
+try:
+    with rs.get_session() as db:
+        record = rs.ReportDocument(
+            filename="rebuild-check.zip", ticker="MOEX:REBUILDCHK",
+            period="2026 / 2025", pages=1,
+            tables_json=json.dumps([probe_table]),
+            columns_json=json.dumps(stale_columns),
+            notes_json="[]", file_data=None, file_kind="zip",
+            uploaded_at=datetime.utcnow(),
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        probe_id = record.id
+    result = rs.rebuild_columns("REBUILDCHK")
+    check(result["rebuilt"] == 1 and result["changed"] == 1
+          and result["ticker"] == "MOEX:REBUILDCHK",
+          "пересборка по тикеру: одна загрузка, кэш устарел")
+    with rs.get_session() as db:
+        fresh = json.loads(db.query(rs.ReportDocument)
+                           .filter(rs.ReportDocument.id == probe_id)
+                           .first().columns_json)
+    check(bool(fresh) and fresh[0]["values"].get("revenue") == {"v": 1.0, "u": "bn"},
+          "пересобранный кэш содержит показатели из таблиц")
+    kept_2025 = next((c for c in fresh if c.get("year") == 2025), None)
+    check(kept_2025 is not None
+          and kept_2025["values"].get("revenue") == {"v": 0.9, "u": "bn"},
+          "сравнительная колонка 2025 переживает пересборку кэша")
+    repeat = rs.rebuild_columns("REBUILDCHK")
+    check(repeat["changed"] == 0, "повторная пересборка — без изменений")
+    unknown = rs.rebuild_columns("NO_SUCHcompany!")
+    check(unknown["rebuilt"] == 0 and unknown["changed"] == 0,
+          "тикер без загрузок — ничего не пересобирается")
+finally:
+    if probe_id:
+        rs.delete_documents([probe_id])
+
 print()
 if failures:
     print(f"❌ Провалено проверок: {failures}")

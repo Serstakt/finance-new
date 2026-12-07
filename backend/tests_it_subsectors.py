@@ -324,7 +324,7 @@ bank_keys = catalog_keys(svc.SECTOR_BANK)
 check("net_interest_income" in bank_keys and "free_float" not in bank_keys,
       "банки: состав прежний, строки ИТ не проникают")
 energy_keys = catalog_keys(svc.SECTOR_ENERGY_OILGAS)
-check("oil_production" in energy_keys and "ebitdac" not in energy_keys,
+check("revenue" in energy_keys and "ebitdac" not in energy_keys,
       "энергетика: состав прежний, строки ИТ не проникают")
 fin_keys = catalog_keys(svc.SECTOR_INSURANCE)
 check("premiums_nonlife" in fin_keys and "ebitdac" not in fin_keys,
