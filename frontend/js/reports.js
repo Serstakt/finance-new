@@ -805,6 +805,12 @@
     if (detail.sector === 'energy_surgut') {
       subtitleParts.push('энергетика — Сургутнефтегаз (без EBITDA)');
     }
+    if (detail.sector === 'it_soft') subtitleParts.push('ИТ — софт');
+    if (detail.sector === 'it_platform') {
+      subtitleParts.push('ИТ — интернет-платформы');
+    }
+    if (detail.sector === 'it_telecom') subtitleParts.push('ИТ — телеком');
+    if (detail.sector === 'it_mining') subtitleParts.push('ИТ — майнинг');
     if (docs.length) subtitleParts.push(`документов: ${docs.length}`);
     if (columns.length) subtitleParts.push(`периодов: ${columns.length}`);
     if (!detail.ticker || detail.ticker === '__orphans__') {

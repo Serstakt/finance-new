@@ -148,6 +148,51 @@ ENERGY_SURGUT_TICKERS = frozenset({
     "SNGS", "SNGSP",   # Сургутнефтегаз (ао/ап)
 })
 
+# Информационные технологии — сектор с подгруппами по типу бизнеса (как
+# подтипы финансового сектора и подгруппы энергетики): софт,
+# интернет-платформы, телеком и майнинг. Таблица каждой подгруппы =
+# индивидуальные строки (управленческие показатели софта, доля поиска,
+# префы Ростелекома) + общий блок ИТ (IT_ONLY_METRICS,
+# _IT_COMMON_KEYS — порядок по колонке «Полный общий набор»).
+SECTOR_IT_SOFT = "it_soft"
+
+# Софт: Диасофт, Positive Technologies, ГК «Базис», Группа «Аренадата»,
+# Софтлайн, Астра.
+IT_SOFT_TICKERS = frozenset({
+    "DIAS",            # Диасофт
+    "POSI",            # Positive Technologies
+    "BAZA",            # ГК «Базис»
+    "DATA",            # Группа «Аренадата»
+    "SOFL",            # Софтлайн
+    "ASTR",            # Астра
+})
+
+# Интернет-платформы: Яндекс, ВК, HeadHunter, Циан.
+SECTOR_IT_PLATFORM = "it_platform"
+
+IT_PLATFORM_TICKERS = frozenset({
+    "YDEX",            # Яндекс
+    "VKCO",            # ВК
+    "HEAD",            # HeadHunter
+    "CNRU",            # Циан
+})
+
+# Телеком: Ростелеком (ао/ап) — индивидуальные строки префов (цена,
+# див. доход ап).
+SECTOR_IT_TELECOM = "it_telecom"
+
+IT_TELECOM_TICKERS = frozenset({
+    "RTKM",            # Ростелеком (ао)
+    "RTKMP",           # Ростелеком (ап)
+})
+
+# Майнинг/инфраструктура: БитРивер — только общий блок ИТ.
+SECTOR_IT_MINING = "it_mining"
+
+IT_MINING_TICKERS = frozenset({
+    "BTBR",            # БитРивер (дата-центры для майнинга)
+})
+
 # Признак банковской отчетности в распознанных колонках: если ЧПД
 # извлечён, отчет банковский независимо от тикера (список тикеров
 # неполон — новые банки, апы, случайные тикеры watchlist).
@@ -156,8 +201,8 @@ BANK_SENTINEL_METRIC = "net_interest_income"
 
 def sector_for_symbol(symbol: object) -> str:
     """Сектор компании по тикеру: банк, биржа, страховщик, холдинг,
-    подгруппа энергетики (генерация / нефтегаз / Сургутнефтегаз) или
-    общий."""
+    подгруппа энергетики (генерация / нефтегаз / Сургутнефтегаз),
+    подгруппа ИТ (софт / платформы / телеком / майнинг) или общий."""
     value = str(symbol or "").strip().upper()
     code = value.split(":", 1)[1] if ":" in value else value
     if code in EXCHANGE_TICKERS:
@@ -172,6 +217,14 @@ def sector_for_symbol(symbol: object) -> str:
         return SECTOR_ENERGY_OILGAS
     if code in ENERGY_SURGUT_TICKERS:
         return SECTOR_ENERGY_SURGUT
+    if code in IT_SOFT_TICKERS:
+        return SECTOR_IT_SOFT
+    if code in IT_PLATFORM_TICKERS:
+        return SECTOR_IT_PLATFORM
+    if code in IT_TELECOM_TICKERS:
+        return SECTOR_IT_TELECOM
+    if code in IT_MINING_TICKERS:
+        return SECTOR_IT_MINING
     return SECTOR_BANK if code in BANK_TICKERS else SECTOR_DEFAULT
 
 
@@ -1295,6 +1348,118 @@ ENERGY_ONLY_METRICS = (
 )
 
 # =============================================================================
+# ИНФОРМАЦИОННЫЕ ТЕХНОЛОГИИ — СТРОКИ ПОДГРУПП
+# =============================================================================
+# Общая строка ИТ (free float) + индивидуальные строки подгрупп по разбору
+# страниц smart-lab (/q/ТИКЕР/f/q/MSFO/) и управленческой отчетности компаний:
+# софт — EBITDAC, NIC, НИОКР, себестоимость, отгрузки ПО, законтрактованная
+# выручка; платформы — доля поиска, платящие клиенты; телеком — цена и
+# див. доход ап. Управленческие строки в МСФО-таблицах обычно отсутствуют —
+# это заготовки: значения появятся из загруженных отчетов/презентаций, где
+# статья есть (статичный справочник можно добавить по образцу
+# ENERGY_REFERENCE_VALUES).
+IT_ONLY_METRICS = (
+    # --- общая строка ИТ ------------------------------------------------------
+    MetricDef(
+        "free_float", "Free float", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Доля акций в свободном обращении — заготовка строки smart-lab.",
+    ),
+    # --- софт (Диасофт, Positive, Базис, Аренадата, Софтлайн, Астра) ----------
+    MetricDef(
+        "ebitdac", "EBITDAC", UNIT_MONEY, GROUP_INCOME, "income",
+        patterns=(r"\bebitdac\b",),
+        core=True,
+        hint="EBITDA до капитализационных затрат — управленческий показатель софта.",
+    ),
+    MetricDef(
+        "nic", "NIC", UNIT_MONEY, GROUP_INCOME, "any",
+        patterns=(r"^nic$",),
+        core=True,
+        hint="Чистая прибыль с поправкой на капитализированные затраты (дивидендная база софта).",
+    ),
+    MetricDef(
+        "rd_expense", "НИОКР", UNIT_MONEY, GROUP_INCOME, "income",
+        patterns=(
+            r"^ниокр",
+            r"^расход\w* на ниокр",
+            r"^затрат\w* на ниокр",
+            # «R&D expenses» после нормализации пунктуации — «r d expenses».
+            r"^r d$",
+            r"^r d ",
+        ),
+        absolute=True,
+        core=True,
+        hint="Расходы на научные исследования и разработки (Диасофт, Positive, Астра).",
+    ),
+    MetricDef(
+        "cost_of_revenue", "Себестоимость", UNIT_MONEY, GROUP_INCOME, "income",
+        patterns=(
+            r"^себестоимост",
+            r"^cost of sales",
+            r"^cost of revenue",
+        ),
+        absolute=True,
+        core=True,
+        hint="Прямые затраты на производство и продажи (в скобках в ОПиУ).",
+    ),
+    MetricDef(
+        "software_shipments", "Отгрузки ПО, млрд ₽", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            # «по» — только отдельным словом в конце: иначе шаблон поймал бы
+            # «Отгрузки по договорам…».
+            r"^отгрузк\w* по$",
+            r"^отгрузк\w* программн\w*",
+            r"^отгрузк\w* продукции",
+        ),
+        core=True,
+        hint="Отгрузка программного обеспечения за период (как в презентации).",
+    ),
+    MetricDef(
+        "contracted_revenue", "Законтрактованная выручка", UNIT_MONEY,
+        GROUP_INCOME, "any",
+        patterns=(r"законтрактованн\w* выручка",),
+        core=True,
+        hint="Выручка по уже подписанным контрактам (Диасофт).",
+    ),
+    # --- интернет-платформы (Яндекс, ВК, HeadHunter, Циан) --------------------
+    MetricDef(
+        "search_share", "Доля поиска", UNIT_PERCENT, GROUP_PHYSICAL, "any",
+        patterns=(
+            r"^доля поиска",
+            r"^доля рынк\w* поиска",
+        ),
+        core=True,
+        hint="Доля Яндекса в поисковых запросах Рунета.",
+    ),
+    MetricDef(
+        "paying_clients", "Платящие клиенты, тыс.", UNIT_COUNT,
+        GROUP_PHYSICAL, "any",
+        # Без якоря: «Число платящих клиентов» (HeadHunter) и просто
+        # «Платящие клиенты».
+        patterns=(r"платящ\w* клиент",),
+        core=True,
+        hint="Число платящих клиентов/компаний за период (HeadHunter).",
+    ),
+    # --- телеком (Ростелеком ао/ап) --------------------------------------------
+    # Заготовки рыночных строк ап: как «Цена акции (ао)»/«Див. доход (ао)»
+    # финансового сектора, без шаблонов распознавания — значения появятся,
+    # когда раздел начнет подтягивать цены/дивиденды.
+    MetricDef(
+        "pref_share_price", "Цена акции (ап)", UNIT_PER_SHARE, GROUP_PER_SHARE,
+        "any",
+        core=True,
+        hint="Цена привилегированной акции — заготовка строки smart-lab.",
+    ),
+    MetricDef(
+        "pref_div_income", "Див. доход (ап)", UNIT_PERCENT, GROUP_RATIOS, "any",
+        core=True,
+        hint="Дивидендная доходность по привилегированным акциям — заготовка строки smart-lab.",
+    ),
+)
+
+# =============================================================================
 # СПРАВОЧНИК НАТУРАЛЬНЫХ ПОКАЗАТЕЛЕЙ ЭНЕРГЕТИКИ
 # =============================================================================
 # Раздел распознает пять финансовых таблиц (ОПиУ, ОСД, ОДДС, ОИК, баланс);
@@ -1430,6 +1595,488 @@ ENERGY_REFERENCE_VALUES = {
 }
 
 
+# Справочник квартальных показателей ИТ (2026 Q1–Q3)
+# Источник: страницы smart-lab (/q/ТИКЕР/f/q/MSFO/), снято 2026-12-06.
+# Единицы — как на smart-lab: денежные строки в млрд ₽, удельные в ₽,
+# проценты в %; заглушки «0.00» smart-lab пропущены (будет прочерк).
+# У ВК последний опубликованный квартал — 2026Q2.
+IT_REFERENCE_VALUES = {
+    "DIAS": {  # Диасофт — smart-lab.ru/q/DIAS/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0.4, "2026-06-30:quarter": 0.5, "2026-09-30:quarter": 0.9},
+        "cash": {"2026-03-31:quarter": 1.36, "2026-06-30:quarter": 0.68, "2026-09-30:quarter": 0.68},
+        "cost_of_revenue": {"2026-03-31:quarter": 1.77, "2026-06-30:quarter": 1.57, "2026-09-30:quarter": 6.95},
+        "contracted_revenue": {"2026-03-31:quarter": 20.9},
+        "debt": {"2026-03-31:quarter": 0.461, "2026-06-30:quarter": 0.446, "2026-09-30:quarter": 0.446},
+        "ebitda": {"2026-03-31:quarter": 0.714, "2026-06-30:quarter": 0.163, "2026-09-30:quarter": 2.41},
+        "ebitda_margin": {"2026-03-31:quarter": 24.7, "2026-06-30:quarter": 7.8, "2026-09-30:quarter": 22.1},
+        "ebitdac": {"2026-03-31:quarter": 0.4, "2026-06-30:quarter": -0.151, "2026-09-30:quarter": 1.08},
+        "ev": {"2026-03-31:quarter": 15.6, "2026-06-30:quarter": 10.9, "2026-09-30:quarter": 11.3},
+        "ev_ebitda": {"2026-03-31:quarter": 7, "2026-06-30:quarter": 4.54, "2026-09-30:quarter": 52.6},
+        "fcf_yield": {"2026-03-31:quarter": 12.2, "2026-06-30:quarter": 16.9, "2026-09-30:quarter": 16.8},
+        "free_float": {"2026-03-31:quarter": 15, "2026-06-30:quarter": 15, "2026-09-30:quarter": 16},
+        "interest_expense": {"2026-03-31:quarter": 0.071, "2026-06-30:quarter": 0.043, "2026-09-30:quarter": 0.114},
+        "market_cap": {"2026-03-31:quarter": 16.5, "2026-06-30:quarter": 11.2, "2026-09-30:quarter": 11.3},
+        "net_assets": {"2026-03-31:quarter": 5.32, "2026-06-30:quarter": 5.51, "2026-09-30:quarter": 5.51},
+        "net_debt": {"2026-03-31:quarter": -0.9, "2026-06-30:quarter": -0.23, "2026-09-30:quarter": -0.23},
+        "net_margin": {"2026-03-31:quarter": 16, "2026-06-30:quarter": -4.2, "2026-09-30:quarter": 12.8},
+        "net_profit": {"2026-03-31:quarter": 0.462, "2026-06-30:quarter": -0.088, "2026-09-30:quarter": 1.39},
+        "nic": {"2026-03-31:quarter": 0.37, "2026-06-30:quarter": -0.19, "2026-09-30:quarter": 0.18},
+        "operating_expenses": {"2026-03-31:quarter": 0.665, "2026-06-30:quarter": 0.587, "2026-09-30:quarter": 2.4},
+        "operating_profit": {"2026-03-31:quarter": 0.456, "2026-06-30:quarter": -0.075, "2026-09-30:quarter": 0.936},
+        "p_fcf": {"2026-03-31:quarter": 8.18, "2026-06-30:quarter": 5.92, "2026-09-30:quarter": 5.96},
+        "pe": {"2026-03-31:quarter": 12.5, "2026-06-30:quarter": 8.02, "2026-09-30:quarter": -20.7},
+        "ps": {"2026-03-31:quarter": 1.61, "2026-06-30:quarter": 1.03, "2026-09-30:quarter": 1.71},
+        "rd_capex": {"2026-03-31:quarter": 32.87, "2026-06-30:quarter": 40.8, "2026-09-30:quarter": 74.26},
+        "rd_expense": {"2026-03-31:quarter": 0.351, "2026-06-30:quarter": 0.333, "2026-09-30:quarter": 0.295},
+        "total_assets": {"2026-03-31:quarter": 8.52, "2026-06-30:quarter": 8.76, "2026-09-30:quarter": 8.76},
+        "book_value": {"2026-03-31:quarter": 0.87, "2026-06-30:quarter": 0.8},
+        "bv_per_share": {"2026-03-31:quarter": 82.5, "2026-06-30:quarter": 75.8},
+        "capex": {"2026-03-31:quarter": 0.723, "2026-06-30:quarter": 1.79},
+        "capex_revenue": {"2026-06-30:quarter": 34, "2026-09-30:quarter": 16},
+        "debt_ebitda": {"2026-03-31:quarter": -0.4, "2026-06-30:quarter": -0.1},
+        "eps": {"2026-03-31:quarter": 44, "2026-06-30:quarter": -8.38},
+        "fcf": {"2026-03-31:quarter": -0.438, "2026-06-30:quarter": 1.89},
+        "labor_cost": {"2026-06-30:quarter": 1650, "2026-09-30:quarter": 3345},
+        "operating_cash_flow": {"2026-03-31:quarter": 0.31, "2026-06-30:quarter": 3.65},
+        "pb": {"2026-03-31:quarter": 14, "2026-06-30:quarter": 16.3},
+        "revenue": {"2026-03-31:quarter": 2.89, "2026-06-30:quarter": 2.1},
+        "roa": {"2026-03-31:quarter": 15.9, "2026-06-30:quarter": 15.9},
+        "roe": {"2026-03-31:quarter": 25.3, "2026-06-30:quarter": 25.3},
+        "fcf_per_share": {"2026-06-30:quarter": -41.7},
+    },
+    "POSI": {  # Positive Technologies — smart-lab.ru/q/POSI/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0.9, "2026-06-30:quarter": 0.9, "2026-09-30:quarter": 1},
+        "book_value": {"2026-03-31:quarter": -4.57, "2026-06-30:quarter": -7.69, "2026-09-30:quarter": -8.6},
+        "bv_per_share": {"2026-03-31:quarter": -64.2, "2026-06-30:quarter": -108, "2026-09-30:quarter": -120.8},
+        "capex": {"2026-03-31:quarter": 1.91, "2026-06-30:quarter": 1.86, "2026-09-30:quarter": 1.57},
+        "capex_revenue": {"2026-03-31:quarter": 56, "2026-06-30:quarter": 30, "2026-09-30:quarter": 24},
+        "cash": {"2026-03-31:quarter": 13.9, "2026-06-30:quarter": 7.33, "2026-09-30:quarter": 12.1},
+        "cost_of_revenue": {"2026-03-31:quarter": 0.874, "2026-06-30:quarter": 1.39, "2026-09-30:quarter": 1.26},
+        "debt": {"2026-03-31:quarter": 20.9, "2026-06-30:quarter": 20.5, "2026-09-30:quarter": 25.5},
+        "debt_ebitda": {"2026-03-31:quarter": 0.51, "2026-06-30:quarter": 0.84, "2026-09-30:quarter": 0.79},
+        "ebitda": {"2026-03-31:quarter": -0.173, "2026-06-30:quarter": 1.01, "2026-09-30:quarter": 1.85},
+        "ebitda_margin": {"2026-03-31:quarter": -5.1, "2026-06-30:quarter": 16.5, "2026-09-30:quarter": 27.9},
+        "ebitdac": {"2026-03-31:quarter": -2.01, "2026-06-30:quarter": -0.75, "2026-09-30:quarter": 0.39},
+        "eps": {"2026-03-31:quarter": -19.2, "2026-06-30:quarter": 0.15, "2026-09-30:quarter": 5.62},
+        "ev": {"2026-03-31:quarter": 85, "2026-06-30:quarter": 70.7, "2026-09-30:quarter": 85.9},
+        "ev_ebitda": {"2026-03-31:quarter": 6.2, "2026-06-30:quarter": 4.52, "2026-09-30:quarter": 5.08},
+        "fcf": {"2026-03-31:quarter": 14.1, "2026-06-30:quarter": -4.15, "2026-09-30:quarter": -0.02},
+        "fcf_per_share": {"2026-03-31:quarter": 198.6, "2026-06-30:quarter": -58.2, "2026-09-30:quarter": -0.28},
+        "fcf_yield": {"2026-03-31:quarter": 6.8, "2026-06-30:quarter": 12.9, "2026-09-30:quarter": 14.5},
+        "free_float": {"2026-03-31:quarter": 24, "2026-06-30:quarter": 24, "2026-09-30:quarter": 27},
+        "interest_expense": {"2026-03-31:quarter": 0.517, "2026-06-30:quarter": 0.4, "2026-09-30:quarter": 0.51},
+        "labor_cost": {"2026-03-31:quarter": 1171, "2026-06-30:quarter": 1350, "2026-09-30:quarter": 1307},
+        "market_cap": {"2026-03-31:quarter": 78, "2026-06-30:quarter": 57.5, "2026-09-30:quarter": 72.5},
+        "net_assets": {"2026-03-31:quarter": 23, "2026-06-30:quarter": 21, "2026-09-30:quarter": 21.5},
+        "net_debt": {"2026-03-31:quarter": 7.05, "2026-06-30:quarter": 13.2, "2026-09-30:quarter": 13.4},
+        "net_margin": {"2026-03-31:quarter": -40, "2026-06-30:quarter": 0.2, "2026-09-30:quarter": 6.1},
+        "net_profit": {"2026-03-31:quarter": -1.37, "2026-06-30:quarter": 0.011, "2026-09-30:quarter": 0.4},
+        "nic": {"2026-03-31:quarter": -2.61, "2026-06-30:quarter": -1.08, "2026-09-30:quarter": -0.02},
+        "operating_cash_flow": {"2026-03-31:quarter": 16.2, "2026-06-30:quarter": -2.54, "2026-09-30:quarter": 1.4},
+        "operating_expenses": {"2026-03-31:quarter": 3.55, "2026-06-30:quarter": 4.59, "2026-09-30:quarter": 4.46},
+        "operating_profit": {"2026-03-31:quarter": -1.01, "2026-06-30:quarter": 0.144, "2026-09-30:quarter": 0.896},
+        "p_fcf": {"2026-03-31:quarter": 14.7, "2026-06-30:quarter": 7.78, "2026-09-30:quarter": 6.91},
+        "pb": {"2026-03-31:quarter": -17.1, "2026-06-30:quarter": -7.48, "2026-09-30:quarter": -8.43},
+        "pe": {"2026-03-31:quarter": 8.98, "2026-06-30:quarter": 5.26, "2026-09-30:quarter": 6},
+        "ps": {"2026-03-31:quarter": 2.44, "2026-06-30:quarter": 1.71, "2026-09-30:quarter": 2.01},
+        "rd_capex": {"2026-03-31:quarter": 47.12, "2026-06-30:quarter": 59.18, "2026-09-30:quarter": 88.14},
+        "rd_expense": {"2026-03-31:quarter": 0.9, "2026-06-30:quarter": 1.1, "2026-09-30:quarter": 1.38},
+        "revenue": {"2026-03-31:quarter": 3.41, "2026-06-30:quarter": 6.13, "2026-09-30:quarter": 6.61},
+        "roa": {"2026-03-31:quarter": 16.1, "2026-06-30:quarter": 21.5, "2026-09-30:quarter": 21},
+        "roe": {"2026-03-31:quarter": 37.8, "2026-06-30:quarter": 52.1, "2026-09-30:quarter": 56.2},
+        "software_shipments": {"2026-03-31:quarter": 2.45, "2026-06-30:quarter": 8.23, "2026-09-30:quarter": 7.65},
+        "total_assets": {"2026-03-31:quarter": 53.9, "2026-06-30:quarter": 50.8, "2026-09-30:quarter": 57.6},
+    },
+    "BAZA": {  # ГК «Базис» — smart-lab.ru/q/BAZA/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0.3, "2026-06-30:quarter": 0.4, "2026-09-30:quarter": 0.4},
+        "book_value": {"2026-03-31:quarter": 3.95, "2026-06-30:quarter": 4.3, "2026-09-30:quarter": 3.96},
+        "bv_per_share": {"2026-03-31:quarter": 23.9, "2026-06-30:quarter": 26.1, "2026-09-30:quarter": 24},
+        "capex": {"2026-03-31:quarter": 0.509, "2026-06-30:quarter": 0.47, "2026-09-30:quarter": 0.352},
+        "capex_revenue": {"2026-03-31:quarter": 47, "2026-06-30:quarter": 32, "2026-09-30:quarter": 18},
+        "cash": {"2026-03-31:quarter": 0.694, "2026-06-30:quarter": 0.529, "2026-09-30:quarter": 0.12},
+        "debt": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0.012},
+        "debt_ebitda": {"2026-03-31:quarter": -0.18, "2026-06-30:quarter": -0.13, "2026-09-30:quarter": -0.02},
+        "ebitda": {"2026-03-31:quarter": 0.457, "2026-06-30:quarter": 0.717, "2026-09-30:quarter": 1.28},
+        "ebitda_margin": {"2026-03-31:quarter": 42.6, "2026-06-30:quarter": 49.4, "2026-09-30:quarter": 66.1},
+        "ebitdac": {"2026-03-31:quarter": 0.142, "2026-06-30:quarter": 0.375, "2026-09-30:quarter": 0.941},
+        "eps": {"2026-03-31:quarter": 0.8, "2026-06-30:quarter": 2.04, "2026-09-30:quarter": 5.05},
+        "ev": {"2026-03-31:quarter": 18, "2026-06-30:quarter": 16.4, "2026-09-30:quarter": 17.4},
+        "ev_ebitda": {"2026-03-31:quarter": 4.56, "2026-06-30:quarter": 4.02, "2026-09-30:quarter": 3.92},
+        "fcf": {"2026-03-31:quarter": -0.933, "2026-06-30:quarter": -0.163, "2026-09-30:quarter": 0.774},
+        "fcf_per_share": {"2026-03-31:quarter": -5.65, "2026-06-30:quarter": -0.99, "2026-09-30:quarter": 4.69},
+        "fcf_yield": {"2026-03-31:quarter": 1.9, "2026-06-30:quarter": 4.6, "2026-09-30:quarter": 7.7},
+        "free_float": {"2026-03-31:quarter": 17, "2026-06-30:quarter": 17, "2026-09-30:quarter": 17},
+        "labor_cost": {"2026-03-31:quarter": 371.7, "2026-06-30:quarter": 333.9, "2026-09-30:quarter": 338.6},
+        "market_cap": {"2026-03-31:quarter": 18.7, "2026-06-30:quarter": 17, "2026-09-30:quarter": 17.5},
+        "net_assets": {"2026-03-31:quarter": 5.7, "2026-06-30:quarter": 6.07, "2026-09-30:quarter": 5.75},
+        "net_debt": {"2026-03-31:quarter": -0.69, "2026-06-30:quarter": -0.53, "2026-09-30:quarter": -0.11},
+        "net_margin": {"2026-03-31:quarter": 12.3, "2026-06-30:quarter": 23.2, "2026-09-30:quarter": 43.1},
+        "net_profit": {"2026-03-31:quarter": 0.132, "2026-06-30:quarter": 0.337, "2026-09-30:quarter": 0.834},
+        "nic": {"2026-03-31:quarter": 0.141, "2026-06-30:quarter": 0.355, "2026-09-30:quarter": 0.848},
+        "operating_cash_flow": {"2026-03-31:quarter": -0.462, "2026-06-30:quarter": 0.29, "2026-09-30:quarter": 1.12},
+        "operating_expenses": {"2026-03-31:quarter": 0.23, "2026-06-30:quarter": 0.337, "2026-09-30:quarter": 0.279},
+        "operating_profit": {"2026-03-31:quarter": 0.099, "2026-06-30:quarter": 0.324, "2026-09-30:quarter": 0.888},
+        "p_fcf": {"2026-03-31:quarter": 52.2, "2026-06-30:quarter": 21.9, "2026-09-30:quarter": 13},
+        "pb": {"2026-03-31:quarter": 4.73, "2026-06-30:quarter": 3.94, "2026-09-30:quarter": 4.41},
+        "pe": {"2026-03-31:quarter": 8.37, "2026-06-30:quarter": 7.53, "2026-09-30:quarter": 6.98},
+        "ps": {"2026-03-31:quarter": 2.84, "2026-06-30:quarter": 2.46, "2026-09-30:quarter": 2.39},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 1.07, "2026-06-30:quarter": 1.45, "2026-09-30:quarter": 1.94},
+        "roa": {"2026-03-31:quarter": 31.5, "2026-06-30:quarter": 29.9, "2026-09-30:quarter": 35.6},
+        "roe": {"2026-03-31:quarter": 39.2, "2026-06-30:quarter": 37.1, "2026-09-30:quarter": 43.5},
+        "total_assets": {"2026-03-31:quarter": 7.08, "2026-06-30:quarter": 7.52, "2026-09-30:quarter": 7.04},
+    },
+    "DATA": {  # Группа «Аренадата» — smart-lab.ru/q/DATA/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0.1, "2026-09-30:quarter": 0.1},
+        "capex_revenue": {"2026-03-31:quarter": 1, "2026-06-30:quarter": 2, "2026-09-30:quarter": 1},
+        "cash": {"2026-03-31:quarter": 1.79, "2026-06-30:quarter": 1.29, "2026-09-30:quarter": 1.29},
+        "ebitda": {"2026-03-31:quarter": -0.409, "2026-06-30:quarter": -0.368, "2026-09-30:quarter": 3.98},
+        "ebitda_margin": {"2026-03-31:quarter": -16.2, "2026-06-30:quarter": -34.4, "2026-09-30:quarter": 38.3},
+        "ebitdac": {"2026-03-31:quarter": -0.453, "2026-06-30:quarter": -0.383, "2026-09-30:quarter": 3.9},
+        "ev": {"2026-03-31:quarter": 24.3, "2026-06-30:quarter": 16.7, "2026-09-30:quarter": 18.4},
+        "ev_ebitda": {"2026-03-31:quarter": 6.5, "2026-06-30:quarter": 4.31, "2026-09-30:quarter": 4.62},
+        "fcf_yield": {"2026-03-31:quarter": 11.9, "2026-06-30:quarter": 19.1, "2026-09-30:quarter": 18},
+        "free_float": {"2026-03-31:quarter": 31, "2026-06-30:quarter": 25, "2026-09-30:quarter": 25},
+        "market_cap": {"2026-03-31:quarter": 24.3, "2026-06-30:quarter": 18.4, "2026-09-30:quarter": 19.6},
+        "net_margin": {"2026-03-31:quarter": -11, "2026-06-30:quarter": -38.3, "2026-09-30:quarter": 32.7},
+        "net_profit": {"2026-03-31:quarter": -0.278, "2026-06-30:quarter": -0.41, "2026-09-30:quarter": 3.39},
+        "nic": {"2026-03-31:quarter": -0.243, "2026-06-30:quarter": -0.296, "2026-09-30:quarter": 3.85},
+        "p_fcf": {"2026-03-31:quarter": 8.4, "2026-06-30:quarter": 5.22, "2026-09-30:quarter": 5.57},
+        "pe": {"2026-03-31:quarter": 9.09, "2026-06-30:quarter": 5.68, "2026-09-30:quarter": 5.79},
+        "ps": {"2026-03-31:quarter": 2.98, "2026-06-30:quarter": 1.86, "2026-09-30:quarter": 1.89},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 2.52, "2026-06-30:quarter": 1.07, "2026-09-30:quarter": 10.4},
+        "capex": {"2026-06-30:quarter": 0.044, "2026-09-30:quarter": 0.145},
+        "cost_of_revenue": {"2026-03-31:quarter": 0.564, "2026-09-30:quarter": 1.23},
+        "debt": {"2026-03-31:quarter": 0.073, "2026-09-30:quarter": 0.073},
+        "debt_ebitda": {"2026-06-30:quarter": -0.44, "2026-09-30:quarter": -0.32},
+        "eps": {"2026-06-30:quarter": -1.2, "2026-09-30:quarter": -1.76},
+        "fcf": {"2026-06-30:quarter": 0.743, "2026-09-30:quarter": 2.79},
+        "net_debt": {"2026-06-30:quarter": -1.29, "2026-09-30:quarter": -1.29},
+        "operating_cash_flow": {"2026-06-30:quarter": 0.803, "2026-09-30:quarter": 2.88},
+        "operating_expenses": {"2026-03-31:quarter": 2.4, "2026-09-30:quarter": 4.85},
+        "book_value": {"2026-06-30:quarter": 1.51},
+        "bv_per_share": {"2026-06-30:quarter": 6.48},
+        "interest_expense": {"2026-03-31:quarter": 0.004},
+        "labor_cost": {"2026-03-31:quarter": 2929},
+        "net_assets": {"2026-03-31:quarter": 3.83},
+        "operating_profit": {"2026-09-30:quarter": 4.17},
+        "roa": {"2026-09-30:quarter": 29.8},
+        "roe": {"2026-09-30:quarter": 49.4},
+        "total_assets": {"2026-03-31:quarter": 6.21},
+    },
+    "SOFL": {  # Софтлайн — smart-lab.ru/q/SOFL/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 2.3, "2026-06-30:quarter": 1.1, "2026-09-30:quarter": 4.4},
+        "capex": {"2026-03-31:quarter": 2.47, "2026-06-30:quarter": 2.07, "2026-09-30:quarter": 4.54},
+        "capex_revenue": {"2026-03-31:quarter": 4, "2026-06-30:quarter": 5, "2026-09-30:quarter": 5},
+        "cash": {"2026-03-31:quarter": 7.4, "2026-06-30:quarter": 16.3, "2026-09-30:quarter": 4.24},
+        "cost_of_revenue": {"2026-03-31:quarter": 8.24, "2026-06-30:quarter": 18.9, "2026-09-30:quarter": 10.1},
+        "debt": {"2026-03-31:quarter": 23.6, "2026-06-30:quarter": 27.9, "2026-09-30:quarter": 32.9},
+        "ebitda": {"2026-03-31:quarter": 1.87, "2026-06-30:quarter": 2.58, "2026-09-30:quarter": 2.4},
+        "ebitda_margin": {"2026-03-31:quarter": 10.1, "2026-06-30:quarter": 6.7, "2026-09-30:quarter": 10.1},
+        "eps": {"2026-03-31:quarter": 0.19, "2026-06-30:quarter": 3.9, "2026-09-30:quarter": -0.27},
+        "ev": {"2026-03-31:quarter": 29.4, "2026-06-30:quarter": 46.7, "2026-09-30:quarter": 18.5},
+        "ev_ebitda": {"2026-03-31:quarter": 3.62, "2026-06-30:quarter": 5.18, "2026-09-30:quarter": 1.83},
+        "fcf": {"2026-03-31:quarter": 0.73, "2026-06-30:quarter": -16.4, "2026-09-30:quarter": -15.7},
+        "fcf_yield": {"2026-03-31:quarter": -34.3, "2026-06-30:quarter": -87.4, "2026-09-30:quarter": -84.9},
+        "free_float": {"2026-03-31:quarter": 19, "2026-06-30:quarter": 19, "2026-09-30:quarter": 19},
+        "interest_expense": {"2026-03-31:quarter": 2.46, "2026-06-30:quarter": 2.7, "2026-09-30:quarter": 5.16},
+        "market_cap": {"2026-03-31:quarter": 29.4, "2026-06-30:quarter": 18, "2026-09-30:quarter": 18.5},
+        "net_margin": {"2026-03-31:quarter": 4.3, "2026-06-30:quarter": 4, "2026-09-30:quarter": 4.1},
+        "net_profit": {"2026-03-31:quarter": 0.077, "2026-06-30:quarter": 1.56, "2026-09-30:quarter": -0.107},
+        "operating_cash_flow": {"2026-03-31:quarter": 4.58, "2026-06-30:quarter": -11.5, "2026-09-30:quarter": -6.88},
+        "operating_expenses": {"2026-03-31:quarter": 34, "2026-06-30:quarter": 11.1, "2026-09-30:quarter": 45},
+        "operating_profit": {"2026-03-31:quarter": 0.58, "2026-06-30:quarter": 0.052, "2026-09-30:quarter": 0.858},
+        "p_fcf": {"2026-03-31:quarter": -2.92, "2026-06-30:quarter": -1.14, "2026-09-30:quarter": -1.18},
+        "pe": {"2026-03-31:quarter": 24.9, "2026-06-30:quarter": 5.32, "2026-09-30:quarter": 4.43},
+        "ps": {"2026-03-31:quarter": 0.31, "2026-06-30:quarter": 0.18, "2026-09-30:quarter": 0.18},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 61.9, "2026-06-30:quarter": 38.7, "2026-09-30:quarter": 100.7},
+        "net_assets": {"2026-06-30:quarter": 22.1, "2026-09-30:quarter": 23.8},
+        "pb": {"2026-06-30:quarter": -10.6, "2026-09-30:quarter": -18.5},
+        "roa": {"2026-06-30:quarter": 1.6, "2026-09-30:quarter": 3.3},
+        "roe": {"2026-06-30:quarter": 8.3, "2026-09-30:quarter": 14.2},
+        "total_assets": {"2026-06-30:quarter": 117.7, "2026-09-30:quarter": 103.2},
+        "book_value": {"2026-06-30:quarter": -0.97},
+        "bv_per_share": {"2026-06-30:quarter": -2.43},
+        "debt_ebitda": {"2026-06-30:quarter": 3.19},
+        "fcf_per_share": {"2026-06-30:quarter": -41.1},
+        "labor_cost": {"2026-06-30:quarter": 1717},
+        "net_debt": {"2026-06-30:quarter": 28.7},
+    },
+    "ASTR": {  # Астра — smart-lab.ru/q/ASTR/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0.5, "2026-06-30:quarter": 0.5, "2026-09-30:quarter": 0.6},
+        "book_value": {"2026-03-31:quarter": 2.77, "2026-06-30:quarter": 2.77, "2026-09-30:quarter": 2.54},
+        "bv_per_share": {"2026-03-31:quarter": 13.2, "2026-06-30:quarter": 13.2, "2026-09-30:quarter": 12.1},
+        "capex": {"2026-03-31:quarter": 0.78, "2026-06-30:quarter": 1.62, "2026-09-30:quarter": 1.88},
+        "capex_revenue": {"2026-03-31:quarter": 29, "2026-06-30:quarter": 32, "2026-09-30:quarter": 44},
+        "cash": {"2026-03-31:quarter": 1.7, "2026-06-30:quarter": 0.736, "2026-09-30:quarter": 0.867},
+        "cost_of_revenue": {"2026-03-31:quarter": 2.12, "2026-06-30:quarter": 2.4, "2026-09-30:quarter": 2.32},
+        "debt": {"2026-03-31:quarter": 2.09, "2026-06-30:quarter": 4.08, "2026-09-30:quarter": 6.01},
+        "debt_ebitda": {"2026-03-31:quarter": 0.05, "2026-06-30:quarter": 0.38, "2026-09-30:quarter": 0.56},
+        "ebitda": {"2026-03-31:quarter": -0.489, "2026-06-30:quarter": 2.27, "2026-09-30:quarter": 1.19},
+        "ebitda_margin": {"2026-03-31:quarter": -18.4, "2026-06-30:quarter": 44.4, "2026-09-30:quarter": 27.6},
+        "ebitdac": {"2026-03-31:quarter": -1.28, "2026-06-30:quarter": 1.47, "2026-09-30:quarter": 0.619},
+        "eps": {"2026-03-31:quarter": -3.37, "2026-06-30:quarter": 8.99, "2026-09-30:quarter": 2.39},
+        "ev": {"2026-03-31:quarter": 52.5, "2026-06-30:quarter": 39.6, "2026-09-30:quarter": 49},
+        "ev_ebitda": {"2026-03-31:quarter": 7.15, "2026-06-30:quarter": 4.47, "2026-09-30:quarter": 5.34},
+        "fcf": {"2026-03-31:quarter": 1.71, "2026-06-30:quarter": -1.76, "2026-09-30:quarter": -1.45},
+        "fcf_per_share": {"2026-03-31:quarter": 8.14, "2026-06-30:quarter": -8.39, "2026-09-30:quarter": -6.92},
+        "fcf_yield": {"2026-03-31:quarter": 1.3, "2026-06-30:quarter": 1, "2026-09-30:quarter": -1.6},
+        "free_float": {"2026-03-31:quarter": 17, "2026-06-30:quarter": 17, "2026-09-30:quarter": 17},
+        "interest_expense": {"2026-03-31:quarter": 0.053, "2026-06-30:quarter": 0.06, "2026-09-30:quarter": 0.175},
+        "labor_cost": {"2026-03-31:quarter": 830.5, "2026-06-30:quarter": 721.5, "2026-09-30:quarter": 831.4},
+        "market_cap": {"2026-03-31:quarter": 52.1, "2026-06-30:quarter": 36.3, "2026-09-30:quarter": 43.9},
+        "net_assets": {"2026-03-31:quarter": 10.7, "2026-06-30:quarter": 11.3, "2026-09-30:quarter": 11.6},
+        "net_debt": {"2026-03-31:quarter": 0.39, "2026-06-30:quarter": 3.34, "2026-09-30:quarter": 5.15},
+        "net_margin": {"2026-03-31:quarter": -26.6, "2026-06-30:quarter": 36.8, "2026-09-30:quarter": 11.6},
+        "net_profit": {"2026-03-31:quarter": -0.707, "2026-06-30:quarter": 1.89, "2026-09-30:quarter": 0.501},
+        "nic": {"2026-03-31:quarter": -1.09, "2026-06-30:quarter": 1.44, "2026-09-30:quarter": -0.1},
+        "operating_cash_flow": {"2026-03-31:quarter": 2.53, "2026-06-30:quarter": -0.205, "2026-09-30:quarter": 0.559},
+        "operating_expenses": {"2026-03-31:quarter": 1.21, "2026-06-30:quarter": 1.21, "2026-09-30:quarter": 1.43},
+        "operating_profit": {"2026-03-31:quarter": -0.667, "2026-06-30:quarter": 1.51, "2026-09-30:quarter": 0.548},
+        "p_fcf": {"2026-03-31:quarter": 77.9, "2026-06-30:quarter": 103.4, "2026-09-30:quarter": -62.9},
+        "pb": {"2026-03-31:quarter": 18.8, "2026-06-30:quarter": 13.1, "2026-09-30:quarter": 17.3},
+        "pe": {"2026-03-31:quarter": 9.79, "2026-06-30:quarter": 5.28, "2026-09-30:quarter": 6.29},
+        "ps": {"2026-03-31:quarter": 2.62, "2026-06-30:quarter": 1.69, "2026-09-30:quarter": 1.99},
+        "rd_capex": {"2026-03-31:quarter": 10, "2026-06-30:quarter": 5.37, "2026-09-30:quarter": 4.46},
+        "rd_expense": {"2026-03-31:quarter": 0.078, "2026-06-30:quarter": 0.087, "2026-09-30:quarter": 0.084},
+        "revenue": {"2026-03-31:quarter": 2.66, "2026-06-30:quarter": 5.12, "2026-09-30:quarter": 4.3},
+        "roa": {"2026-03-31:quarter": 26.8, "2026-06-30:quarter": 30.7, "2026-09-30:quarter": 28.1},
+        "roe": {"2026-03-31:quarter": 50, "2026-06-30:quarter": 61, "2026-09-30:quarter": 60.3},
+        "software_shipments": {"2026-03-31:quarter": 1.86, "2026-06-30:quarter": 5.45, "2026-09-30:quarter": 4.57},
+        "total_assets": {"2026-03-31:quarter": 19.8, "2026-06-30:quarter": 22.4, "2026-09-30:quarter": 24.8},
+    },
+    "YDEX": {  # Яндекс — smart-lab.ru/q/YDEX/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 29.3, "2026-06-30:quarter": 29.7, "2026-09-30:quarter": 31.1},
+        "book_value": {"2026-03-31:quarter": 206.4, "2026-06-30:quarter": 228.6, "2026-09-30:quarter": 222.1},
+        "bv_per_share": {"2026-03-31:quarter": 522.6, "2026-06-30:quarter": 578.8, "2026-09-30:quarter": 562.3},
+        "capex": {"2026-03-31:quarter": 18.9, "2026-06-30:quarter": 41.2, "2026-09-30:quarter": 54.5},
+        "capex_revenue": {"2026-03-31:quarter": 5, "2026-06-30:quarter": 11, "2026-09-30:quarter": 13},
+        "cash": {"2026-03-31:quarter": 419.2, "2026-06-30:quarter": 476.6, "2026-09-30:quarter": 544.7},
+        "debt": {"2026-03-31:quarter": 539.3, "2026-06-30:quarter": 610.7, "2026-09-30:quarter": 730.1},
+        "debt_ebitda": {"2026-03-31:quarter": 0.39, "2026-06-30:quarter": 0.41, "2026-09-30:quarter": 0.55},
+        "ebitda": {"2026-03-31:quarter": 73.3, "2026-06-30:quarter": 89, "2026-09-30:quarter": 87.8},
+        "ebitda_margin": {"2026-03-31:quarter": 19.7, "2026-06-30:quarter": 23, "2026-09-30:quarter": 21.4},
+        "eps": {"2026-03-31:quarter": 87.9, "2026-06-30:quarter": 120.5, "2026-09-30:quarter": 116.2},
+        "ev": {"2026-03-31:quarter": 1792, "2026-06-30:quarter": 1586, "2026-09-30:quarter": 1587},
+        "ev_ebitda": {"2026-03-31:quarter": 5.87, "2026-06-30:quarter": 4.83, "2026-09-30:quarter": 4.7},
+        "fcf": {"2026-03-31:quarter": -9.4, "2026-06-30:quarter": 29.7, "2026-09-30:quarter": 69.3},
+        "fcf_per_share": {"2026-03-31:quarter": -23.8, "2026-06-30:quarter": 75.2, "2026-09-30:quarter": 175.5},
+        "fcf_yield": {"2026-03-31:quarter": 5.9, "2026-06-30:quarter": 7.3, "2026-09-30:quarter": 12},
+        "free_float": {"2026-03-31:quarter": 26, "2026-06-30:quarter": 26, "2026-09-30:quarter": 26},
+        "interest_expense": {"2026-03-31:quarter": 24.6, "2026-06-30:quarter": 25.7, "2026-09-30:quarter": 28.4},
+        "market_cap": {"2026-03-31:quarter": 1672, "2026-06-30:quarter": 1452, "2026-09-30:quarter": 1402},
+        "net_assets": {"2026-03-31:quarter": 386, "2026-06-30:quarter": 406.3, "2026-09-30:quarter": 403.4},
+        "net_debt": {"2026-03-31:quarter": 120.1, "2026-06-30:quarter": 134.1, "2026-09-30:quarter": 185.4},
+        "net_margin": {"2026-03-31:quarter": 9.3, "2026-06-30:quarter": 12.3, "2026-09-30:quarter": 11.2},
+        "net_profit": {"2026-03-31:quarter": 34.7, "2026-06-30:quarter": 47.6, "2026-09-30:quarter": 45.9},
+        "operating_expenses": {"2026-03-31:quarter": 326.7, "2026-06-30:quarter": 323.1, "2026-09-30:quarter": 349.2},
+        "operating_profit": {"2026-03-31:quarter": 46, "2026-06-30:quarter": 88.9, "2026-09-30:quarter": 61.4},
+        "p_fcf": {"2026-03-31:quarter": 16.9, "2026-06-30:quarter": 13.6, "2026-09-30:quarter": 8.33},
+        "pb": {"2026-03-31:quarter": 8.1, "2026-06-30:quarter": 6.35, "2026-09-30:quarter": 6.31},
+        "pe": {"2026-03-31:quarter": 10.2, "2026-06-30:quarter": 8.04, "2026-09-30:quarter": 7.72},
+        "ps": {"2026-03-31:quarter": 1.11, "2026-06-30:quarter": 0.93, "2026-09-30:quarter": 0.87},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 372.7, "2026-06-30:quarter": 386.3, "2026-09-30:quarter": 410.6},
+        "roa": {"2026-03-31:quarter": 11.7, "2026-06-30:quarter": 12.1, "2026-09-30:quarter": 11.1},
+        "roe": {"2026-03-31:quarter": 42.3, "2026-06-30:quarter": 44.4, "2026-09-30:quarter": 45},
+        "search_share": {"2026-03-31:quarter": 69.8, "2026-06-30:quarter": 69.9, "2026-09-30:quarter": 69},
+        "total_assets": {"2026-03-31:quarter": 1398, "2026-06-30:quarter": 1493, "2026-09-30:quarter": 1630},
+        "labor_cost": {"2026-03-31:quarter": 2417, "2026-06-30:quarter": 2439},
+        "operating_cash_flow": {"2026-03-31:quarter": 24, "2026-09-30:quarter": 90.5},
+    },
+    "VKCO": {  # ВК — smart-lab.ru/q/VKCO/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 17.6, "2026-06-30:quarter": 18.7},
+        "capex": {"2026-03-31:quarter": 17.7, "2026-06-30:quarter": 12.5},
+        "cash": {"2026-03-31:quarter": 32.8, "2026-06-30:quarter": 49.6},
+        "debt": {"2026-03-31:quarter": 114.8, "2026-06-30:quarter": 110.9},
+        "ebitda": {"2026-03-31:quarter": 6.4, "2026-06-30:quarter": 7.62},
+        "ebitda_margin": {"2026-03-31:quarter": 17, "2026-06-30:quarter": 17.5},
+        "ev": {"2026-03-31:quarter": 161.9, "2026-06-30:quarter": 172.6},
+        "ev_ebitda": {"2026-03-31:quarter": 6.76, "2026-06-30:quarter": 6.6},
+        "fcf": {"2026-03-31:quarter": -5.43, "2026-06-30:quarter": 2.66},
+        "fcf_yield": {"2026-03-31:quarter": -5.1, "2026-06-30:quarter": -2.5},
+        "free_float": {"2026-03-31:quarter": 20, "2026-06-30:quarter": 20},
+        "interest_expense": {"2026-03-31:quarter": 6.05, "2026-06-30:quarter": 5.59},
+        "market_cap": {"2026-03-31:quarter": 161.9, "2026-06-30:quarter": 111.3},
+        "net_assets": {"2026-03-31:quarter": 132.6, "2026-06-30:quarter": 129.4},
+        "net_margin": {"2026-03-31:quarter": 0, "2026-06-30:quarter": -8.3},
+        "net_profit": {"2026-03-31:quarter": -9.15, "2026-06-30:quarter": -3.6},
+        "operating_cash_flow": {"2026-03-31:quarter": 8.22, "2026-06-30:quarter": 15.4},
+        "operating_expenses": {"2026-03-31:quarter": 31.7, "2026-06-30:quarter": 36.3},
+        "operating_profit": {"2026-03-31:quarter": -6.71, "2026-06-30:quarter": -5.67},
+        "p_fcf": {"2026-03-31:quarter": -19.5, "2026-06-30:quarter": -40.1},
+        "pb": {"2026-03-31:quarter": -4.61, "2026-06-30:quarter": -3.01},
+        "pe": {"2026-03-31:quarter": -7.36, "2026-06-30:quarter": -8.73},
+        "ps": {"2026-03-31:quarter": 1, "2026-06-30:quarter": 0.66},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 37.6, "2026-06-30:quarter": 43.4},
+        "roa": {"2026-03-31:quarter": -6.6, "2026-06-30:quarter": -3.9},
+        "roe": {"2026-03-31:quarter": -16.6, "2026-06-30:quarter": -9.8},
+        "total_assets": {"2026-03-31:quarter": 333.3, "2026-06-30:quarter": 323.6},
+        "book_value": {"2026-06-30:quarter": -36.9},
+        "bv_per_share": {"2026-06-30:quarter": -63.2},
+        "capex_revenue": {"2026-06-30:quarter": 29},
+        "debt_ebitda": {"2026-06-30:quarter": 2.34},
+        "eps": {"2026-06-30:quarter": -6.15},
+        "fcf_per_share": {"2026-06-30:quarter": 4.56},
+        "net_debt": {"2026-06-30:quarter": 61.3},
+    },
+    "HEAD": {  # HeadHunter — smart-lab.ru/q/HEAD/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0.5, "2026-06-30:quarter": 0.4, "2026-09-30:quarter": 0.5},
+        "book_value": {"2026-03-31:quarter": -6.19, "2026-06-30:quarter": -14.1, "2026-09-30:quarter": -23.3},
+        "bv_per_share": {"2026-03-31:quarter": -131.2, "2026-06-30:quarter": -298.6, "2026-09-30:quarter": -493.9},
+        "capex": {"2026-03-31:quarter": 0.735, "2026-06-30:quarter": 0.558, "2026-09-30:quarter": 0.925},
+        "capex_revenue": {"2026-03-31:quarter": 8, "2026-06-30:quarter": 5, "2026-09-30:quarter": 8},
+        "cash": {"2026-03-31:quarter": 17.6, "2026-06-30:quarter": 7.99, "2026-09-30:quarter": 13.4},
+        "debt": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 15.1},
+        "debt_ebitda": {"2026-03-31:quarter": -0.78, "2026-06-30:quarter": -0.36, "2026-09-30:quarter": 0.08},
+        "ebitda": {"2026-03-31:quarter": 4.58, "2026-06-30:quarter": 5.24, "2026-09-30:quarter": 5.98},
+        "ebitda_margin": {"2026-03-31:quarter": 48.2, "2026-06-30:quarter": 51.6, "2026-09-30:quarter": 54.5},
+        "eps": {"2026-03-31:quarter": 88.5, "2026-06-30:quarter": 101.8, "2026-09-30:quarter": 105.9},
+        "ev": {"2026-03-31:quarter": 121.5, "2026-06-30:quarter": 115.4, "2026-09-30:quarter": 129.8},
+        "ev_ebitda": {"2026-03-31:quarter": 5.43, "2026-06-30:quarter": 5.17, "2026-09-30:quarter": 5.98},
+        "fcf": {"2026-03-31:quarter": 3.68, "2026-06-30:quarter": 2.57, "2026-09-30:quarter": 3.61},
+        "fcf_per_share": {"2026-03-31:quarter": 78.1, "2026-06-30:quarter": 54.5, "2026-09-30:quarter": 76.6},
+        "fcf_yield": {"2026-03-31:quarter": 13.9, "2026-06-30:quarter": 15.3, "2026-09-30:quarter": 12.7},
+        "free_float": {"2026-03-31:quarter": 42, "2026-06-30:quarter": 53, "2026-09-30:quarter": 53},
+        "interest_expense": {"2026-03-31:quarter": 0.143, "2026-06-30:quarter": 0.201, "2026-09-30:quarter": 0.442},
+        "market_cap": {"2026-03-31:quarter": 139.1, "2026-06-30:quarter": 123.3, "2026-09-30:quarter": 128.2},
+        "net_assets": {"2026-03-31:quarter": 7.3, "2026-06-30:quarter": -0.633, "2026-09-30:quarter": -9.05},
+        "net_debt": {"2026-03-31:quarter": -17.6, "2026-06-30:quarter": -7.99, "2026-09-30:quarter": 1.64},
+        "net_margin": {"2026-03-31:quarter": 44, "2026-06-30:quarter": 47.3, "2026-09-30:quarter": 45.6},
+        "net_profit": {"2026-03-31:quarter": 4.18, "2026-06-30:quarter": 4.8, "2026-09-30:quarter": 5},
+        "operating_cash_flow": {"2026-03-31:quarter": 4.06, "2026-06-30:quarter": 2.67, "2026-09-30:quarter": 4.18},
+        "operating_expenses": {"2026-03-31:quarter": 5.3, "2026-06-30:quarter": 5.24, "2026-09-30:quarter": 5.24},
+        "operating_profit": {"2026-03-31:quarter": 3.73, "2026-06-30:quarter": 4.47, "2026-09-30:quarter": 5.26},
+        "p_fcf": {"2026-03-31:quarter": 7.21, "2026-06-30:quarter": 6.54, "2026-09-30:quarter": 7.86},
+        "paying_clients": {"2026-03-31:quarter": 243.6, "2026-06-30:quarter": 258.4, "2026-09-30:quarter": 259.2},
+        "pb": {"2026-03-31:quarter": -22.5, "2026-06-30:quarter": -8.75, "2026-09-30:quarter": -5.5},
+        "pe": {"2026-03-31:quarter": 6.75, "2026-06-30:quarter": 6.01, "2026-09-30:quarter": 6.62},
+        "ps": {"2026-03-31:quarter": 3.39, "2026-06-30:quarter": 3, "2026-09-30:quarter": 3.12},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 9.49, "2026-06-30:quarter": 10.2, "2026-09-30:quarter": 11},
+        "roa": {"2026-03-31:quarter": 53.1, "2026-06-30:quarter": 70.7, "2026-09-30:quarter": 53.6},
+        "roe": {"2026-03-31:quarter": 282.5, "2026-06-30:quarter": -3239.7, "2026-09-30:quarter": -214.1},
+        "total_assets": {"2026-03-31:quarter": 38.8, "2026-06-30:quarter": 29, "2026-09-30:quarter": 36.2},
+    },
+    "CNRU": {  # Циан — smart-lab.ru/q/CNRU/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0.1, "2026-06-30:quarter": 0.1, "2026-09-30:quarter": 0.1},
+        "book_value": {"2026-03-31:quarter": 4.11, "2026-06-30:quarter": 1.61, "2026-09-30:quarter": 1.37},
+        "bv_per_share": {"2026-03-31:quarter": 52.9, "2026-06-30:quarter": 20.7, "2026-09-30:quarter": 17.7},
+        "capex": {"2026-03-31:quarter": 0.064, "2026-06-30:quarter": 0.058, "2026-09-30:quarter": 0.121},
+        "capex_revenue": {"2026-03-31:quarter": 2, "2026-06-30:quarter": 1, "2026-09-30:quarter": 3},
+        "cash": {"2026-03-31:quarter": 6.45, "2026-06-30:quarter": 4.09, "2026-09-30:quarter": 3.66},
+        "debt": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "debt_ebitda": {"2026-03-31:quarter": -1.43, "2026-06-30:quarter": -0.81, "2026-09-30:quarter": -0.69},
+        "ebitda": {"2026-03-31:quarter": 1.34, "2026-06-30:quarter": 1.38, "2026-09-30:quarter": 1.44},
+        "ebitda_margin": {"2026-03-31:quarter": 34.4, "2026-06-30:quarter": 31.3, "2026-09-30:quarter": 30.3},
+        "eps": {"2026-03-31:quarter": 12.1, "2026-06-30:quarter": 12.7, "2026-09-30:quarter": 11.5},
+        "ev": {"2026-03-31:quarter": 41.5, "2026-06-30:quarter": 34.9, "2026-09-30:quarter": 47.4},
+        "ev_ebitda": {"2026-03-31:quarter": 9.2, "2026-06-30:quarter": 6.94, "2026-09-30:quarter": 8.91},
+        "fcf": {"2026-03-31:quarter": 0.889, "2026-06-30:quarter": 1.41, "2026-09-30:quarter": 1.1},
+        "fcf_per_share": {"2026-03-31:quarter": 11.4, "2026-06-30:quarter": 18.1, "2026-09-30:quarter": 14.1},
+        "fcf_yield": {"2026-03-31:quarter": 8.3, "2026-06-30:quarter": 10.6, "2026-09-30:quarter": 7.7},
+        "free_float": {"2026-03-31:quarter": 40, "2026-06-30:quarter": 40, "2026-09-30:quarter": 40},
+        "market_cap": {"2026-03-31:quarter": 47.9, "2026-06-30:quarter": 39, "2026-09-30:quarter": 51.1},
+        "net_assets": {"2026-03-31:quarter": 6.22, "2026-06-30:quarter": 3.67, "2026-09-30:quarter": 3.41},
+        "net_debt": {"2026-03-31:quarter": -6.45, "2026-06-30:quarter": -4.09, "2026-09-30:quarter": -3.66},
+        "net_margin": {"2026-03-31:quarter": 24.2, "2026-06-30:quarter": 22.3, "2026-09-30:quarter": 18.8},
+        "net_profit": {"2026-03-31:quarter": 0.941, "2026-06-30:quarter": 0.986, "2026-09-30:quarter": 0.895},
+        "operating_cash_flow": {"2026-03-31:quarter": 0.968, "2026-06-30:quarter": 1.48, "2026-09-30:quarter": 1.23},
+        "operating_expenses": {"2026-03-31:quarter": 2.72, "2026-06-30:quarter": 3.2, "2026-09-30:quarter": 3.49},
+        "operating_profit": {"2026-03-31:quarter": 1.18, "2026-06-30:quarter": 1.22, "2026-09-30:quarter": 1.26},
+        "p_fcf": {"2026-03-31:quarter": 12, "2026-06-30:quarter": 9.41, "2026-09-30:quarter": 13},
+        "pb": {"2026-03-31:quarter": 11.7, "2026-06-30:quarter": 24.3, "2026-09-30:quarter": 37.2},
+        "pe": {"2026-03-31:quarter": 14.1, "2026-06-30:quarter": 10.6, "2026-09-30:quarter": 14.3},
+        "ps": {"2026-03-31:quarter": 3.04, "2026-06-30:quarter": 2.35, "2026-09-30:quarter": 2.96},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 3.9, "2026-06-30:quarter": 4.43, "2026-09-30:quarter": 4.75},
+        "roa": {"2026-03-31:quarter": 31.5, "2026-06-30:quarter": 45.5, "2026-09-30:quarter": 45.3},
+        "roe": {"2026-03-31:quarter": 54.6, "2026-06-30:quarter": 99.9, "2026-09-30:quarter": 104.7},
+        "total_assets": {"2026-03-31:quarter": 10.8, "2026-06-30:quarter": 8.06, "2026-09-30:quarter": 7.89},
+        "labor_cost": {"2026-03-31:quarter": 1677},
+    },
+    "RTKM": {  # Ростелеком — smart-lab.ru/q/RTKM/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 45.3, "2026-06-30:quarter": 48, "2026-09-30:quarter": 47.7},
+        "book_value": {"2026-03-31:quarter": -9, "2026-06-30:quarter": -14.5, "2026-09-30:quarter": -15.6},
+        "bv_per_share": {"2026-03-31:quarter": -2.74, "2026-06-30:quarter": -4.42, "2026-09-30:quarter": -4.75},
+        "capex": {"2026-03-31:quarter": 28.6, "2026-06-30:quarter": 32.3, "2026-09-30:quarter": 39.1},
+        "capex_revenue": {"2026-03-31:quarter": 14, "2026-06-30:quarter": 14, "2026-09-30:quarter": 17},
+        "cash": {"2026-03-31:quarter": 18.4, "2026-06-30:quarter": 18.8, "2026-09-30:quarter": 27.3},
+        "debt": {"2026-03-31:quarter": 582.3, "2026-06-30:quarter": 603.5, "2026-09-30:quarter": 618.7},
+        "debt_ebitda": {"2026-03-31:quarter": 1.65, "2026-06-30:quarter": 1.68, "2026-09-30:quarter": 1.67},
+        "ebitda": {"2026-03-31:quarter": 83.9, "2026-06-30:quarter": 87.5, "2026-09-30:quarter": 88.6},
+        "ebitda_margin": {"2026-03-31:quarter": 40.1, "2026-06-30:quarter": 38.6, "2026-09-30:quarter": 38},
+        "eps": {"2026-03-31:quarter": 1.71, "2026-06-30:quarter": 1.25, "2026-09-30:quarter": 1.12},
+        "ev": {"2026-03-31:quarter": 762.7, "2026-06-30:quarter": 736.2, "2026-09-30:quarter": 725.6},
+        "ev_ebitda": {"2026-03-31:quarter": 2.24, "2026-06-30:quarter": 2.12, "2026-09-30:quarter": 2.04},
+        "fcf": {"2026-03-31:quarter": -12.9, "2026-06-30:quarter": -14.9, "2026-09-30:quarter": 2.78},
+        "fcf_per_share": {"2026-03-31:quarter": -3.94, "2026-06-30:quarter": -4.54, "2026-09-30:quarter": 0.85},
+        "fcf_yield": {"2026-03-31:quarter": 10, "2026-06-30:quarter": 9.2, "2026-09-30:quarter": 17.3},
+        "free_float": {"2026-03-31:quarter": 29, "2026-06-30:quarter": 29, "2026-09-30:quarter": 29},
+        "interest_expense": {"2026-03-31:quarter": 31.5, "2026-06-30:quarter": 29, "2026-09-30:quarter": 32},
+        "market_cap": {"2026-03-31:quarter": 198.9, "2026-06-30:quarter": 151.5, "2026-09-30:quarter": 134.3},
+        "net_assets": {"2026-03-31:quarter": 228.3, "2026-06-30:quarter": 223.4, "2026-09-30:quarter": 225.4},
+        "net_debt": {"2026-03-31:quarter": 563.9, "2026-06-30:quarter": 584.7, "2026-09-30:quarter": 591.4},
+        "net_margin": {"2026-03-31:quarter": 2.7, "2026-06-30:quarter": 1.8, "2026-09-30:quarter": 1.6},
+        "net_profit": {"2026-03-31:quarter": 5.62, "2026-06-30:quarter": 4.1, "2026-09-30:quarter": 3.68},
+        "operating_cash_flow": {"2026-03-31:quarter": 18.1, "2026-06-30:quarter": 22.8, "2026-09-30:quarter": 44.1},
+        "operating_expenses": {"2026-03-31:quarter": 171.4, "2026-06-30:quarter": 188.4, "2026-09-30:quarter": 193.5},
+        "operating_profit": {"2026-03-31:quarter": 37.5, "2026-06-30:quarter": 38.4, "2026-09-30:quarter": 39.5},
+        "p_fcf": {"2026-03-31:quarter": 9.97, "2026-06-30:quarter": 10.8, "2026-09-30:quarter": 5.79},
+        "pb": {"2026-03-31:quarter": -22.1, "2026-06-30:quarter": -10.5, "2026-09-30:quarter": -8.61},
+        "pe": {"2026-03-31:quarter": 18.1, "2026-06-30:quarter": 14.9, "2026-09-30:quarter": 12.8},
+        "pref_div_income": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "pref_share_price": {"2026-03-31:quarter": 58.7, "2026-06-30:quarter": 44.4, "2026-09-30:quarter": 40},
+        "ps": {"2026-03-31:quarter": 0.22, "2026-06-30:quarter": 0.17, "2026-09-30:quarter": 0.14},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 208.9, "2026-06-30:quarter": 226.8, "2026-09-30:quarter": 233.1},
+        "roa": {"2026-03-31:quarter": 0.8, "2026-06-30:quarter": 0.7, "2026-09-30:quarter": 0.7},
+        "roe": {"2026-03-31:quarter": 4.8, "2026-06-30:quarter": 4.6, "2026-09-30:quarter": 4.7},
+        "total_assets": {"2026-03-31:quarter": 1441, "2026-06-30:quarter": 1451, "2026-09-30:quarter": 1480},
+    },
+    "BTBR": {  # БитРивер — smart-lab.ru/q/BTBR/f/q/MSFO/
+        "amortization": {"2026-03-31:quarter": 0.1, "2026-06-30:quarter": 0.1, "2026-09-30:quarter": 0.1},
+        "book_value": {"2026-03-31:quarter": 0.48, "2026-06-30:quarter": 0.56, "2026-09-30:quarter": 0.56},
+        "bv_per_share": {"2026-03-31:quarter": 2.71, "2026-06-30:quarter": 2.67, "2026-09-30:quarter": 3.15},
+        "capex": {"2026-03-31:quarter": 0.036, "2026-06-30:quarter": 0.14, "2026-09-30:quarter": 0.176},
+        "cash": {"2026-03-31:quarter": 2.4, "2026-06-30:quarter": 2.26, "2026-09-30:quarter": 2.26},
+        "debt": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "debt_ebitda": {"2026-03-31:quarter": -0.62, "2026-06-30:quarter": -0.57, "2026-09-30:quarter": -0.57},
+        "ebitda": {"2026-03-31:quarter": 1.45, "2026-06-30:quarter": 1.44, "2026-09-30:quarter": 1.17},
+        "ebitda_margin": {"2026-03-31:quarter": 71, "2026-06-30:quarter": 60.2, "2026-09-30:quarter": 56.9},
+        "eps": {"2026-03-31:quarter": 5.75, "2026-06-30:quarter": 5.43, "2026-09-30:quarter": 4.94},
+        "ev": {"2026-03-31:quarter": 21.1, "2026-06-30:quarter": 20.2, "2026-09-30:quarter": 19.9},
+        "ev_ebitda": {"2026-03-31:quarter": 5.72, "2026-06-30:quarter": 5.24, "2026-09-30:quarter": 4.99},
+        "fcf": {"2026-03-31:quarter": 1.95, "2026-06-30:quarter": 2.55, "2026-09-30:quarter": 4.49},
+        "fcf_yield": {"2026-03-31:quarter": 19.9, "2026-06-30:quarter": 20.2, "2026-09-30:quarter": 18.9},
+        "free_float": {"2026-03-31:quarter": 12, "2026-06-30:quarter": 12, "2026-09-30:quarter": 12},
+        "market_cap": {"2026-03-31:quarter": 21.1, "2026-06-30:quarter": 22.6, "2026-09-30:quarter": 22.2},
+        "net_assets": {"2026-03-31:quarter": 3.68, "2026-06-30:quarter": 3.73, "2026-09-30:quarter": 3.73},
+        "net_debt": {"2026-03-31:quarter": -2.4, "2026-06-30:quarter": -2.26, "2026-09-30:quarter": -2.26},
+        "net_margin": {"2026-03-31:quarter": 50.5, "2026-06-30:quarter": 40.5, "2026-09-30:quarter": 43},
+        "net_profit": {"2026-03-31:quarter": 1.03, "2026-06-30:quarter": 0.971, "2026-09-30:quarter": 0.884},
+        "operating_cash_flow": {"2026-03-31:quarter": 1.74, "2026-06-30:quarter": 2.33, "2026-09-30:quarter": 4.07},
+        "operating_expenses": {"2026-03-31:quarter": 1.28, "2026-06-30:quarter": 1.3, "2026-09-30:quarter": 1.23},
+        "operating_profit": {"2026-03-31:quarter": 0.71, "2026-06-30:quarter": 0.975, "2026-09-30:quarter": 0.706},
+        "p_fcf": {"2026-03-31:quarter": 5.52, "2026-06-30:quarter": 5.03, "2026-09-30:quarter": 4.94},
+        "pb": {"2026-03-31:quarter": 47.4, "2026-06-30:quarter": 39.4, "2026-09-30:quarter": 42.1},
+        "pe": {"2026-03-31:quarter": 5.46, "2026-06-30:quarter": 5.82, "2026-09-30:quarter": 5.54},
+        "ps": {"2026-03-31:quarter": 2.58, "2026-06-30:quarter": 2.65, "2026-09-30:quarter": 2.53},
+        "rd_capex": {"2026-03-31:quarter": 0, "2026-06-30:quarter": 0, "2026-09-30:quarter": 0},
+        "revenue": {"2026-03-31:quarter": 2.04, "2026-06-30:quarter": 2.4, "2026-09-30:quarter": 2.06},
+        "roa": {"2026-03-31:quarter": 29.9, "2026-06-30:quarter": 29.9, "2026-09-30:quarter": 29.9},
+        "roe": {"2026-03-31:quarter": 105.6, "2026-06-30:quarter": 107.5, "2026-09-30:quarter": 107.5},
+        "total_assets": {"2026-03-31:quarter": 13, "2026-06-30:quarter": 13.4, "2026-09-30:quarter": 13.4},
+        "capex_revenue": {"2026-06-30:quarter": 6},
+        "fcf_per_share": {"2026-06-30:quarter": 14.2},
+        "labor_cost": {"2026-09-30:quarter": 904.2},
+    },
+}
+
+
 def _reference_column(period_key: str) -> Optional[dict]:
     """Колонка справочника по ключу периода «<дата>:<тип>»."""
     end_text, _, kind = str(period_key).rpartition(":")
@@ -1444,7 +2091,7 @@ def _reference_column(period_key: str) -> Optional[dict]:
     return {
         "key": f"{end.isoformat()}:{kind}",
         "label": label,
-        "full_label": f"{label} · справочник энергетики (smart-lab)",
+        "full_label": f"{label} · справочник (smart-lab)",
         "kind": kind,
         "year": end.year,
         "quarter": quarter,
@@ -1454,9 +2101,26 @@ def _reference_column(period_key: str) -> Optional[dict]:
     }
 
 
+# Справочники по тикеру: натуральные показатели энергетики и квартальные
+# показатели ИТ (денежные строки — в млрд ₽, как на smart-lab).
+REFERENCE_VALUES_BY_TICKER = {
+    **ENERGY_REFERENCE_VALUES,
+    **IT_REFERENCE_VALUES,
+}
+
+# Единица ячейки справочника по типу строки: проценты — pct, мультипликаторы
+# — x, деньги — млрд ₽ (для рыночных пересчетов), остальное (штуки, ₽/акцию)
+# — как в источнике.
+_REFERENCE_UNITS = {
+    UNIT_PERCENT: "pct",
+    UNIT_RATIO: "x",
+    UNIT_MONEY: "bn",
+}
+
+
 def _apply_reference_values(columns: list[dict], symbol: object) -> None:
-    """Дополняет колонки натуральными показателями из справочника."""
-    reference = ENERGY_REFERENCE_VALUES.get(_bare_ticker(str(symbol or "")))
+    """Дополняет колонки показателями из справочника тикера."""
+    reference = REFERENCE_VALUES_BY_TICKER.get(_bare_ticker(str(symbol or "")))
     if not reference:
         return
     by_key = {str(column.get("key") or ""): column for column in columns}
@@ -1472,7 +2136,8 @@ def _apply_reference_values(columns: list[dict], symbol: object) -> None:
             values = column.setdefault("values", {})
             # Распознанное из загруженного отчета главнее справочника.
             if metric_key not in values:
-                unit = "pct" if metric_key == "capacity_factor" else "raw"
+                metric = PARSING_BY_KEY.get(metric_key)
+                unit = _REFERENCE_UNITS.get(metric.unit, "raw") if metric else "raw"
                 values[metric_key] = {"v": float(value), "u": unit}
 
 # Единый каталог разбора: банковские, подтиповые и энергетические статьи
@@ -1480,6 +2145,7 @@ def _apply_reference_values(columns: list[dict], symbol: object) -> None:
 # компании при выдаче.
 PARSING_METRICS = (
     METRICS + BANK_ONLY_METRICS + FIN_ONLY_METRICS + ENERGY_ONLY_METRICS
+    + IT_ONLY_METRICS
 )
 PARSING_BY_KEY = {metric.key: metric for metric in PARSING_METRICS}
 
@@ -1734,6 +2400,102 @@ ENERGY_SURGUT_TEMPLATE = (
     ),
 )
 
+# =============================================================================
+# ШАБЛОНЫ ПОДГРУПП ИНФОРМАЦИОННЫХ ТЕХНОЛОГИЙ
+# =============================================================================
+# Состав каждой таблицы = индивидуальные строки подгруппы (софт, платформы,
+# телеком) + общий блок ИТ — порядок по колонке «Полный общий набор»:
+# выручка → опер. прибыль → EBITDA → чистая прибыль → опер. ДП → CAPEX →
+# FCF → FCF/акцию → EPS → активы → чистые активы → долг → наличность →
+# чистый долг → капитализация → EV → баланс-стоимость → BV/акцию → рентаб.
+# EBITDA → чистая рентаб. → ROE → ROA → P/E → P/FCF → P/S → P/BV →
+# EV/EBITDA → Долг/EBITDA → доходность FCF → R&D/CAPEX → CAPEX/Выручка →
+# free float → расх. на персонал → амортизация → опер. расходы.
+# В общий блок вплетены строки default-каталога, которых в списке нет:
+# «Процентные расходы» и расшифровка долга (долго- и краткосрочные
+# обязательства). Строки дивидендов финансового сектора (див. доход (ао),
+# дивиденды/прибыль) не входят — у телекома своя пара строк по ап.
+# Все строки подгрупп обязательные (core): показываются даже без данных —
+# недостающее — прочерк (как у подтипов финансового сектора и подгрупп
+# энергетики).
+_IT_COMMON_KEYS = (
+    "revenue",
+    "operating_profit",
+    "ebitda",
+    "net_profit",
+    "interest_expense",           # default-каталог
+    "operating_cash_flow",
+    "capex",
+    "fcf",
+    "fcf_per_share",
+    "eps",
+    "total_assets",
+    "net_assets",
+    "debt",
+    "long_term_liabilities",      # default-каталог
+    "short_term_liabilities",     # default-каталог
+    "cash",
+    "net_debt",
+    "market_cap",
+    "ev",
+    "book_value",
+    "bv_per_share",
+    "ebitda_margin",
+    "net_margin",
+    "roe",
+    "roa",
+    "pe",
+    "p_fcf",
+    "ps",
+    "pb",
+    "ev_ebitda",
+    "debt_ebitda",
+    "fcf_yield",
+    "rd_capex",
+    "capex_revenue",
+    "free_float",
+    "labor_cost",
+    "amortization",
+    "operating_expenses",
+)
+
+IT_SOFT_TEMPLATE = (
+    # Управленческие строки софта: EBITDAC/NIC (Софтлайн, Диасофт),
+    # НИОКР (Диасофт, Positive, Астра), себестоимость, отгрузки ПО
+    # (Positive, Софтлайн, Астра), законтрактованная выручка (Диасофт).
+    # У «Базиса» и «Аренадаты» строки без данных — прочерк.
+    "ebitdac",
+    "nic",
+    "rd_expense",
+    "cost_of_revenue",
+    "software_shipments",
+    "contracted_revenue",
+    # Общий блок ИТ.
+    *_IT_COMMON_KEYS,
+)
+
+IT_PLATFORM_TEMPLATE = (
+    # Индивидуальные строки платформ: доля поиска (Яндекс), платящие
+    # клиенты (HeadHunter). У ВК и Циана строки без данных — прочерк.
+    "search_share",
+    "paying_clients",
+    # Общий блок ИТ.
+    *_IT_COMMON_KEYS,
+)
+
+IT_TELECOM_TEMPLATE = (
+    # Индивидуальные строки префов Ростелекома (ап).
+    "pref_share_price",
+    "pref_div_income",
+    # Общий блок ИТ.
+    *_IT_COMMON_KEYS,
+)
+
+IT_MINING_TEMPLATE = (
+    # БитРивер — только общий блок ИТ.
+    *_IT_COMMON_KEYS,
+)
+
 
 def _template_metric(key: str) -> MetricDef:
     """Метрика шаблона сектора/подгруппы по ключу.
@@ -1747,8 +2509,9 @@ def _template_metric(key: str) -> MetricDef:
     return replace(metric, core=True)
 
 
-# Шаблон строк по сектору: подтипы финансового сектора и подгруппы
-# энергетики — свои шаблоны, остальные компании — общий каталог (METRICS).
+# Шаблон строк по сектору: подтипы финансового сектора, подгруппы
+# энергетики и подгруппы ИТ — свои шаблоны, остальные компании — общий
+# каталог (METRICS).
 SECTOR_TEMPLATES = {
     SECTOR_BANK: FIN_BANK_TEMPLATE,
     SECTOR_EXCHANGE: FIN_EXCHANGE_TEMPLATE,
@@ -1757,6 +2520,10 @@ SECTOR_TEMPLATES = {
     SECTOR_ENERGY_GENERATION: ENERGY_GENERATION_TEMPLATE,
     SECTOR_ENERGY_OILGAS: ENERGY_OILGAS_TEMPLATE,
     SECTOR_ENERGY_SURGUT: ENERGY_SURGUT_TEMPLATE,
+    SECTOR_IT_SOFT: IT_SOFT_TEMPLATE,
+    SECTOR_IT_PLATFORM: IT_PLATFORM_TEMPLATE,
+    SECTOR_IT_TELECOM: IT_TELECOM_TEMPLATE,
+    SECTOR_IT_MINING: IT_MINING_TEMPLATE,
 }
 
 # Ключи, считающиеся из исходных статей колонки (см. _derive_column).
