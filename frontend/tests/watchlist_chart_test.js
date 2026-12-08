@@ -173,6 +173,9 @@ const els = {
   // окно «Сравнить» в шапке графика (линии других инструментов,
   // нормированные к масштабу основного графика)
   'tc-compare-btn': new El('button'),
+  // переключатель «Сделки» в шапке (рядом с «Сравнить»): метки сделок
+  // портфеля на графике, по умолчанию выключен (состояние — sessionStorage)
+  'tc-trades-btn': new El('button'),
   'tc-compare-modal': new El('div'),
   'tc-compare-input': new El('input'),
   'tc-compare-error': new El('div'),
@@ -711,12 +714,15 @@ const candle = (day, close, month = 11) => ({
   assert(els['tc-leg-change'].textContent === '+2 (+1,43%)' && els['tc-leg-change']._classes.has('up'),
     'легенда: без котировки дельта по свечам «+2 (+1,43%)» (ru-формат, как в списке)');
 
-  // 1b) Метки сделок портфеля: журнал с тремя сделками GAZP (одна —
-  //     старше загруженной истории, одна — «сегодня», позже метки
-  //     последней свечи) — на графике два tc-trade, в разметку
-  //     (БД/буфер) метки не попадают. Инвалидация кеша журнала — из
-  //     раздела Портфель (wlChartInvalidateTrades)
-  journalQueue = []; // выжигаем тёплый после шага 0a кеш журнала (TTL): пересчёт собьётся
+  // 1b) Метки сделок портфеля: кнопка «Сделки» в шапке (рядом с
+  //     «Сравнить») по умолчанию выключена — метки не рисуются и журнал
+  //     не запрашивается. Включение кликом (состояние — sessionStorage)
+  //     рисует метки из журнала: три сделки GAZP (одна — старше
+  //     загруженной истории, одна — «сегодня», позже метки последней
+  //     свечи) — на графике два tc-trade, в разметку (БД/буфер) метки
+  //     не попадают. Инвалидация кеша журнала — из раздела Портфель
+  //     (wlChartInvalidateTrades)
+  journalQueue = []; // кеш журнала после шага 0a не грелся: переключатель был выключен
   sandbox.window.wlChartInvalidateTrades();
   await flush();
   journalQueue = [{ transactions: [
@@ -733,9 +739,17 @@ const candle = (day, close, month = 11) => ({
   quoteQueue = [];
   await sandbox.window.wlChartLoad('GAZP');
   await flush();
+  assert(liveOverlays().filter(o => o.name === 'tc-trade').length === 0
+    && !els['tc-trades-btn']._classes.has('active'),
+    'метки сделок: кнопка по умолчанию выключена — метки не рисуются, кнопка не подсвечена');
+  assert(journalQueue.length === 1,
+    'метки сделок: при выключенном переключателе журнал не запрашивается');
+  // Включение: клик по кнопке — кнопка подсвечена, метки появились
+  els['tc-trades-btn']._listeners.click();
+  await flush();
   const tradeMarks = liveOverlays().filter(o => o.name === 'tc-trade');
-  assert(tradeMarks.length === 2,
-    'метки сделок: сделка в истории + «сегодняшняя» созданы, старше истории — нет');
+  assert(tradeMarks.length === 2 && els['tc-trades-btn']._classes.has('active'),
+    'метки сделок: включение рисует сделку в истории + «сегодняшнюю», старше истории — нет');
   const buyMark = tradeMarks.find(o => o.extendData.side === 'buy');
   assert(buyMark && tradeMarks.some(o => o.extendData.side === 'sell'),
     'метки сделок: сторона покупки/продажи в extendData (без подписей)');
@@ -751,6 +765,16 @@ const candle = (day, close, month = 11) => ({
   assert(todayMark && todayMark.points.length === 1
     && todayMark.points[0].timestamp === new Date('2026-11-19T00:00:00').getTime(),
     'метка сделки: «сегодняшняя» на последней формирующейся свече');
+  // Выключение: метки сняты с холста, подсветка кнопки погасла
+  els['tc-trades-btn']._listeners.click();
+  assert(liveOverlays().filter(o => o.name === 'tc-trade').length === 0
+    && !els['tc-trades-btn']._classes.has('active'),
+    'метки сделок: выключение убирает метки и подсветку кнопки');
+  // Повторное включение: журнал ещё в кеше (TTL) — метки восстанавливаются
+  els['tc-trades-btn']._listeners.click();
+  await flush();
+  assert(liveOverlays().filter(o => o.name === 'tc-trade').length === 2,
+    'метки сделок: повторное включение восстанавливает метки (журнал из кеша)');
   // Журнал опустел (сделки удалили) — метки убираются с того же графика
   journalQueue = [{ transactions: [] }];
   sandbox.window.wlChartInvalidateTrades();

@@ -1246,11 +1246,14 @@
 
   // Метка сделки портфеля (покупка/продажа) на графике — как в TradingView:
   // зелёный треугольник вверх под ценой у покупки, красный вниз над ценой
-  // у продажи, без подписей. Объекты создаются программно из журнала
-  // сделок (refreshTradeMarks ниже) и разметкой не являются: в
-  // сериализацию (persistOverlays/serializeOverlays) не попадают —
-  // overlayIds хранит только фигуры пользователя, а id меток живут
-  // в отдельном tradeMarkIds.
+  // у продажи, без подписей. Палитра — общесайтовая (--success/--danger:
+  // #26a69a/#ef5350), но метка стоит вплотную к свече того же цвета и без
+  // обводки сливалась с её телом, поэтому гало — обводка в цвет фона
+  // холста (chartChrome().snapshotBg) отделяет метку от свечи. Объекты
+  // создаются программно из журнала сделок (refreshTradeMarks ниже) и
+  // разметкой не являются: в сериализацию (persistOverlays/
+  // serializeOverlays) не попадают — overlayIds хранит только фигуры
+  // пользователя, а id меток живут в отдельном tradeMarkIds.
   const TRADE_COLORS = { buy: '#26a69a', sell: '#ef5350' };
   const registerTradeOverlay = () => {
     if (typeof klinecharts === 'undefined') return;
@@ -1264,24 +1267,35 @@
         const ext = (overlay && overlay.extendData) || {};
         const buy = ext.side !== 'sell';
         const color = buy ? TRADE_COLORS.buy : TRADE_COLORS.sell;
-        const r = 5;   // половина основания треугольника, px
+        const r = 6;   // половина основания треугольника, px (высота = 2r = 12)
         const gap = 4; // отступ вершины от точки цены, px
+        let coords;
         if (buy) {
           // Покупка: треугольник ПОД ценой, вершина смотрит вверх
           const baseY = c.y + gap + 2 * r;
-          return [{
-            type: 'polygon',
-            attrs: { coordinates: [{ x: c.x, y: c.y + gap }, { x: c.x - r, y: baseY }, { x: c.x + r, y: baseY }] },
-            styles: { style: 'fill', color },
-            ignoreEvent: true,
-          }];
+          coords = [{ x: c.x, y: c.y + gap }, { x: c.x - r, y: baseY }, { x: c.x + r, y: baseY }];
+        } else {
+          // Продажа: треугольник НАД ценой, вершина смотрит вниз
+          const baseY = c.y - gap - 2 * r;
+          coords = [{ x: c.x, y: c.y - gap }, { x: c.x - r, y: baseY }, { x: c.x + r, y: baseY }];
         }
-        // Продажа: треугольник НАД ценой, вершина смотрит вниз
-        const baseY = c.y - gap - 2 * r;
         return [{
           type: 'polygon',
-          attrs: { coordinates: [{ x: c.x, y: c.y - gap }, { x: c.x - r, y: baseY }, { x: c.x + r, y: baseY }] },
-          styles: { style: 'fill', color },
+          attrs: { coordinates: coords },
+          // Стили — на уровне фигуры (рядом с attrs, как в остальных
+          // overlay выше): klinecharts читает figure.styles и мержит их
+          // с дефолтами оверлея; styles внутри attrs молча игнорируются,
+          // и метка рисовалась синим дефолтом (#1677FF)
+          styles: {
+            // stroke_fill: заливка цветом сделки + обводка цветом фона
+            // холста (гало, 2px) — метка читается и поверх свечи того же
+            // оттенка. Цвет берётся при отрисовке: смена темы (setStyles
+            // → перерисовка) обновляет гало без пересоздания меток
+            style: 'stroke_fill',
+            color,
+            borderColor: chartChrome().snapshotBg,
+            borderSize: 2,
+          },
           ignoreEvent: true,
         }];
       },
@@ -2350,6 +2364,21 @@
   let tradeRefreshSeq = 0; // номер пересчёта: у параллельных пересчётов результат устаревшего отбрасывается
   const TRADES_TTL_MS = 60000;
 
+  // Показ меток — переключатель «Сделки» в шапке графика (рядом с
+  // «Сравнить»). По умолчанию выключен; выбор — настройка уровня сессии
+  // (sessionStorage, как activePage/bottomTab): новая вкладка начинается
+  // с выключенного состояния, внутри сессии выбор сохраняется.
+  const TRADES_TOGGLE_KEY = 'wlChartShowTrades';
+  let tradesVisible = false;
+  try { tradesVisible = sessionStorage.getItem(TRADES_TOGGLE_KEY) === '1'; } catch (e) { /* нет sessionStorage — работаем выключенными */ }
+
+  const syncTradesButton = () => {
+    const btn = document.getElementById('tc-trades-btn');
+    if (!btn) return;
+    btn.classList.toggle('active', tradesVisible);
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', String(tradesVisible));
+  };
+
   const portfolioBaseTicker = (s) => {
     const v = String(s || '').replace(/\s+/g, '').toUpperCase();
     const i = v.lastIndexOf(':');
@@ -2417,7 +2446,7 @@
   };
 
   const refreshTradeMarks = async (ticker) => {
-    if (!chartInstance || !ticker) return;
+    if (!chartInstance || !ticker || !tradesVisible) return;
     const seq = ++tradeRefreshSeq;
     const requested = ticker;
     removeTradeMarks();
@@ -5278,6 +5307,28 @@
     bindModalDismiss('tc-compare-modal', () => hideCompareDialog());
   };
 
+  // Переключатель «Сделки» в шапке графика: показывает/прячет метки сделок
+  // портфеля (зелёные/красные треугольники, overlay tc-trade). Состояние —
+  // sessionStorage (уровень сессии), по умолчанию выключено. Включение
+  // рисует метки текущего тикера, выключение снимает их с холста; кеш
+  // журнала не трогаем — он пригодится при повторном включении.
+  const bindTradesToggle = () => {
+    const btn = document.getElementById('tc-trades-btn');
+    if (!btn || btn.dataset.tradesBound) return;
+    btn.dataset.tradesBound = '1';
+    syncTradesButton(); // восстановленный из sessionStorage выбор — в кнопку
+    btn.addEventListener('click', () => {
+      tradesVisible = !tradesVisible;
+      try { sessionStorage.setItem(TRADES_TOGGLE_KEY, tradesVisible ? '1' : '0'); } catch (e) { /* настройка просто не сохранится */ }
+      syncTradesButton();
+      if (tradesVisible) {
+        if (lastTicker) refreshTradeMarks(lastTicker);
+      } else {
+        removeTradeMarks();
+      }
+    });
+  };
+
   // ---- Стартовые слушатели ----
 
   // klinecharts.init измеряет контейнер в момент вызова. Первый выбор
@@ -5419,6 +5470,8 @@
     // «Сравнить» в шапке графика
     bindIndicatorEditDialog();
     bindCompareDialog();
+    // Кнопка «Сделки» в шапке: переключатель меток сделок портфеля
+    bindTradesToggle();
     // Закрытие гистограммы объёма — × в строке «Объем» легенды OHLCV
     const volClose = document.getElementById('tc-leg-volume-close');
     if (volClose) volClose.addEventListener('click', () => window.tcRemoveIndicator(VOL_MAIN));
