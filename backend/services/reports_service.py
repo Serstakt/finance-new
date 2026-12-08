@@ -1,6 +1,6 @@
-"""Отчётность — бухгалтерская (финансовая) отчётность из PDF/ZIP.
+"""Отчётность — бухгалтерская (финансовая) отчётность из PDF/ZIP/7z.
 
-Раздел справа от FUTOI: пользователь сам загружает PDF (или ZIP с PDF),
+Раздел справа от FUTOI: пользователь сам загружает PDF (или ZIP/7z с PDF),
 сервис находит в нём таблицы отчётности и сохраняет результат в SQLite,
 фронтенд (js/reports.js) рисует вкладки и таблицы.
 
@@ -17,7 +17,7 @@
 в notes — для них нужен OCR, выдумывать данные нельзя.
 
 Хранение: распознанные таблицы лежат в БД как JSON. Исходный файл
-(PDF/ZIP) сохраняется рядом в колонке file_data, чтобы раздел мог отдать
+(PDF/ZIP/7z) сохраняется рядом в колонке file_data, чтобы раздел мог отдать
 его на скачивание (GET /api/reports/{id}/file); повторный разбор при
 этом не нужен — таблицы уже в tables_json.
 """
@@ -26,7 +26,9 @@ from __future__ import annotations
 import io
 import json
 import logging
+import py7zr
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -99,16 +101,21 @@ MAX_PDFS_PER_ARCHIVE = 8
 
 # Таблицы, которые ищем в документе. pattern — регулярка по тексту страницы
 # (регистр не важен); label — короткое имя для вкладки в интерфейсе.
+# Паттерны заголовков прощают OCR-искажения сканов: «прибылях и убытках»
+# читается как «прибыли или убыпже», «совокупном доходе» отъезжает от
+# «отчет о» («отчет о прибыли … и прочем совокупном Доходе» — это одна
+# совмещённая форма). Ложные совпадения в прозе примечаний отсеивает
+# _parse_table: таблица без чисел не считается найденной.
 _TABLE_DEFS = (
     {
         "key": "income",
         "label": "Отчет о прибылях и убытках",
-        "pattern": r"отч[её]т\s+о\s+прибылях\s+и\s+убытках",
+        "pattern": r"отч[её]т\s+о\s+прибыл\w*(?:\s+(?:и|или)\s+)?убы\w*",
     },
     {
         "key": "comprehensive",
         "label": "Отчет о совокупном доходе",
-        "pattern": r"отч[её]т\s+о\s+совокупном\s+доходе",
+        "pattern": r"отч[её]т\s+о\s+(?:\S+\s+){0,6}?совокупном\s+доходе",
     },
     {
         "key": "cashflow",
@@ -780,6 +787,15 @@ def _header_names(
         for origin, group in raw_groups:
             if origin != pass_origin or not _SUBTITLE_PERIOD_RE.search(group["text"]):
                 continue
+            # Баннер на всю ширину таблицы — это подзаголовок документа
+            # («за три и шесть месяцев, закончившихся 30 июня 2026»), не
+            # подпись пары колонок. Если строка единиц не распозналась
+            # (OCR читает «в» как «6»), такой баннер оказывается в шапке
+            # и, участвуя в кластеризации, склеивает все пары колонок в
+            # одну — «за три месяца» прилипает к «за шесть месяцев».
+            if (group["x1"] - group["x0"]) > table_width * 0.75:
+                group["_shared"] = True
+                continue
             best: Optional[tuple[float, dict]] = None
             for cluster in clusters:
                 overlap = (
@@ -1197,8 +1213,16 @@ _OCR_SCRIPT = Path(__file__).with_name("ocr.ps1")
 # результатов выбирается чтение с бо́льшим числом распознанных цифр.
 _OCR_DPIS = (300, 600)
 _OCR_ALT_SUFFIX = "x"
-_OCR_MAX_PAGES = 24
+# Скан-копии промежуточных МСФО-отчетов часто длиннее 24 страниц
+# (аудиторские заключения ~40: текстовая часть + все формы), а ОПиУ
+# стоит ближе к концу — обрезка раньше отрезала саму нужную форму.
+_OCR_MAX_PAGES = 40
+# Базовый бюджет OCR; для больших пачек растет из расчета ~10 с на
+# страницу (каждая рендерится в двух плотностях и узнается одной
+# очередью PowerShell). Без этого 40 страниц упираются в таймаут и
+# роняют распознавание всех страниц разом.
 _OCR_TIMEOUT = 240
+_OCR_TIMEOUT_PER_PAGE = 10
 _OCR_NUM_CHARS = set("0123456789()[]-−–—.,%'’ \u00a0")
 # OCR путает цифры с похожими буквами («3 193 878» → «з 193 878»).
 # Одиночный токен-двойник нормализуем до склейки числовых токенов,
@@ -1384,7 +1408,7 @@ def _run_windows_ocr(document, page_indices: list[int]) -> dict[int, list[Line]]
             # PowerShell пишет в UTF-8/UTF-16; кодировка консоли (cp1251
             # на русской Windows) ломает чтение вывода и роняет OCR.
             encoding="utf-8", errors="replace",
-            timeout=_OCR_TIMEOUT,
+            timeout=max(_OCR_TIMEOUT, _OCR_TIMEOUT_PER_PAGE * len(page_indices)),
         )
         if completed.returncode != 0:
             message = (completed.stderr or completed.stdout or "OCR failed").strip()
@@ -1749,8 +1773,11 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
     }
 
 
+SEVENZ_MAGIC = b"7z\xbc\xaf'\x1c"
+
+
 def extract_pdfs(filename: str, data: bytes) -> list[tuple[str, bytes]]:
-    """Достаёт PDF из загруженного файла: сам PDF или ZIP с PDF внутри."""
+    """Достаёт PDF из загруженного файла: сам PDF или ZIP/7z с PDF внутри."""
     safe_name = Path(filename or "report").name
     lowered = safe_name.lower()
 
@@ -1777,8 +1804,47 @@ def extract_pdfs(filename: str, data: bytes) -> list[tuple[str, bytes]]:
             raise ValueError("В ZIP-архиве нет PDF-файлов")
         return result
 
+    if lowered.endswith(".7z") or data[:6] == SEVENZ_MAGIC:
+        try:
+            archive = py7zr.SevenZipFile(io.BytesIO(data))
+        except py7zr.Bad7zFile as exc:
+            raise ValueError("Файл не похож на 7z-архив") from exc
+        except py7zr.PasswordRequired as exc:
+            raise ValueError("Зашифрованные 7z-архивы не поддерживаются") from exc
+        result = []
+        with archive:
+            # Размеры распакованных PDF известны из заголовков архива —
+            # проверяем лимит до распаковки, а не после.
+            infos = [
+                info for info in archive.list()
+                if not info.is_directory and "__MACOSX" not in info.filename
+                and info.filename.lower().endswith(".pdf")
+            ]
+            if sum(info.uncompressed for info in infos) > MAX_ARCHIVE_BYTES:
+                raise ValueError("Распакованный архив слишком большой (более 120 МБ)")
+            selected = infos[:MAX_PDFS_PER_ARCHIVE]
+            if selected:
+                # py7zr 1.x умеет распаковывать только на диск — во
+                # временную папку, из неё читаем байты PDF.
+                tmp_root = Path(tempfile.mkdtemp(prefix="reports-7z-")).resolve()
+                try:
+                    archive.extract(
+                        path=str(tmp_root),
+                        targets=[info.filename for info in selected])
+                    for info in selected:
+                        target = (tmp_root / info.filename).resolve()
+                        if tmp_root not in target.parents:
+                            raise ValueError("7z-архив содержит небезопасные пути")
+                        result.append((Path(info.filename).name,
+                                       target.read_bytes()))
+                finally:
+                    shutil.rmtree(tmp_root, ignore_errors=True)
+        if not result:
+            raise ValueError("В 7z-архиве нет PDF-файлов")
+        return result
+
     if not lowered.endswith(".pdf") or data[:4] != b"%PDF":
-        raise ValueError("Поддерживаются только PDF и ZIP с PDF")
+        raise ValueError("Поддерживаются только PDF, ZIP и 7z с PDF")
     return [(safe_name, data)]
 
 
@@ -1839,7 +1905,7 @@ def _document_to_dict(row: ReportDocument) -> dict:
 
 def ingest_upload(filename: str, data: bytes,
                   ticker: str | None = None) -> dict:
-    """Разбирает загруженный PDF/ZIP, сохраняет таблицы в БД и отдаёт запись.
+    """Разбирает загруженный PDF/ZIP/7z, сохраняет таблицы в БД и отдаёт запись.
 
     ticker — бумага, выбранная в разделе «Отчетность». Если он передан,
     загрузка становится колонками её таблицы показателей; без ticker
@@ -1929,9 +1995,13 @@ def ingest_upload(filename: str, data: bytes,
 
 
 def _file_kind(filename: str) -> str:
-    """Тип исходного файла по расширению: pdf или zip."""
+    """Тип исходного файла по расширению: pdf, zip или 7z."""
     name = (filename or "").lower()
-    return "zip" if name.endswith(".zip") else "pdf"
+    if name.endswith(".zip"):
+        return "zip"
+    if name.endswith(".7z"):
+        return "7z"
+    return "pdf"
 
 
 def get_document_file(report_id: int) -> Optional[dict]:
@@ -1940,7 +2010,10 @@ def get_document_file(report_id: int) -> Optional[dict]:
         row = db.query(ReportDocument).filter(ReportDocument.id == report_id).first()
         if not row or not row.file_data:
             return None
-        content_type = "application/zip" if row.file_kind == "zip" else "application/pdf"
+        content_type = {
+            "zip": "application/zip",
+            "7z": "application/x-7z-compressed",
+        }.get(row.file_kind, "application/pdf")
         return {
             "filename": row.filename,
             "data": bytes(row.file_data),

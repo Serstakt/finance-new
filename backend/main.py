@@ -329,7 +329,7 @@ async def upload_report(
     file: UploadFile = File(...),
     ticker: str = Form(default="", description="Бумага: MOEX:SBER или SBER"),
 ):
-    """Загрузка PDF/ZIP: разбор таблиц в фоновом потоке и сохранение в БД.
+    """Загрузка PDF/ZIP/7z: разбор таблиц в фоновом потоке и сохранение в БД.
 
     Разбор CPU-зависимый (PyMuPDF), поэтому выполняется в threadpool,
     чтобы не блокировать event loop и остальные запросы терминала.
