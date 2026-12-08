@@ -656,6 +656,19 @@
                             </svg>
                             <span>Сравнить</span>
                         </button>
+                        <!-- «Сделки» — переключатель меток сделок портфеля на
+                             графике (зелёные/красные треугольники покупок/
+                             продаж из журнала, overlay tc-trade). По умолчанию
+                             выключен, выбор живёт в sessionStorage (уровень
+                             сессии/вкладки); логика в js/watchlist_chart.js
+                             (bindTradesToggle, refreshTradeMarks) -->
+                        <button type="button" class="tc-trades-btn" id="tc-trades-btn" aria-pressed="false" title="Сделки: показать метки сделок портфеля на графике (покупки — зелёные, продажи — красные)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M7.5 4.5 3.5 11h8l-4-6.5Z"/>
+                                <path d="m16.5 19.5 4-6.5h-8l4 6.5Z"/>
+                            </svg>
+                            <span>Сделки</span>
+                        </button>
                         <!-- Статус биржи выбранного тикера — правый угол шапки
                              графика, рядом с ТФ/индикаторами/«Сравнить».
                              Единственный экземпляр индикатора (js/market_status.js):

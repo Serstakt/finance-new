@@ -3444,6 +3444,40 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-2);
 }
 
+/* Кнопка «Сделки» в шапке графика (рядом с «Сравнить»): переключатель
+   меток сделок портфеля на графике — тот же стиль триггера, что у
+   «Сравнить»; включённое состояние подсвечено (как активные пункты
+   меню индикаторов). Логика — js/watchlist_chart.js (bindTradesToggle) */
+.tc-trades-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 10px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tc-trades-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  pointer-events: none;
+}
+
+.tc-trades-btn:hover {
+  background: var(--surface-2);
+}
+
+.tc-trades-btn.active {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
 /* ⚙ в легендах индикаторов и строки «Объем»: настройки индикатора
    (диалог «Входные данные»/«Стиль» — как в TradingView при наведении
    на легенду). Родительский слой pointer-events: none — кнопке вернут
