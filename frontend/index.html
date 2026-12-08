@@ -84,7 +84,7 @@
          график (js/futoi.js). -->
     <button class="nav-btn" data-page="futoi" onclick="navigateTo('futoi')">Фьючерсы</button>
     <!-- Отчётность — справа от «Фьючерсов»: бумаги watchlist (кроме crypto),
-         таблица показателей по периодам и загрузка PDF/ZIP — js/reports.js. -->
+         таблица показателей по периодам и загрузка PDF/ZIP/7z — js/reports.js. -->
     <button class="nav-btn" data-page="reports" onclick="navigateTo('reports')">Отчётность</button>
     <button class="nav-btn" data-page="portfolio" onclick="navigateTo('portfolio')">Портфель</button>
     <!-- Переключатель тёмной/светлой темы: прижат к правому краю (margin-left:auto
@@ -1089,7 +1089,7 @@
          Таблица в духе smart-lab: строки «Период» и «Фин. отчетность»
          (кнопка «Файл» у каждого периода), ниже — показатели, набор
          которых зависит от сектора компании (банки — свой шаблон).
-         Бэкенд разбирает ОПиУ/ДДС/баланс из PDF/ZIP и добавляет колонки.
+         Бэкенд разбирает ОПиУ/ДДС/баланс из PDF/ZIP/7z и добавляет колонки.
          Данные:
          GET /api/reports/companies, GET /api/reports/company?ticker=...
          POST /api/reports/upload (file + ticker), GET/DELETE /api/reports/{id}.
@@ -1110,7 +1110,7 @@
                         <span>Обновить</span>
                     </button>
                     <button class="reports-upload-btn" id="reports-add-column" type="button"
-                            disabled title="Загрузить один или несколько PDF/ZIP с отчётностью компании">
+                            disabled title="Загрузить один или несколько PDF/ZIP/7z с отчётностью компании">
                         <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>
                         <span>Загрузить файлы</span>
                     </button>
@@ -1122,7 +1122,7 @@
                         <progress id="reports-upload-bar" max="1"></progress>
                         <span id="reports-upload-label">Распознаём…</span>
                     </div>
-                    <input type="file" id="reports-file-input" accept=".pdf,.zip,application/pdf,application/zip" multiple hidden>
+                    <input type="file" id="reports-file-input" accept=".pdf,.zip,.7z,application/pdf,application/zip,application/x-7z-compressed" multiple hidden>
                 </div>
             </div>
 
@@ -1584,7 +1584,7 @@
      как и остальные разделы -->
 <script defer src="js/futoi.js"></script>
 <!-- Отчётность (раздел справа от «Фьючерсов»): бумаги watchlist, таблица
-     показателей по периодам, загрузка PDF/ZIP и исходные таблицы.
+     показателей по периодам, загрузка PDF/ZIP/7z и исходные таблицы.
      Подключён до main.js — navigateTo('reports') вызывает
      window.loadReportsPage так же, как остальные разделы -->
 <script defer src="js/reports.js"></script>

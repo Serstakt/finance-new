@@ -7,13 +7,15 @@
   • склеивает перенос названия статьи на следующую строку;
   • сохраняет отрицательные значения в скобках как есть;
   • помечает жирные итоги;
-  • достаёт PDF из ZIP и отвергает неподдерживаемые файлы.
+  • достаёт PDF из ZIP и 7z и отвергает неподдерживаемые файлы.
 
 Запуск: python -m backend.tests_reports
 """
 import io
+import re
 import zipfile
 
+import py7zr
 import pymupdf
 
 from backend.services import report_metrics_service
@@ -717,6 +719,109 @@ with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
     archive.writestr("reports/Novatek.pdf", pdf_bytes)
 files = svc.extract_pdfs("upload.zip", buffer.getvalue())
 check(len(files) == 1 and files[0][0] == "Novatek.pdf", "PDF извлечён из ZIP")
+
+# 7z: расширение и сигнатура файла, тип исходника для скачивания.
+sevenz_buffer = io.BytesIO()
+with py7zr.SevenZipFile(sevenz_buffer, "w") as archive:
+    archive.writestr(pdf_bytes, "reports/Novatek.pdf")
+files = svc.extract_pdfs("upload.7z", sevenz_buffer.getvalue())
+check(len(files) == 1 and files[0][0] == "Novatek.pdf", "PDF извлечён из 7z")
+files = svc.extract_pdfs("upload.bin", sevenz_buffer.getvalue())
+check(len(files) == 1 and files[0][0] == "Novatek.pdf",
+      "7z распознаётся по сигнатуре файла без расширения")
+check(svc._file_kind("report.7z") == "7z", "file_kind для 7z")
+
+
+def _text_line(text, y):
+    """Строка-заглушка страницы: слова токенами, как после OCR."""
+    tokens = [
+        svc.Token(text=word, x0=i * 8, x1=i * 8 + 7, y0=y, y1=y + 10,
+                  size=10, bold=False)
+        for i, word in enumerate(text.split())
+    ]
+    return svc.Line(tokens=tokens, y=float(y), page_width=600)
+
+
+# OCR искажает заголовки сканов («прибыли или убыпже» вместо «прибылях
+# и убытках», совмещённая форма «отчет о прибыли … и прочем совокупном
+# Доходе») — паттерны _TABLE_DEFS должны их находить.
+ocr_lines = [
+    _text_line("Промежуточный сокращенный отчет о прибыли или убыпже и "
+               "прочем совокупном Доходе", 0),
+    _text_line("за три и шесть месяцев, закончившихся 30 июня 2026 года", 14),
+    _text_line("Выручка 35 651 425 31 689 473 80 595 849 68 458 489", 28),
+]
+table_defs = {d["key"]: d for d in svc._TABLE_DEFS}
+for table_key in ("income", "comprehensive"):
+    heading = svc._find_heading(
+        ocr_lines, re.compile(table_defs[table_key]["pattern"], re.IGNORECASE))
+    check(heading is not None, f"OCR-заголовок «{table_key}» распознаётся")
+
+
+def _ocr_line(tokens, y):
+    """Строка OCR-скана: слова с координатами (текст, x0, x1)."""
+    return svc.Line(
+        tokens=[svc.Token(text=w, x0=a, x1=b, y0=y, y1=y + 10, size=10,
+                          bold=False) for w, a, b in tokens],
+        y=float(y), page_width=620)
+
+
+# Шапка ОПиУ-скана (координаты — Россети Ленэнерго 6м2026): подзаголовок
+# документа-баннер «за три и шесть месяцев…» на всю ширину таблицы (строка
+# единиц при этом не распознана) и подписи ПАР колонок — «За три месяца»
+# над парой 2026/2025, «За шесть месяцев» над второй парой. Баннер не
+# должен склеить пары, иначе квартал прилипает к полугодию.
+def _money(label, values, y):
+    tokens = [(label, 250.0, 300.0)]
+    tokens += [(v, right - 52.0, right)
+               for v, right in zip(values, (362.3, 425.8, 489.9, 550.6))]
+    return _ocr_line(tokens, y)
+
+
+banner_lines = [
+    _ocr_line([("Промежуточный", 60.0, 160.0), ("сокращенный", 165.0, 250.0),
+               ("отчет", 255.0, 292.0), ("о", 296.0, 305.0),
+               ("прибыли", 309.0, 360.0), ("или", 363.0, 385.0),
+               ("убыпже", 388.0, 434.0), ("и", 437.0, 445.0),
+               ("прочем", 448.0, 495.0), ("совокупном", 498.0, 560.0),
+               ("Доходе", 563.0, 610.0)], 0),
+    # Баннер шириной 228 > 0.75 ширины таблицы (242).
+    _ocr_line([("за", 329.0, 338.0), ("три", 340.0, 355.0), ("и", 357.0, 362.0),
+               ("шесть", 364.0, 389.0), ("месяцев,", 391.0, 424.0),
+               ("закончившихся", 426.0, 484.0), ("30", 486.0, 495.0),
+               ("июня", 497.0, 517.0), ("2026", 519.0, 538.0),
+               ("года", 540.0, 557.0)], 14),
+    _ocr_line([("За", 341.0, 350.0), ("три", 352.0, 367.0),
+               ("месяца,", 369.0, 400.0), ("За", 459.0, 468.0),
+               ("шесть", 471.0, 495.0), ("месяцев,", 498.0, 533.0)], 38),
+    _ocr_line([("закончившихся", 318.0, 382.0), ("30", 386.0, 395.0),
+               ("июня", 398.0, 420.0), ("закончившихся", 443.0, 508.0),
+               ("30", 512.0, 521.0), ("июня", 524.0, 546.0)], 52),
+    _ocr_line([("Прим.", 278.0, 303.0), ("2026", 320.0, 338.0),
+               ("года", 340.0, 357.0), ("2025", 380.0, 398.0),
+               ("года", 400.0, 418.0), ("2026", 452.0, 470.0),
+               ("года", 472.0, 490.0), ("2025", 506.0, 524.0),
+               ("года", 526.0, 544.0)], 66),
+    _money("Выручка", ["35651425", "31689473", "80595849", "68458489"], 84),
+    _money("Операционные расходы", ["24792300", "21745656", "51578889",
+                                    "45080746"], 98),
+    _money("Прибыль за период", ["9273165", "8406259", "24451455",
+                                 "20409453"], 112),
+]
+banner_table = svc._parse_table(
+    banner_lines, 0, 5, table_defs["income"], ocr=True)
+banner_names = banner_table["columns"]
+check("три месяца" in banner_names[1] and "шесть месяцев" in banner_names[3]
+      and "шесть месяцев" not in banner_names[1],
+      f"пары колонок шапки не склеились баннером: {banner_names[1:3]}")
+banner_columns = report_metrics_service.build_columns([banner_table])
+banner_labels = sorted(c["label"] for c in banner_columns)
+check(banner_labels == ["2026 1п", "2026Q2"],
+      f"колонки OCR-ОПиУ: {banner_labels}")
+banner_values = {c["label"]: c["values"] for c in banner_columns}
+check(banner_values["2026Q2"]["revenue"]["v"] == 35651425
+      and banner_values["2026 1п"]["revenue"]["v"] == 80595849,
+      "значения Q2 и полугодия не смешались")
 
 try:
     svc.extract_pdfs("notes.txt", b"hello")

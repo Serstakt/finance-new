@@ -7,7 +7,7 @@
 // Набор строк зависит от сектора компании (банки — свой шаблон из
 // бэкенда, см. report_metrics_service.py: metrics_catalog(sector)).
 //
-// Колонка появляется после загрузки PDF/ZIP по выбранной компании:
+// Колонка появляется после загрузки PDF/ZIP/7z по выбранной компании:
 // бэкенд (services/reports_service.py + report_metrics_service.py)
 // распознаёт ОПиУ/ДДС/баланс, приводит статьи к единому набору
 // показателей и сохраняет периоды в report_documents.columns_json.
@@ -575,7 +575,7 @@
       }
       return `<td class="reports-file-cell">
         <button class="reports-file-btn muted" type="button" data-file-add="1"
-                title="Файл за этот период не найден — загрузите PDF или ZIP">+ Файл</button>
+                title="Файл за этот период не найден — загрузите PDF, ZIP или 7z">+ Файл</button>
       </td>`;
     }).join('');
 
@@ -738,7 +738,7 @@
 
     const rows = docs.length
       ? docs.map(documentRowHtml).join('')
-      : '<div class="reports-empty-inline">Документов пока нет. Нажмите «Загрузить файлы», чтобы загрузить PDF или ZIP с отчётностью (можно выбрать несколько файлов сразу).</div>';
+      : '<div class="reports-empty-inline">Документов пока нет. Нажмите «Загрузить файлы», чтобы загрузить PDF, ZIP или 7z с отчётностью (можно выбрать несколько файлов сразу).</div>';
     return `
       <div class="reports-docs">
         <div class="reports-docs-head">
@@ -847,7 +847,7 @@
       tablePart = `<div class="reports-empty-inline">
         По <strong>${escapeHtml(detail.code || bareTicker(state.selected))}</strong>
         ещё нет периодов. Нажмите <strong>«Загрузить файлы»</strong> и загрузите
-        PDF или ZIP с отчётностью (ОПиУ, ДДС или баланс) — можно несколько
+        PDF, ZIP или 7z с отчётностью (ОПиУ, ДДС или баланс) — можно несколько
         файлов сразу.
       </div>`;
     } else {
@@ -1027,8 +1027,8 @@
     const noPeriods = [];
     for (const file of list) {
       const name = (file.name || '').toLowerCase();
-      if (!name.endsWith('.pdf') && !name.endsWith('.zip')) {
-        failures.push(`${file.name || 'файл'}: поддерживаются только PDF и ZIP`);
+      if (!name.endsWith('.pdf') && !name.endsWith('.zip') && !name.endsWith('.7z')) {
+        failures.push(`${file.name || 'файл'}: поддерживаются только PDF, ZIP и 7z`);
         continue;
       }
       if (file.size > MAX_FILE_SIZE) {
