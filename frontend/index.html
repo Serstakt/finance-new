@@ -1316,7 +1316,12 @@
              Класс .portfolio-modal — хук мобильного слоя (styles.css, раздел
              «21»): на телефоне модалки портфеля вписываются в экран, поля
              получают 16px (iOS не зумит страницу при фокусе). Числовым полям
-             inputmode="decimal" (разметка ниже) даёт клавиатуру с запятой. -->
+             inputmode="decimal" (разметка ниже) даёт клавиатуру с запятой.
+             Полю «Тикер» подключено автодополнение (js/symbol_search.js):
+             подсказки из /api/search/symbols, выбор подставляет символ,
+             форму не сабмитит. Меню подсказок рендерится внутри диалога —
+             showModal() выводит его в top-layer, поверх которого обычный
+             fixed-элемент из body нарисуется снизу. -->
         <dialog class="modal-overlay portfolio-modal" id="add-position-modal">
             <form class="modal-box" id="add-position-form">
                 <div class="modal-title">Добавить позицию</div>
@@ -1325,7 +1330,7 @@
                        placeholder="Например, MOEX:SBER" required maxlength="24" autocomplete="off"
                        autocapitalize="characters" autocorrect="off" spellcheck="false"
                        pattern="[A-Za-zА-Яа-яЁё0-9:._\-]{1,24}"
-                       title="Тикер с биржей или без: MOEX:SBER, SBER, BINANCE:BTCUSDT" />
+                       title="Тикер или название: подсказки появляются по мере ввода (↑/↓ — выбор, Enter — выбрать). Примеры: MOEX:SBER, SBER, BINANCE:BTCUSDT" />
                 <label class="modal-label" for="position-quantity">Количество</label>
                 <input type="number" inputmode="decimal" class="modal-input" id="position-quantity" name="quantity"
                        placeholder="Количество, шт" step="any" min="0.000001" required />

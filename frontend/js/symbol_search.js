@@ -4,12 +4,16 @@
 // Индекс), логотипы. Данные — ручка бэкенда /api/search/symbols (MOEX ISS +
 // справочник пар Binance + имена/логотипы CoinGecko из кэшей).
 //
-// Подключено к двум полям:
+// Подключено к трём полям:
 //   • #add-input (добавление тикера в watchlist): выбор подсказки подставляет
 //     символ и вызывает addTicker() — валидация ценой остаётся финальной
 //     страховкой, но опечатка теперь ловится ещё на вводе;
 //   • #tc-sym-input (тикер в шапке графика): выбор подставляет код и грузит
-//     график тем же путём, что Enter (createChart).
+//     график тем же путём, что Enter (createChart);
+//   • #position-symbol (тикер в модалке «Добавить позицию» портфеля): выбор
+//     ТОЛЬКО подставляет символ — количество/цену пользователь дозаполняет
+//     сам, сабмит формы остаётся за Enter без подсвеченной подсказки или
+//     кнопкой «Добавить».
 //
 // Навигация как в TradingView: ↑/↓ — по подсказкам, Enter — выбрать
 // подсвеченную, Escape — закрыть подсказки (повторный Escape в поле графика
@@ -68,6 +72,30 @@
   };
 
   const isMenuOpen = () => !!(menuEl && menuEl.classList.contains('open'));
+
+  // Хост меню. Обычно body, но если активное поле живёт в открытом модальном
+  // <dialog> (модалка «Добавить позицию» портфеля), меню должно переехать В
+  // НЕГО: showModal() выводит диалог в top-layer, который рисуется поверх
+  // ВСЕХ обычных элементов — fixed-меню в body с любым z-index оказалось бы
+  // под диалогом и его ::backdrop. Дети открытого диалога рендерятся вместе
+  // с ним, поэтому меню внутри диалога видно поверх. position: fixed при
+  // этом не ломается: transform/filter у предков модалок нет (styles.css,
+  // раздел 13).
+  function menuHost() {
+    if (activeInput) {
+      const dlg = activeInput.closest('dialog[open]');
+      if (dlg) return dlg;
+    }
+    return document.body;
+  }
+
+  // Переезд меню между хостами (body <-> диалог): appendChild существующего
+  // узла — простой перенос, содержимое и слушатели сохраняются
+  function syncMenuHost() {
+    if (!menuEl) return;
+    const host = menuHost();
+    if (menuEl.parentElement !== host) host.appendChild(menuEl);
+  }
 
   function ensureMenu() {
     if (menuEl) return menuEl;
@@ -146,6 +174,7 @@
 
   function openMenu() {
     if (!menuEl || !activeInput) return;
+    syncMenuHost(); // поле в открытом диалоге — меню рисуем внутри него (top-layer)
     menuEl.classList.add('open');
     activeInput.setAttribute('aria-expanded', 'true');
   }
@@ -344,6 +373,13 @@
   // инпут) гасил бы debounce-таймер и отменял летящий поиск — набор
   // «обрывался» молча, хотя меню никто не открывал.
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && isMenuOpen()) close(); });
+  // Диалог-хост закрылся (Esc/«Отмена»/«Добавить»): меню, живущее внутри него,
+  // больше не рисуется — сбрасываем состояние, чтобы «призрачное» isMenuOpen()
+  // не глотало Escape и не гасило debounce/запросы при наборе в других полях.
+  // 'close' у <dialog> не всплывает — ловим на capture (как scroll выше)
+  document.addEventListener('close', (e) => {
+    if (isMenuOpen() && menuEl.parentElement === e.target) close();
+  }, true);
 
   // Скролл/ресайз: меню fixed — держим его у поля, а если поле исчезло
   // (свернули панель) — закрываем. capture: скроллы внутренних контейнеров тоже ловим
@@ -371,6 +407,17 @@
     attach(tcInput, (item) => {
       tcInput.value = item.symbol;
       if (typeof window.createChart === 'function') window.createChart(item.symbol);
+    });
+  }
+
+  // Тикер в модалке «Добавить позицию» (раздел ПОРТФЕЛЬ). В отличие от
+  // #add-input выбор подсказки форму НЕ сабмитит: количество и цену входа
+  // пользователь дозаполняет сам. Enter без подсвеченной подсказки проходит
+  // насквозь — нативная валидация <form> и savePosition работают как раньше
+  const positionSymbolInput = document.getElementById('position-symbol');
+  if (positionSymbolInput) {
+    attach(positionSymbolInput, (item) => {
+      positionSymbolInput.value = item.symbol;
     });
   }
 
