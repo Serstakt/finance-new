@@ -193,6 +193,11 @@ class ReportDocument(Base):
     pages = Column(Integer, nullable=False, default=0)
     tables_json = Column(Text, nullable=False, default="[]")
     columns_json = Column(Text, nullable=False, default="[]")
+    # Версия парсера, собравшего columns_json (PARSER_VERSION в
+    # report_metrics_service): чтение берет кэш без пересбора таблиц
+    # только при совпадении версии. NULL — кэш еще не подтвержден
+    # пересборкой (старые загрузки и только что загруженные файлы).
+    columns_version = Column(Integer, nullable=True)
     notes_json = Column(Text, nullable=False, default="[]")
     file_data = Column(LargeBinary, nullable=True)
     file_kind = Column(String, nullable=True)

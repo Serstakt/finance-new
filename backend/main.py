@@ -316,7 +316,11 @@ async def get_report_companies():
 async def get_report_company(ticker: str = Query(..., description="MOEX:SBER или SBER")):
     """Таблица показателей компании по периодам + список её документов."""
     try:
-        company = report_metrics_service.company_financials(ticker)
+        # Пересбор/чтение колонок — синхронная работа с SQLite: в
+        # threadpool, чтобы не останавливать event loop на время запроса.
+        company = await run_in_threadpool(
+            report_metrics_service.company_financials, ticker,
+        )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
     if company is None:
