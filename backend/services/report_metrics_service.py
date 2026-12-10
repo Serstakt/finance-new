@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import calendar
 import json
+import logging
 import re
 from dataclasses import dataclass, replace
 from datetime import date
@@ -35,6 +36,8 @@ from backend.database.database import get_session, safe_create_all
 from backend.database.models import ReportDocument, WatchlistItem
 
 safe_create_all()
+
+logger = logging.getLogger(__name__)
 
 # Единицы показателя в ответе API (фронтенд по ним форматирует числа).
 UNIT_MONEY = "money"
@@ -3808,6 +3811,18 @@ def _infer_missing_scale(table: dict,
     return None
 
 
+# Версия логики сборки колонок. Любое изменение, влияющее на результат
+# build_columns (шаблоны статей PARSING_METRICS, формулы производных,
+# чинилки OCR, правило extras в _columns_for_document), обязано увеличить
+# её: кэш columns_json с совпадающей версией читается без пересбора
+# таблиц, с устаревшей — пересобирается на чтении и записывается заново.
+# При загрузке файлов версия не ставится: колонки там — слияние по файлам
+# одной загрузки, а чтение показывает пересбор build_columns из tables_json
+# (совпадает не во всех деталях), поэтому первый показ таблицы компании
+# пересобирает и кэширует колонки так же, как это делалось раньше всегда.
+PARSER_VERSION = 1
+
+
 def build_columns(tables: list[dict]) -> list[dict]:
     """Собирает периоды одного документа из распознанных таблиц.
 
@@ -3926,9 +3941,50 @@ def _load_columns(raw: object) -> list[dict]:
     return columns if isinstance(columns, list) else []
 
 
+def _fresh_cached_columns(row: ReportDocument) -> Optional[list[dict]]:
+    """Сохраненные колонки, если кэш собран актуальной версией парсера.
+
+    None — кэша нет, он пуст или собран прежней логикой: нужен пересбор.
+    getattr вместо обращения к атрибуту — фейковые строки тестов живут
+    без этой колонки модели.
+    """
+    if getattr(row, "columns_version", None) != PARSER_VERSION:
+        return None
+    stored = _load_columns(row.columns_json)
+    return stored or None
+
+
+def _store_columns_cache(payloads: dict[int, list[dict]]) -> None:
+    """Кэширует пересобранные колонки (columns_json + версия парсера).
+
+    Чтение таблицы компании после bump PARSER_VERSION пересобирает каждую
+    загрузку один раз и записывает результат — дальше открытие раздела
+    работает от кэша без разбора tables_json. Ошибка записи не роняет
+    ответ: колонки уже собраны, кэш обновится при следующем открытии.
+    """
+    if not payloads:
+        return
+    try:
+        with get_session() as db:
+            rows = (
+                db.query(ReportDocument)
+                .filter(ReportDocument.id.in_(list(payloads)))
+                .all()
+            )
+            for row in rows:
+                row.columns_json = json.dumps(
+                    payloads[row.id], ensure_ascii=False,
+                )
+                row.columns_version = PARSER_VERSION
+            db.commit()
+    except Exception as exc:  # noqa: BLE001 — кэш не дороже ответа
+        logger.warning("Не удалось обновить кэш колонок columns_json: %s", exc)
+
+
 def _columns_for_document(row: ReportDocument) -> list[dict]:
     """Колонки документа: пересборка из tables_json, запасной — сохраненный.
 
+    Медленный путь чтения, кэш устарел (см. _fresh_cached_columns).
     Пересборка держит показатели в актуальной логике разбора: шаблоны
     статей и производные строки дорабатываются между загрузками, а
     распознанные таблицы (tables_json) хранятся целиком — PDF не нужен.
@@ -4121,8 +4177,16 @@ def company_financials(ticker: str) -> Optional[dict]:
 
     columns: dict[str, dict] = {}
     documents: list[dict] = []
+    stale_cache: dict[int, list[dict]] = {}
     for row in rows:
-        document_columns = _columns_for_document(row)
+        # Кэш актуальной версии парсера читается без пересбора таблиц;
+        # устаревший пересобирается и один раз записывается обратно.
+        cached = _fresh_cached_columns(row)
+        if cached is None:
+            document_columns = _columns_for_document(row)
+            stale_cache[row.id] = document_columns
+        else:
+            document_columns = cached
         documents.append(_document_public(row, document_columns))
         for column in document_columns:
             key = str(column.get("key") or "")
@@ -4145,6 +4209,9 @@ def company_financials(ticker: str) -> Optional[dict]:
             merged_values.update(column.get("values") or {})
             merged["values"] = merged_values
             columns[key] = merged
+
+    if stale_cache:
+        _store_columns_cache(stale_cache)
 
     ordered = sorted(
         columns.values(),

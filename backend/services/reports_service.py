@@ -74,6 +74,13 @@ def _ensure_schema() -> None:
                 "ALTER TABLE report_documents ADD COLUMN columns_json "
                 "TEXT NOT NULL DEFAULT '[]'"
             )
+        # Версия парсера кэша columns_json (см. PARSER_VERSION в
+        # report_metrics_service): NULL у старых загрузок — первый показ
+        # таблицы компании пересоберет колонки и проставит её.
+        if "columns_version" not in columns:
+            connection.exec_driver_sql(
+                "ALTER TABLE report_documents ADD COLUMN columns_version INTEGER"
+            )
         # Исходный файл и его тип — для скачивания из раздела (у записей,
         # загруженных до появления этой колонки, файла нет: NULL).
         if "file_data" not in columns:
@@ -1975,6 +1982,10 @@ def ingest_upload(filename: str, data: bytes,
         )
 
     period = _period_from(tables)
+    # columns_version не ставится: здесь колонки — слияние по файлам одной
+    # загрузки, а чтение показывает пересбор build_columns из tables_json
+    # (совпадает не во всех деталях). Первый показ таблицы компании
+    # пересоберет и закэширует колонки текущей версии парсера.
     with get_session() as db:
         record = ReportDocument(
             filename=Path(filename or "report").name,
@@ -2034,6 +2045,8 @@ def rebuild_columns(ticker: Optional[str] = None) -> dict:
     2025 у загрузок старее отказа от них), сохраняются из прежнего кэша —
     те же «extras», что возвращает _columns_for_document при чтении:
     обновление кэша не должно убирать данные, которые пользователь видит.
+    Пересобранным загрузкам проставляется версия парсера (PARSER_VERSION),
+    чтобы чтение таблицы компании работало от кэша без пересбора.
     """
     symbol = None
     if ticker and str(ticker).strip():
@@ -2063,6 +2076,9 @@ def rebuild_columns(ticker: Optional[str] = None) -> dict:
                     and int(column.get("year") or 0) not in years
                 ]
                 columns = columns + extras
+            # Кэш собран текущей логикой — чтение таблицы компании дальше
+            # берет его без пересбора (см. PARSER_VERSION).
+            row.columns_version = report_metrics_service.PARSER_VERSION
             payload = json.dumps(columns, ensure_ascii=False)
             if payload != (row.columns_json or ""):
                 row.columns_json = payload

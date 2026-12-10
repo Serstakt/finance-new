@@ -1667,6 +1667,74 @@ finally:
     if probe_id:
         rs.delete_documents([probe_id])
 
+# =============================================================================
+# Кэш-first чтение таблицы компании: устаревший columns_json пересобирается
+# на первом чтении и получает версию парсера; актуальный кэш читается без
+# пересбора — tables_json при совпадении версии игнорируется.
+# =============================================================================
+cache_id = None
+try:
+    cache_table = {
+        "key": "income",
+        "title": "Отчет о прибылях и убытках",
+        "raw_title": "Отчет о прибылях и убытках",
+        "units": "(в миллионах российских рублей)",
+        "columns": ["Показатель", "За три месяца, 30 сентября 2026"],
+        "rows": [row("Выручка", ["1 000"])],
+    }
+    stale_cache = [{
+        "key": "2025-09-30:quarter", "label": "2025Q3", "full_label": "2025Q3",
+        "kind": "quarter", "year": 2025, "quarter": 3, "end": "2025-09-30",
+        "sort": 20250930, "values": {"revenue": {"v": 0.9, "u": "bn"}},
+    }]
+    with rs.get_session() as db:
+        record = rs.ReportDocument(
+            filename="cache-check.zip", ticker="MOEX:CACHECHK",
+            period="2026 / 2025", pages=1,
+            tables_json=json.dumps([cache_table]),
+            columns_json=json.dumps(stale_cache),
+            notes_json="[]", file_data=None, file_kind="zip",
+            uploaded_at=datetime.utcnow(),
+        )
+        db.add(record)
+        db.commit()
+        db.refresh(record)
+        cache_id = record.id
+
+    first = svc.company_financials("CACHECHK")
+    check(first is not None and any(
+        c.get("key") == "2026-09-30:quarter" for c in first["columns"]
+    ), "чтение компании при устаревшей версии пересобирает колонки из таблиц")
+    check(any(c.get("key") == "2025-09-30:quarter" for c in first["columns"]),
+          "сравнительная колонка прежнего кэша сохраняется при пересборке")
+    with rs.get_session() as db:
+        cached = db.query(rs.ReportDocument).filter(
+            rs.ReportDocument.id == cache_id).first()
+    check(cached.columns_version == svc.PARSER_VERSION,
+          "пересборка на чтении проставляет версию парсера")
+    check("2026-09-30:quarter" in (cached.columns_json or ""),
+          "пересобранные колонки записаны в columns_json")
+
+    # Актуальный кэш главнее таблиц: build_columns по tables_json дал бы
+    # выручку 2.0 млрд, но при совпадающей версии пересбор не запускается.
+    with rs.get_session() as db:
+        cached = db.query(rs.ReportDocument).filter(
+            rs.ReportDocument.id == cache_id).first()
+        cached.tables_json = json.dumps([
+            dict(cache_table, rows=[row("Выручка", ["2 000"])]),
+        ])
+        db.commit()
+    second = svc.company_financials("CACHECHK")
+    revenue = next(
+        (c["values"].get("revenue") for c in second["columns"]
+         if c.get("key") == "2026-09-30:quarter"), None,
+    )
+    check(revenue == {"v": 1.0, "u": "bn"},
+          "актуальный кэш читается без пересбора (таблицы игнорируются)")
+finally:
+    if cache_id:
+        rs.delete_documents([cache_id])
+
 print()
 if failures:
     print(f"❌ Провалено проверок: {failures}")
