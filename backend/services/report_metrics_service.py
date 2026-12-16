@@ -196,6 +196,47 @@ IT_MINING_TICKERS = frozenset({
     "BTBR",            # БитРивер (дата-центры для майнинга)
 })
 
+# Сырьевая промышленность — сектор с подгруппами по типу бизнеса (как
+# подтипы финансового сектора, подгруппы энергетики и ИТ): сталь, металлы,
+# удобрения и энергогенерация. Таблица каждой подгруппы = индивидуальные
+# строки (натуральные показатели: производство/добыча/продажи; у металлов
+# еще себестоимость золота и инсайдерское владение) + общий блок сырья
+# (_RAW_COMMON_KEYS — «Полный общий набор» как у ИТ + себестоимость и
+# персонал-метрики: Персонал, Произв. труда, Расходы / чел / год).
+SECTOR_RAW_STEEL = "raw_steel"
+
+# Сталь: НЛМК, Северсталь (ао/ап), ММК.
+RAW_STEEL_TICKERS = frozenset({
+    "NLMK",            # НЛМК
+    "CHMF", "CHMFP",   # Северсталь (ао/ап)
+    "MAGN",            # ММК
+})
+
+# Металлы: ГМК «Норникель» (ао/ап), «Селигдар», «Полюс», АЛРОСА (ао/ап).
+SECTOR_RAW_METALS = "raw_metals"
+
+RAW_METALS_TICKERS = frozenset({
+    "GMKN", "GMKNP",   # ГМК «Норникель» (ао/ап)
+    "SELG",            # «Селигдар» (добыча золота)
+    "PLZL",            # «Полюс» (добыча золота)
+    "ALRS", "ALRSP",   # АЛРОСА (ао/ап)
+})
+
+# Удобрения: ФосАгро.
+SECTOR_RAW_FERTILIZER = "raw_fertilizer"
+
+RAW_FERTILIZER_TICKERS = frozenset({
+    "PHOR",            # ФосАгро
+})
+
+# Энергогенерация внутри сырья: ЭН+ Групп — выработка э/э и отпуск
+# тепловой энергии (строки переиспользуются из энергетики).
+SECTOR_RAW_ENERGY = "raw_energy"
+
+RAW_ENERGY_TICKERS = frozenset({
+    "ENPG",            # ЭН+ Групп
+})
+
 # Признак банковской отчетности в распознанных колонках: если ЧПД
 # извлечён, отчет банковский независимо от тикера (список тикеров
 # неполон — новые банки, апы, случайные тикеры watchlist).
@@ -205,7 +246,8 @@ BANK_SENTINEL_METRIC = "net_interest_income"
 def sector_for_symbol(symbol: object) -> str:
     """Сектор компании по тикеру: банк, биржа, страховщик, холдинг,
     подгруппа энергетики (генерация / нефтегаз / Сургутнефтегаз),
-    подгруппа ИТ (софт / платформы / телеком / майнинг) или общий."""
+    подгруппа ИТ (софт / платформы / телеком / майнинг), подгруппа
+    сырья (сталь / металлы / удобрения / энергогенерация) или общий."""
     value = str(symbol or "").strip().upper()
     code = value.split(":", 1)[1] if ":" in value else value
     if code in EXCHANGE_TICKERS:
@@ -228,6 +270,14 @@ def sector_for_symbol(symbol: object) -> str:
         return SECTOR_IT_TELECOM
     if code in IT_MINING_TICKERS:
         return SECTOR_IT_MINING
+    if code in RAW_STEEL_TICKERS:
+        return SECTOR_RAW_STEEL
+    if code in RAW_METALS_TICKERS:
+        return SECTOR_RAW_METALS
+    if code in RAW_FERTILIZER_TICKERS:
+        return SECTOR_RAW_FERTILIZER
+    if code in RAW_ENERGY_TICKERS:
+        return SECTOR_RAW_ENERGY
     return SECTOR_BANK if code in BANK_TICKERS else SECTOR_DEFAULT
 
 
@@ -1401,7 +1451,9 @@ IT_ONLY_METRICS = (
     MetricDef(
         "cost_of_revenue", "Себестоимость", UNIT_MONEY, GROUP_INCOME, "income",
         patterns=(
-            r"^себестоимост",
+            # «золота» исключено: «Себестоимость золота» — статья металлов
+            # сырьевой промышленности (gold_cost), а не общий расход.
+            r"^(?!.*золота)себестоимост",
             r"^cost of sales",
             r"^cost of revenue",
         ),
@@ -1462,6 +1514,162 @@ IT_ONLY_METRICS = (
         "pref_div_income", "Див. доход (ап)", UNIT_PERCENT, GROUP_RATIOS, "any",
         core=True,
         hint="Дивидендная доходность по привилегированным акциям — заготовка строки smart-lab.",
+    ),
+)
+
+# =============================================================================
+# СЫРЬЕВАЯ ПРОМЫШЛЕННОСТЬ — СТРОКИ ПОДГРУПП
+# =============================================================================
+# Натуральные показатели подгрупп по типу бизнеса (сталь, металлы,
+# удобрения): производство/добыча/продажи из презентаций и годовых
+# отчетов — в МСФО-таблицах их обычно нет: значения появятся из
+# загруженных файлов, без них — прочерк (справочник годовых значений
+# можно добавить по образцу ENERGY_REFERENCE_VALUES). Энергогенерация
+# (ЭН+) переиспользует строки энергетики electricity_output и heat_supply.
+# Единицы — в подписи строки, как на smart-lab.
+RAW_ONLY_METRICS = (
+    # --- сталь (НЛМК, Северсталь, ММК) ----------------------------------------
+    MetricDef(
+        "steel_production", "Производство стали, млн т", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^производств\w* стали",
+            r"^выплавк\w* стали",
+        ),
+        core=True,
+        hint="Выплавка стали за период (НЛМК, Северсталь, ММК).",
+    ),
+    MetricDef(
+        "product_output", "Производство продукции, млн т", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(r"^производств\w* продукции",),
+        core=True,
+        hint="Валовой выпуск продукции за период (НЛМК: «Производство продукции»).",
+    ),
+    MetricDef(
+        "steel_sales", "Продажи стали, млн т", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^продаж\w* стали",
+            r"^продаж\w* стальн\w* продукции",
+            r"^реализац\w* стали",
+        ),
+        core=True,
+        hint="Продажи стали за период (НЛМК, Северсталь, ММК).",
+    ),
+    # --- металлы (Норникель, Селигдар, Полюс, АЛРОСА) --------------------------
+    MetricDef(
+        "nickel_production", "Добыча никеля, тыс. т", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^добыч\w* никел",
+            r"^производств\w* никел",
+        ),
+        core=True,
+        hint="Добыча никеля за период (ГМК «Норникель»).",
+    ),
+    MetricDef(
+        "copper_production", "Добыча меди, тыс. т", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^добыч\w* мед",
+            r"^производств\w* мед",
+        ),
+        core=True,
+        hint="Добыча меди за период (ГМК «Норникель»).",
+    ),
+    MetricDef(
+        "platinum_production", "Добыча платины, тыс. унц", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^добыч\w* платин",
+            r"^производств\w* платин",
+        ),
+        core=True,
+        hint="Добыча платины за период (ГМК «Норникель»).",
+    ),
+    MetricDef(
+        "palladium_production", "Добыча палладия, тыс. унц", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^добыч\w* паллади",
+            r"^производств\w* паллади",
+        ),
+        core=True,
+        hint="Добыча палладия за период (ГМК «Норникель»).",
+    ),
+    MetricDef(
+        "gold_production", "Добыча золота, тыс. унц", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^добыч\w* золота",
+            r"^производств\w* золота",
+            # «Объем добычи золота» (Селигдар) — без якоря в начале.
+            r"добыч\w* золота",
+        ),
+        core=True,
+        hint="Добыча золота за период («Полюс», «Селигдар»).",
+    ),
+    MetricDef(
+        "gold_sales", "Продажи золота, тыс. унц", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^продаж\w* золота",
+            r"^реализац\w* золота",
+        ),
+        core=True,
+        hint="Продажи золота за период («Полюс», «Селигдар»).",
+    ),
+    MetricDef(
+        "gold_cost", "Себестоимость золота, $/унц", UNIT_COUNT,
+        GROUP_PHYSICAL, "any",
+        patterns=(
+            # Строку золота не перехватывает «Себестоимость» общего блока
+            # (cost_of_revenue) — там негативный lookahead «(?! золота)».
+            r"^себестоимост\w* золота",
+            r"^cash cost",
+        ),
+        core=True,
+        hint="Себестоимость унции золота в долларах («Полюс»).",
+    ),
+    MetricDef(
+        "diamonds_production", "Добыча алмазов, млн карат", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^добыч\w* алмаз",
+            r"^производств\w* алмаз",
+        ),
+        core=True,
+        hint="Добыча алмазов за период (АЛРОСА).",
+    ),
+    MetricDef(
+        "insider_ownership", "Инсайдерское владение", UNIT_PERCENT,
+        GROUP_RATIOS, "any",
+        # Заготовка без шаблонов распознавания (Селигдар) — как
+        # free float и рыночные строки финсектора.
+        core=True,
+        hint="Доля акций у инсайдеров («Селигдар») — заготовка строки smart-lab.",
+    ),
+    # --- удобрения (ФосАгро) -----------------------------------------------------
+    MetricDef(
+        "fertilizer_output", "Производство удобрений, млн т", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^производств\w* удобрений",
+            r"^выпуск удобрений",
+        ),
+        core=True,
+        hint="Производство удобрений за период (ФосАгро).",
+    ),
+    MetricDef(
+        "fertilizer_sales", "Продажи удобрений, млн т", UNIT_COUNT,
+        GROUP_PHYSICAL, "income",
+        patterns=(
+            r"^продаж\w* удобрений",
+            r"^реализац\w* удобрений",
+        ),
+        core=True,
+        hint="Продажи удобрений за период (ФосАгро).",
     ),
 )
 
@@ -2146,12 +2354,12 @@ def _apply_reference_values(columns: list[dict], symbol: object) -> None:
                 unit = _REFERENCE_UNITS.get(metric.unit, "raw") if metric else "raw"
                 values[metric_key] = {"v": float(value), "u": unit}
 
-# Единый каталог разбора: банковские, подтиповые и энергетические статьи
-# распознаются всегда, а какой шаблон строк показывать — решает сектор
-# компании при выдаче.
+# Единый каталог разбора: банковские, подтиповые, энергетические,
+# ИТ- и сырьевые статьи распознаются всегда, а какой шаблон строк
+# показывать — решает сектор компании при выдаче.
 PARSING_METRICS = (
     METRICS + BANK_ONLY_METRICS + FIN_ONLY_METRICS + ENERGY_ONLY_METRICS
-    + IT_ONLY_METRICS
+    + IT_ONLY_METRICS + RAW_ONLY_METRICS
 )
 PARSING_BY_KEY = {metric.key: metric for metric in PARSING_METRICS}
 
@@ -2520,6 +2728,107 @@ IT_MINING_TEMPLATE = (
     *_IT_COMMON_KEYS,
 )
 
+# =============================================================================
+# ШАБЛОНЫ ПОДГРУПП СЫРЬЕВОЙ ПРОМЫШЛЕННОСТИ
+# =============================================================================
+# Состав каждой таблицы = индивидуальные строки подгруппы (сталь, металлы,
+# удобрения, энергогенерация) + общий блок сырья — «Полный общий набор»
+# как у ИТ (_IT_COMMON_KEYS: выручка → опер. прибыль → … → опер. расходы),
+# дополненный строками сектора: себестоимость (cost_of_revenue ИТ-софта)
+# и персонал-метрики финансового сектора (Персонал, Произв. труда — рядом
+# с Расходы / чел / год из ИТ). Процентные расходы и расшифровка долга
+# (default-каталог) уже вплетены в набор ИТ.
+# Все строки подгрупп обязательные (core): показываются даже без данных —
+# недостающее — прочерк (как у подтипов финансового сектора, подгрупп
+# энергетики и ИТ).
+_RAW_COMMON_KEYS = (
+    "revenue",
+    "operating_profit",
+    "ebitda",
+    "net_profit",
+    "interest_expense",           # default-каталог
+    "operating_cash_flow",
+    "capex",
+    "fcf",
+    "fcf_per_share",
+    "eps",
+    "total_assets",
+    "net_assets",
+    "debt",
+    "long_term_liabilities",      # default-каталог
+    "short_term_liabilities",     # default-каталог
+    "cash",
+    "net_debt",
+    "market_cap",
+    "ev",
+    "book_value",
+    "bv_per_share",
+    "ebitda_margin",
+    "net_margin",
+    "roe",
+    "roa",
+    "pe",
+    "p_fcf",
+    "ps",
+    "pb",
+    "ev_ebitda",
+    "debt_ebitda",
+    "fcf_yield",
+    "rd_capex",
+    "capex_revenue",
+    "free_float",
+    "headcount",                  # Персонал (финансовый сектор)
+    "labor_productivity",         # Произв. труда (финансовый сектор)
+    "labor_cost",                 # Расходы / чел / год
+    "amortization",
+    "operating_expenses",
+    "cost_of_revenue",            # Себестоимость (строка ИТ-софта)
+)
+
+RAW_STEEL_TEMPLATE = (
+    # Натуральные показатели стали: производство стали, производство
+    # продукции, продажи стали (НЛМК, Северсталь, ММК).
+    "steel_production",
+    "product_output",
+    "steel_sales",
+    # Общий блок сырья.
+    *_RAW_COMMON_KEYS,
+)
+
+RAW_METALS_TEMPLATE = (
+    # Натуральные показатели металлов: Норникель — никель/медь/платина/
+    # палладий; Селигдар, Полюс — золото; Полюс — себестоимость золота;
+    # АЛРОСА — алмазы; Селигдар — инсайдерское владение. У остальных
+    # компаний подгруппы строки без данных — прочерк.
+    "nickel_production",
+    "copper_production",
+    "platinum_production",
+    "palladium_production",
+    "gold_production",
+    "gold_sales",
+    "gold_cost",
+    "diamonds_production",
+    "insider_ownership",
+    # Общий блок сырья.
+    *_RAW_COMMON_KEYS,
+)
+
+RAW_FERTILIZER_TEMPLATE = (
+    # Натуральные показатели удобрений (ФосАгро): производство и продажи.
+    "fertilizer_output",
+    "fertilizer_sales",
+    # Общий блок сырья.
+    *_RAW_COMMON_KEYS,
+)
+
+RAW_ENERGY_TEMPLATE = (
+    # ЭН+ Групп: выработка э/э и отпуск тепл. энергии (строки энергетики).
+    "electricity_output",
+    "heat_supply",
+    # Общий блок сырья.
+    *_RAW_COMMON_KEYS,
+)
+
 
 def _template_metric(key: str) -> MetricDef:
     """Метрика шаблона сектора/подгруппы по ключу.
@@ -2548,6 +2857,10 @@ SECTOR_TEMPLATES = {
     SECTOR_IT_PLATFORM: IT_PLATFORM_TEMPLATE,
     SECTOR_IT_TELECOM: IT_TELECOM_TEMPLATE,
     SECTOR_IT_MINING: IT_MINING_TEMPLATE,
+    SECTOR_RAW_STEEL: RAW_STEEL_TEMPLATE,
+    SECTOR_RAW_METALS: RAW_METALS_TEMPLATE,
+    SECTOR_RAW_FERTILIZER: RAW_FERTILIZER_TEMPLATE,
+    SECTOR_RAW_ENERGY: RAW_ENERGY_TEMPLATE,
 }
 
 # Ключи, считающиеся из исходных статей колонки (см. _derive_column).
@@ -4114,11 +4427,13 @@ def list_companies() -> dict:
 
 def metrics_catalog(sector: str = SECTOR_DEFAULT) -> list[dict]:
     """Строки таблицы по сектору: подтипы финансового сектора, подгруппы
-    энергетики или общий.
+    энергетики, ИТ, сырья или общий.
 
     Финансовый сектор разобран на подтипы (банки, биржи, страховщик,
     холдинг), энергетика — на подгруппы (электрогенерация, нефтегаз,
-    Сургутнефтегаз) — у каждого свой шаблон: индивидуальные строки +
+    Сургутнефтегаз), ИТ — на подгруппы (софт, платформы, телеком,
+    майнинг), сырье — на подгруппы (сталь, металлы, удобрения,
+    энергогенерация) — у каждой свой шаблон: индивидуальные строки +
     общий блок. Подписи из общего каталога предпочтительнее подтиповых
     («P/E», а не «PE»). Остальные компании используют общий каталог
     (METRICS).

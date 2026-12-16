@@ -804,8 +804,9 @@
     const columns = Array.isArray(detail.columns) ? detail.columns : [];
     const docs = Array.isArray(detail.documents) ? detail.documents : [];
     const subtitleParts = [];
-    // Сектор и подтипы финансового сектора, подгруппы энергетики
-    // (см. SECTOR_* в report_metrics_service.py): состав строк таблицы.
+    // Сектор и подтипы финансового сектора, подгруппы энергетики, ИТ
+    // и сырья (см. SECTOR_* в report_metrics_service.py): состав строк
+    // таблицы.
     if (detail.sector === 'bank') subtitleParts.push('банки');
     if (detail.sector === 'exchange') subtitleParts.push('биржи');
     if (detail.sector === 'insurance') subtitleParts.push('страховщик');
@@ -823,6 +824,18 @@
     }
     if (detail.sector === 'it_telecom') subtitleParts.push('ИТ — телеком');
     if (detail.sector === 'it_mining') subtitleParts.push('ИТ — майнинг');
+    if (detail.sector === 'raw_steel') {
+      subtitleParts.push('сырьевая промышленность — сталь');
+    }
+    if (detail.sector === 'raw_metals') {
+      subtitleParts.push('сырьевая промышленность — металлы');
+    }
+    if (detail.sector === 'raw_fertilizer') {
+      subtitleParts.push('сырьевая промышленность — удобрения');
+    }
+    if (detail.sector === 'raw_energy') {
+      subtitleParts.push('сырьевая промышленность — энергогенерация');
+    }
     if (docs.length) subtitleParts.push(`документов: ${docs.length}`);
     if (columns.length) subtitleParts.push(`периодов: ${columns.length}`);
     if (!detail.ticker || detail.ticker === '__orphans__') {
