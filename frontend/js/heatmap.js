@@ -93,11 +93,12 @@
 
   // === ТИП АКТИВА (группировка зон) ===
   // Зеркало классификации бэкенда (moex_service.fetch_moex_prices_batch):
-  // BINANCE: -> крипта; известные индексы -> индексы; *RUB и валютные пары
-  // -> валюты; остальное с Мосбиржи — акции.
+  // BINANCE: -> крипта; US: -> акции США (зона «акции»); известные индексы
+  // -> индексы; *RUB и валютные пары -> валюты; остальное с Мосбиржи — акции.
   window.classifyAssetType = function (symbol) {
     const s = String(symbol || '').toUpperCase();
     if (s.startsWith('BINANCE:')) return 'crypto';
+    if (s.startsWith('US:')) return 'stock';
     const t = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
     if (['IMOEX', 'RTSI', 'RGBI', 'IRUS'].includes(t)) return 'index';
     if (t.includes('RUB') || ['USD000UTSTOM', 'EUR_RUB__TOM'].includes(t)) return 'currency';

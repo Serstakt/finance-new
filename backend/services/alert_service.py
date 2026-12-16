@@ -20,7 +20,7 @@ from datetime import datetime
 
 from backend.database.database import get_session, safe_create_all
 from backend.database.models import PriceAlert
-from backend.services import moex_service, crypto_service
+from backend.services import moex_service, crypto_service, us_service
 from backend.services import notification_service
 
 logger = logging.getLogger(__name__)
@@ -257,13 +257,15 @@ def trim_history() -> None:
 
 
 async def _fetch_price(symbol: str) -> float | None:
-    """Цена для символа через существующие сервисы котировок (MOEX/CoinGecko)."""
+    """Цена для символа через существующие сервисы котировок (MOEX/CoinGecko/Yahoo)."""
     upper = symbol.upper()
     try:
         if upper.startswith("BINANCE:"):
             data = await crypto_service.fetch_crypto_price(upper.replace("BINANCE:", ""))
         elif upper.startswith("MOEX:"):
             data = await moex_service.fetch_moex_price(upper.replace("MOEX:", ""))
+        elif upper.startswith("US:"):
+            data = await us_service.fetch_us_price(upper.replace("US:", ""))
         else:
             data = await moex_service.fetch_moex_price(upper)
         price = data.get("price") if isinstance(data, dict) else getattr(data, "price", None)

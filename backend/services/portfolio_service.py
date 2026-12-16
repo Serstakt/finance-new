@@ -3,7 +3,7 @@ from datetime import datetime
 
 from sqlalchemy import Column, String, Float, Integer, DateTime
 from backend.database.database import Base, engine, get_session, safe_create_all
-from backend.services import moex_service, crypto_service
+from backend.services import moex_service, crypto_service, us_service
 
 
 class Position(Base):
@@ -78,15 +78,19 @@ async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
     Символы группируются по источникам (та же логика, что у /api/prices/batch):
     MOEX-тикеры — с префиксом 'MOEX:' и без (позиция хранит символ как ввели,
     обычно без префикса) — одним снапшотом доски через fetch_moex_prices_batch,
-    крипта ('BINANCE:...') — одним батчем CoinGecko; группы идут параллельно.
+    крипта ('BINANCE:...') — одним батчем CoinGecko, акции США ('US:...') —
+    батчем Yahoo spark; группы идут параллельно.
     Возвращает {clean_symbol: price}; символы без ответа (источник упал,
     тикер не найден) в словаре отсутствуют — вызывающий оставит avg_price.
     """
     moex_tickers: dict[str, str] = {}   # тикер без префикса -> clean_symbol
     crypto_pairs: dict[str, str] = {}   # пара без префикса -> clean_symbol
+    us_tickers: dict[str, str] = {}     # тикер без префикса -> clean_symbol
     for sym in clean_symbols:
         if sym.startswith("BINANCE:"):
             crypto_pairs.setdefault(sym.replace("BINANCE:", ""), sym)
+        elif sym.startswith("US:"):
+            us_tickers.setdefault(sym.replace("US:", ""), sym)
         else:
             moex_tickers.setdefault(sym.replace("MOEX:", ""), sym)
 
@@ -95,10 +99,12 @@ async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
         coros.append(moex_service.fetch_moex_prices_batch(list(moex_tickers)))
     if crypto_pairs:
         coros.append(crypto_service.fetch_crypto_prices_batch(list(crypto_pairs)))
+    if us_tickers:
+        coros.append(us_service.fetch_us_prices_batch(list(us_tickers)))
 
     results = await asyncio.gather(*coros, return_exceptions=True)
     out: dict[str, float] = {}
-    for batch_map, res in zip((moex_tickers, crypto_pairs), results):
+    for batch_map, res in zip((moex_tickers, crypto_pairs, us_tickers), results):
         if isinstance(res, BaseException):
             continue  # упал весь источник — его позиции останутся на avg_price
         if not isinstance(res, dict):

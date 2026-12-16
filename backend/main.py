@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, Response
 from pathlib import Path
 
 from .services import moex_service, crypto_service, telegram_news_service
+from .services import us_service
 from .services import portfolio_service
 from .services import watchlist_service
 from .services import news_favorites_service
@@ -101,19 +102,20 @@ async def favicon():
 
 
 # =============================================================================
-# ЦЕНЫ (БЕЗ YAHOO FINANCE: MOEX + крипто CoinGecko)
+# ЦЕНЫ (MOEX + крипто CoinGecko + NYSE/NASDAQ Yahoo Finance)
 # =============================================================================
 
 @app.get("/api/prices/batch", response_model=schemas.BatchPriceResponse)
 async def get_prices_batch(
-    symbols: str = Query(..., description="Тикеры через запятую: MOEX:SBER,BINANCE:BTCUSDT,IMOEX"),
+    symbols: str = Query(..., description="Тикеры через запятую: MOEX:SBER,BINANCE:BTCUSDT,US:AAPL,IMOEX"),
 ):
     """Батч цен для real-time автообновления watchlist.
 
     Один вызов вместо запроса на каждый тикер: MOEX-тикеры группируются по
     источникам (акции TQBR и валюты CETS — одним снапшотом доски, индексы —
-    параллельные одиночные запросы), крипта — батч CoinGecko. Группы идут
-    параллельно; ошибки одной группы не ломают остальные.
+    параллельные одиночные запросы), крипта — батч CoinGecko, NYSE/NASDAQ
+    ('US:') — батч Yahoo spark. Группы идут параллельно; ошибки одной
+    группы не ломают остальные.
     """
     requested = list(dict.fromkeys(
         s.strip().upper() for s in symbols.split(",") if s.strip()))
@@ -121,16 +123,21 @@ async def get_prices_batch(
         raise HTTPException(status_code=400, detail="Empty symbols list")
 
     binance_pairs: list[str] = []
+    us_tickers: list[str] = []               # тикеры без префикса 'US:'
     moex_plain: list[tuple[str, str]] = []   # (полный символ, тикер без префикса)
     for s in requested:
         if s.startswith("BINANCE:"):
             binance_pairs.append(s.replace("BINANCE:", ""))
+        elif s.startswith("US:"):
+            us_tickers.append(s.replace("US:", ""))
         else:
             moex_plain.append((s, s.replace("MOEX:", "") if s.startswith("MOEX:") else s))
 
     coros = []
     if binance_pairs:
         coros.append(crypto_service.fetch_crypto_prices_batch(binance_pairs))
+    if us_tickers:
+        coros.append(us_service.fetch_us_prices_batch(us_tickers))
     if moex_plain:
         coros.append(moex_service.fetch_moex_prices_batch([t for _, t in moex_plain]))
 
@@ -144,6 +151,12 @@ async def get_prices_batch(
             for pair in binance_pairs:
                 r = binance_result.get(pair) if isinstance(binance_result, dict) else None
                 out[f"BINANCE:{pair}"] = r or {"symbol": f"BINANCE:{pair}", "error": "No data"}
+        if us_tickers:
+            us_result = results[i] if not isinstance(results[i], BaseException) else {}
+            i += 1
+            for t in us_tickers:
+                r = us_result.get(t) if isinstance(us_result, dict) else None
+                out[f"US:{t}"] = r or {"symbol": f"US:{t}", "error": "No data"}
         if moex_plain:
             moex_result = results[i] if not isinstance(results[i], BaseException) else {}
             for full, plain in moex_plain:
@@ -160,7 +173,9 @@ async def get_price(symbol: str):
             return await moex_service.fetch_moex_price(upper.replace("MOEX:", ""))
         if upper.startswith("BINANCE:"):
             return await crypto_service.fetch_crypto_price(upper.replace("BINANCE:", ""))
-        # Неизвестная биржа — считаем тикером Мосбиржи (Yahoo Finance не используется)
+        if upper.startswith("US:"):
+            return await us_service.fetch_us_price(upper.replace("US:", ""))
+        # Неизвестная биржа — считаем тикером Мосбиржи (US-тикеры — только с 'US:')
         return await moex_service.fetch_moex_price(upper)
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -449,9 +464,10 @@ async def delete_report(report_id: int):
 
 # =============================================================================
 # СВЕЧИ (акции — MOEX ISS, данные с задержкой ~15 мин; крипто — Binance
-# /api/v3/klines, реальное время). Раздел «Тест график»: KLineChart на
-# фронте читает отсюда. Префикс биржи выбирает источник: MOEX: или BINANCE:
-# (без префикса считаем тикером Мосбиржи).
+# /api/v3/klines, реальное время; NYSE/NASDAQ — Yahoo Finance v8 chart).
+# Раздел «Тест график»: KLineChart на фронте читает отсюда. Префикс биржи
+# выбирает источник: MOEX:, BINANCE: или US: (без префикса считаем тикером
+# Мосбиржи).
 #
 # Свечи накапливаются в БД (services/candle_store_service.py): каждый запрос
 # сохраняет полученное и далее докачивает только свежие свечи от последней
@@ -470,16 +486,34 @@ _backfill_inflight: set[tuple[str, int]] = set()
 _backfill_tasks: set[asyncio.Task] = set()
 
 
-async def _fetch_candles_from_source(ticker: str, is_binance: bool, interval: int,
+async def _fetch_candles_from_source(ticker: str, source: str, interval: int,
                                      from_date: str | None, till_date: str | None) -> dict:
-    """Запрос свечей у источника (MOEX ISS или Binance) без накопления в БД."""
-    if is_binance:
+    """Запрос свечей у источника (MOEX ISS, Binance или Yahoo) без накопления в БД."""
+    if source == "binance":
         return await crypto_service.fetch_binance_candles(
+            ticker, interval=interval, from_date=from_date, till_date=till_date,
+        )
+    if source == "us":
+        return await us_service.fetch_us_candles(
             ticker, interval=interval, from_date=from_date, till_date=till_date,
         )
     return await moex_service.fetch_moex_candles(
         ticker, interval=interval, from_date=from_date, till_date=till_date
     )
+
+
+def _symbol_source(symbol_full: str) -> tuple[str, str]:
+    """Полный символ -> (источник, тикер без префикса).
+
+    'BINANCE:BTCUSDT' -> ('binance', 'BTCUSDT'), 'US:AAPL' -> ('us', 'AAPL'),
+    'MOEX:SBER' и без префикса -> ('moex', 'SBER').
+    """
+    upper = symbol_full.upper()
+    if upper.startswith("BINANCE:"):
+        return "binance", upper.replace("BINANCE:", "")
+    if upper.startswith("US:"):
+        return "us", upper.replace("US:", "")
+    return "moex", upper.replace("MOEX:", "")
 
 
 async def _backfill_other_intervals(symbol_full: str, requested_interval: int) -> None:
@@ -489,8 +523,7 @@ async def _backfill_other_intervals(symbol_full: str, requested_interval: int) -
     в API уходит from = дата последней сохранённой свечи (инкремент), иначе —
     полная история. Ошибка одного ТФ не мешает остальным.
     """
-    is_binance = symbol_full.startswith("BINANCE:")
-    ticker = symbol_full.replace("BINANCE:", "").replace("MOEX:", "")
+    source, ticker = _symbol_source(symbol_full)
     for tf in CANDLE_INTERVALS:
         if tf == requested_interval:
             continue
@@ -501,7 +534,7 @@ async def _backfill_other_intervals(symbol_full: str, requested_interval: int) -
         try:
             last = candle_store_service.get_last_begin(symbol_full, tf)
             from_date = last[:10] if last else None
-            result = await _fetch_candles_from_source(ticker, is_binance, tf, from_date, None)
+            result = await _fetch_candles_from_source(ticker, source, tf, from_date, None)
             candles = result.get("candles") or []
             if not result.get("error") and candles:
                 saved = candle_store_service.save_candles(symbol_full, tf, candles)
@@ -520,16 +553,20 @@ def _schedule_backfill(symbol_full: str, requested_interval: int) -> None:
     task.add_done_callback(_backfill_tasks.discard)
 
 
-async def _instrument_name(ticker: str, is_binance: bool) -> str | None:
-    """Имя инструмента для шапки «Тест график» («Сбербанк», «Bitcoin»).
+async def _instrument_name(ticker: str, source: str) -> str | None:
+    """Имя инструмента для шапки «Тест график» («Сбербанк», «Bitcoin», «Apple Inc.»).
 
     Некритичная приправа к свечам: таймаут 6 с — при молчащем источнике
     имени просто не будет, свечи не задержатся. Повторные запросы дёшевы:
-    у обоих сервисов имена кэшируются в процессе.
+    у всех сервисов имена кэшируются в процессе.
     """
     try:
-        coro = (crypto_service.fetch_coin_name(ticker) if is_binance
-                else moex_service.fetch_moex_name(ticker))
+        if source == "binance":
+            coro = crypto_service.fetch_coin_name(ticker)
+        elif source == "us":
+            coro = us_service.fetch_us_name(ticker)
+        else:
+            coro = moex_service.fetch_moex_name(ticker)
         return await asyncio.wait_for(coro, timeout=6)
     except Exception:  # noqa: BLE001 — имя не критично, важнее вовремя отдать свечи
         return None
@@ -546,9 +583,8 @@ async def get_candles(symbol: str,
                             detail="interval must be one of 60, 24, 7, 31")
 
     upper = symbol.upper()
-    is_binance = upper.startswith("BINANCE:")
-    ticker = upper.replace("BINANCE:", "").replace("MOEX:", "")
-    symbol_full = f"BINANCE:{ticker}" if is_binance else f"MOEX:{ticker}"
+    source, ticker = _symbol_source(upper)
+    symbol_full = upper if upper.startswith(("MOEX:", "BINANCE:", "US:")) else f"MOEX:{ticker}"
 
     # Оконный режим (?slice=1) для «Тест график»: вернуть ТОЛЬКО запрошенный
     # срез источника, без выгрузки всего хранилища. В хранилище срез при этом
@@ -557,7 +593,7 @@ async def get_candles(symbol: str,
     # дозагружал при скролле влево (loadMore KLineChart).
     if slice_mode:
         try:
-            result = await _fetch_candles_from_source(ticker, is_binance, interval,
+            result = await _fetch_candles_from_source(ticker, source, interval,
                                                       from_date, till_date)
             if result.get("error"):
                 return result
@@ -567,8 +603,11 @@ async def get_candles(symbol: str,
             return {
                 "symbol": symbol_full,
                 "interval": interval,
-                "name": await _instrument_name(ticker, is_binance),
-                # Какой источник реально отдал свечи ('apim'|'iss'|'binance')
+                "name": await _instrument_name(ticker, source),
+                # Код биржи TradingView (только US:/Yahoo; иначе None) —
+                # фронт подставляет его в виджет (US:NVDA -> NASDAQ:NVDA)
+                "exchange": result.get("exchange"),
+                # Какой источник реально отдал свечи ('apim'|'iss'|'binance'|'yahoo')
                 # — фронт показывает его в статусе и подбирает период поллинга
                 "source": result.get("source"),
                 "candles": fresh,
@@ -583,7 +622,7 @@ async def get_candles(symbol: str,
         # т.к. она ещё формируется). Нет истории — полная выгрузка, как раньше.
         fetch_from = from_date or (last[:10] if last else None)
 
-        result = await _fetch_candles_from_source(ticker, is_binance, interval,
+        result = await _fetch_candles_from_source(ticker, source, interval,
                                                   fetch_from, till_date)
         fresh = result.get("candles") or []
 
@@ -594,8 +633,9 @@ async def get_candles(symbol: str,
             return {
                 "symbol": symbol_full,
                 "interval": interval,
-                "name": await _instrument_name(ticker, is_binance),
-                # Источник свежей подкачки ('apim'|'iss'|'binance'); свечи в
+                "name": await _instrument_name(ticker, source),
+                "exchange": result.get("exchange"),
+                # Источник свежей подкачки ('apim'|'iss'|'binance'|'yahoo'); свечи в
                 # ответе — из хранилища, но их «свежесть» определяется им же
                 "source": result.get("source"),
                 "candles": candles,
@@ -610,7 +650,7 @@ async def get_candles(symbol: str,
             return {
                 "symbol": symbol_full,
                 "interval": interval,
-                "name": await _instrument_name(ticker, is_binance),
+                "name": await _instrument_name(ticker, source),
                 "candles": stored_candles,
                 "stored": candle_store_service.stored_candle_counts(symbol_full),
                 "note": f"Источник недоступен ({result.get('error')}); "

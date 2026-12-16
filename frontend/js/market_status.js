@@ -7,6 +7,9 @@
 // Индикатор контекстный — следует за ВЫБРАННЫМ тикером watchlist:
 //   * BINANCE:* (или *USDT/BTC/ETH) → «Binance · 24/7», оранжевая точка;
 //     криптобиржа торгует круглосуточно, статус и таймер не нужны;
+//   * US:AAPL и прочие NYSE/NASDAQ → «NYSE/NASDAQ · Открыта/Закрыта» + таймер.
+//     Расписание считается локально (09:30–16:00 ET, пн–пт) — отдать его
+//     бэкендом нечему: /api/market/status — только MOEX;
 //   * остальное (и пустой выбор) → «MOEX · Открыта/Аукцион/Закрыта»
 //     + таймер. MOEX — основной источник терминала, поэтому показывается
 //     и без выбранного тикера.
@@ -37,7 +40,7 @@
   let untilTs = null;      // timestamp конца текущего окна (мс) или null
   let currentState = null; // 'open' | 'auction' | 'closed' | 'unknown'
   let lastData = null;     // последний ответ /api/market/status
-  let currentMode = null;  // 'moex' | 'binance' — выбранный тикер
+  let currentMode = null;  // 'moex' | 'binance' | 'us' — выбранный тикер
 
   function el(id) { return document.getElementById(id); }
 
@@ -52,9 +55,53 @@
     const s = String(sym).trim().toUpperCase();
     if (!s || s.startsWith('SECTION:')) return 'moex';
     if (s.startsWith('BINANCE:')) return 'binance';
+    if (s.startsWith('US:')) return 'us';
     const base = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
     if (/USDT$|BTC$|ETH$/.test(base)) return 'binance';
     return 'moex';
+  }
+
+  // === СЕССИЯ NYSE/NASDAQ (локальный расчёт) ===
+  // Основные сессии: 09:30–16:00 ET, пн–пт. Часовой пояс Нью-Йорка берём
+  // через Intl (DST учитывается браузером); праздники и сокращённые дни
+  // не учитываем — в такие дни чип покажет «Открыта» с пустой сессией,
+  // график просто не будет тикать (заметка об источнике это не скрывает).
+  const US_OPEN_MIN = 9 * 60 + 30;   // 09:30 ET
+  const US_CLOSE_MIN = 16 * 60;      // 16:00 ET
+
+  function nyNow() {
+    const parts = new Intl.DateTimeFormat('en-US', {
+      timeZone: 'America/New_York', weekday: 'short',
+      hour: '2-digit', minute: '2-digit', hour12: false,
+    }).formatToParts(new Date());
+    const get = (t) => { const p = parts.find(p => p.type === t); return p ? p.value : ''; };
+    const days = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+    // hour12:false на полночь может вернуть «24» — нормализуем в 0
+    const hour = parseInt(get('hour'), 10) % 24;
+    return { day: days[get('weekday')] ?? 0, min: hour * 60 + parseInt(get('minute'), 10) };
+  }
+
+  function usSession() {
+    const { day, min } = nyNow();
+    const weekend = day === 0 || day === 6;
+    const open = !weekend && min >= US_OPEN_MIN && min < US_CLOSE_MIN;
+    let remainMs;
+    if (open) {
+      remainMs = (US_CLOSE_MIN - min) * 60000;             // до закрытия сессии
+    } else {
+      // Минуты до ближайшего открытия 09:30 ET в рабочий день
+      let daysAhead = 0;
+      let d = day;
+      if (!weekend && min < US_OPEN_MIN) {
+        daysAhead = 0;                                     // сегодня до открытия
+      } else {
+        daysAhead = 1;
+        d = (d + 1) % 7;
+        while (d === 0 || d === 6) { daysAhead++; d = (d + 1) % 7; }
+      }
+      remainMs = (daysAhead * 24 * 60 + US_OPEN_MIN - min) * 60000;
+    }
+    return { open, remainMs };
   }
 
   // «2:14:05» (> часа) / «14:05» — компактный отсчёт в чипе.
@@ -93,6 +140,26 @@
       state = 'open';
       text = 'Binance · 24/7';
       title = 'Криптобиржа Binance: торги идут круглосуточно, 7 дней в неделю';
+    } else if (mode === 'us') {
+      // NYSE/NASDAQ: сессия считается локально (см. usSession) —
+      // /api/market/status отдаёт только статус Мосбиржи.
+      const sess = usSession();
+      currentState = sess.open ? 'open' : 'closed';
+      state = currentState;
+      text = `NYSE/NASDAQ · ${sess.open ? 'Открыта' : 'Закрыта'}`;
+      if (sess.open) {
+        // Таймер до закрытия: до nextTs локальный тик считает сам
+        untilTs = Date.now() + sess.remainMs;
+        timerText = formatDuration(sess.remainMs);
+      } else {
+        // Закрыта: до открытия — компактный отсчёт (в выходные уйдёт за
+        // сутки — форматDuration покажет «48:14:05»), часовой стрелки нет.
+        untilTs = null;
+        timerText = `открытие ${formatDuration(sess.remainMs)}`;
+      }
+      title = 'NYSE/NASDAQ: основные сессии 09:30–16:00 ET '
+        + '(16:30–23:00 МСК летом / 17:30–00:00 зимой), пн–пт; '
+        + 'праздники и сокращённые дни не учитываются';
     } else {
       currentState = data && data.status ? data.status : 'unknown';
       const short = SHORT_LABELS[currentState] || '—';
