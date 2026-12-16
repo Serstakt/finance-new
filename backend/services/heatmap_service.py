@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from backend.services import candle_store_service
 from backend.services import crypto_service
 from backend.services import moex_service
+from backend.services import us_service
 
 # Календарные окна периодов (дней); «день» сюда не входит — он из price-batch.
 PERIOD_WINDOWS = {"week": 7, "month": 30}
@@ -139,7 +140,7 @@ def _history_needs_fetch(candles: list[dict], window_days: int, now: datetime) -
     return oldest is None or oldest > needed
 
 
-async def _ensure_candles(symbol_full: str, ticker: str, is_binance: bool,
+async def _ensure_candles(symbol_full: str, ticker: str, source: str,
                           window_days: int, now: datetime) -> list[dict]:
     """Накопленная история дневных свечей с докачкой недостающего.
 
@@ -170,8 +171,11 @@ async def _ensure_candles(symbol_full: str, ticker: str, is_binance: bool,
     else:
         from_date = (now - timedelta(days=window_days + 10)).strftime("%Y-%m-%d")
 
-    if is_binance:
+    if source == "binance":
         result = await crypto_service.fetch_binance_candles(
+            ticker, interval=24, from_date=from_date)
+    elif source == "us":
+        result = await us_service.fetch_us_candles(
             ticker, interval=24, from_date=from_date)
     else:
         result = await moex_service.fetch_moex_candles(
@@ -190,10 +194,10 @@ async def _symbol_period_change(symbol_full: str, period: str,
                                 window_days: int) -> dict:
     """% изменения одного тикера за период (с докачкой истории при нужде)."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    is_binance = symbol_full.startswith("BINANCE:")
-    ticker = symbol_full.replace("BINANCE:", "").replace("MOEX:", "")
-    candles = await _ensure_candles(symbol_full, ticker, is_binance,
-                                    window_days, now)
+    source = ("binance" if symbol_full.startswith("BINANCE:")
+              else "us" if symbol_full.startswith("US:") else "moex")
+    ticker = symbol_full.replace("BINANCE:", "").replace("MOEX:", "").replace("US:", "")
+    candles = await _ensure_candles(symbol_full, ticker, source, window_days, now)
     change = compute_period_change(candles, window_days, now)
     if "error" in change:
         return {"error": change["error"]}
@@ -204,10 +208,10 @@ async def _symbol_period_change(symbol_full: str, period: str,
 async def get_period_changes(symbols: list[str], period: str) -> dict[str, dict]:
     """Батч % изменения тикеров за период: {symbol: {changePct, partial}|{error}}.
 
-    symbols — полные символы ('MOEX:SBER', 'BINANCE:BTCUSDT', без префикса —
-    считаем тикером Мосбиржи, как в /api/prices). Кэш — по (symbol, period);
-    промахи считаются параллельно с ограничением одновременности, ошибка
-    одного тикера не ломает остальные.
+    symbols — полные символы ('MOEX:SBER', 'BINANCE:BTCUSDT', 'US:AAPL',
+    без префикса — считаем тикером Мосбиржи, как в /api/prices). Кэш — по
+    (symbol, period); промахи считаются параллельно с ограничением
+    одновременности, ошибка одного тикера не ломает остальные.
     """
     if period not in PERIOD_WINDOWS:
         raise ValueError(f"period must be one of {sorted(PERIOD_WINDOWS)}")
@@ -218,7 +222,7 @@ async def get_period_changes(symbols: list[str], period: str) -> dict[str, dict]
     if not requested:
         return {}
 
-    full_symbols = [s if s.startswith(("MOEX:", "BINANCE:")) else f"MOEX:{s}"
+    full_symbols = [s if s.startswith(("MOEX:", "BINANCE:", "US:")) else f"MOEX:{s}"
                     for s in requested]
 
     now_monotonic = time.monotonic()

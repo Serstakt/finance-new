@@ -826,12 +826,17 @@ window.MORE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" f
 // запасной путь).
 window.rowMenuItems = function(sym) {
   const baseTicker = sym.split(':').length > 1 ? sym.split(':')[1] : sym;
-  const items = [
-    { label: `Открыть ${baseTicker} на Smart-Lab`, action: () => window.open(`https://smart-lab.ru/forum/${baseTicker}/`, '_blank', 'noopener') },
-  ];
-  // Отчетность ведётся только по бумагам Мосбиржи (крипта в раздел
-  // не попадает — см. canonical_symbol в report_metrics_service).
-  if (!sym.startsWith('BINANCE:')) {
+  const items = [];
+  // Для NYSE/NASDAQ (US:) ссылка на TradingView (smart-lab знает только
+  // бумаги Мосбиржи); TradingView резолвит голый тикер в нужную биржу.
+  if (sym.startsWith('US:')) {
+    items.push({ label: `Открыть ${baseTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/symbols/${baseTicker}/`, '_blank', 'noopener') });
+  } else {
+    items.push({ label: `Открыть ${baseTicker} на Smart-Lab`, action: () => window.open(`https://smart-lab.ru/forum/${baseTicker}/`, '_blank', 'noopener') });
+  }
+  // Отчетность ведётся только по бумагам Мосбиржи (крипта и акции США
+  // в раздел не попадают — см. canonical_symbol в report_metrics_service).
+  if (!sym.startsWith('BINANCE:') && !sym.startsWith('US:')) {
     items.push({ label: `Перейти в отчетность ${baseTicker}`, action: () => openReportsForTicker(sym) });
   }
   items.push(

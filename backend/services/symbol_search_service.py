@@ -16,7 +16,7 @@ TradingView: совпадения по тикеру и названию, тип 
     _fetch_markets) — после первой загрузки это вызовы только из памяти.
 
 Формат ответа: {"results": [{symbol, ticker, name, type, exchange, logo}]}.
-type: stock | currency | index | crypto — фронтенд рисует по нему бейдж.
+type: stock | etf | currency | index | crypto — фронтенд рисует по нему бейдж.
 """
 import asyncio
 import time
@@ -27,6 +27,7 @@ import aiohttp
 
 from . import crypto_service
 from . import moex_service
+from . import us_service
 
 # Группы ISS, которые терминал умеет показывать (см. fetch_moex_price):
 # акции — доска TQBR, валюты — CETS, индексы — только известный набор.
@@ -316,9 +317,103 @@ async def _search_crypto(session: aiohttp.ClientSession, query: str, limit: int)
     return items
 
 
+# Типы Yahoo, которые терминал умеет показывать (цены/свечи через us_service):
+# акции и ETF. Фьючерсы (CME), форекс, опционы и прочее не подсказываем —
+# их цена через v8-график либо не запросится, либо бессмысленна для терминала.
+_US_QUOTE_TYPES = {"EQUITY": "stock", "ETF": "etf"}
+
+# Только американские биржи: Yahoo-поиск по «apple» отдаёт и листинги той же
+# компании в Торонто/Франкфурте/Гонконге (AAPL-TO, APC-DE) — задача терминала
+# ограничена NYSE/NASDAQ. Коды: NMS/NGM/NCM — сегменты NASDAQ, NYQ — NYSE,
+# ASE — NYSE American, PCX — NYSE Arca (там торгуются ETF), BTS — BATS.
+_US_EXCHANGES = {"NASDAQ", "NYSE", "NMS", "NYQ", "NGM", "NCM", "ASE", "PCX",
+                 "BTS", "BATS", "CBOE"}
+# Варианты читаемого имени (exchDisp), когда кода exchange не хватает
+_US_EXCH_DISPS = {"NYSEARCA", "NYSE ARCA", "NYSEAMERICAN", "NYSE MKT",
+                  "AMEX", "BATS TRADING", "BATS"}
+
+# Код exchange -> человекочитаемый бейдж подсказки
+_US_EXCHANGE_LABELS = {"NMS": "NASDAQ", "NGM": "NASDAQ", "NCM": "NASDAQ",
+                       "NYQ": "NYSE", "PCX": "NYSE Arca", "BTS": "BATS",
+                       "ASE": "NYSE MKT"}
+
+# Код exchange -> код TradingView (см. us_service.TV_EXCHANGE_MAP) — фронт
+# запоминает его из подсказок и подставляет в виджет (US:NVDA -> NASDAQ:NVDA)
+_US_TV_CODES = {"NMS": "NASDAQ", "NGM": "NASDAQ", "NCM": "NASDAQ",
+                "NYQ": "NYSE", "PCX": "NYSEARCA", "BTS": "BATS",
+                "ASE": "NYSEMKT", "NASDAQ": "NASDAQ", "NYSE": "NYSE",
+                "NYSEARCA": "NYSEARCA", "BATS": "BATS"}
+
+
+def _us_exchange_meta(qy: dict) -> tuple[str, str | None]:
+    """(бейдж для подсказки, код TradingView) из ответа Yahoo-поиска."""
+    code = str(qy.get("exchange") or "").upper()
+    disp = str(qy.get("exchDisp") or "").upper()
+    if code not in _US_EXCHANGES and disp not in _US_EXCH_DISPS:
+        return "", None
+    label = _US_EXCHANGE_LABELS.get(code)
+    if not label:
+        label = (qy.get("exchDisp") or code or "").strip()
+        label = label.title() if label in ("NYSEARCA", "BATS TRADING") else label
+    return (label or "US"), _US_TV_CODES.get(code)
+
+
+async def _search_us(query: str, limit: int) -> list[dict]:
+    """Поиск тикеров NYSE/NASDAQ через Yahoo v1/finance/search (без ключей).
+
+    Yahoo сам ранжирует выдачу; здесь она фильтруется по типу (EQUITY/ETF)
+    и переоценивается той же шкалой, что у MOEX (_match_score), чтобы слияние
+    трёх источников ранжировалось согласованно. Ошибка сети/Yahoo — пустой
+    список: MOEX и крипта остаются рабочими.
+    """
+    url = (f"{us_service.YAHOO_BASE}/v1/finance/search"
+           f"?q={quote(query)}&quotesCount={max(limit * 3, 10)}&newsCount=0&listsCount=0")
+    data = await us_service._get_json(url)
+    if "error" in data:
+        return []
+
+    out: list[dict] = []
+    seen: set[str] = set()
+    for qy in data.get("quotes") or []:
+        sym = str(qy.get("symbol") or "").strip().upper()
+        if not sym:
+            continue
+        stype = _US_QUOTE_TYPES.get(str(qy.get("quoteType") or "").upper())
+        if stype is None:
+            continue
+        # Класс-акции Yahoo отдаёт с точкой (BRK.B), а график/цены v8 ждут
+        # тире (BRK-B) — нормализуем заранее, чтобы подсказка не падала
+        ticker = sym.replace(".", "-")
+        if ticker in seen:
+            continue
+        shortname = qy.get("shortname") or qy.get("longname")
+        score = _match_score(query, ticker, shortname)
+        if score is None:
+            continue
+        exchange, tv_code = _us_exchange_meta(qy)
+        if not exchange:
+            continue
+        seen.add(ticker)
+        out.append({
+            "symbol": f"US:{ticker}",
+            "ticker": ticker,
+            "name": (str(shortname).strip() if shortname else None) or ticker,
+            "type": stype,
+            "exchange": exchange,
+            # Код TradingView для «памяти бирж» фронта (NASDAQ/NYSE/NYSEARCA/…)
+            "tvExchange": tv_code,
+            "logo": None,
+            "score": score,
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
 async def search_symbols(query: str, limit: int = 8) -> dict:
-    """Объединённый поиск MOEX + крипта, отсортированный по релевантности
-    (при равной оценке MOEX первее). Сети недоступны -> пустая выдача без ошибки."""
+    """Объединённый поиск MOEX + крипта + NYSE/NASDAQ, отсортированный по
+    релевантности (при равной оценке MOEX первее). Сети недоступны ->
+    пустая выдача без ошибки."""
     query = (query or "").strip().upper()
     if len(query) < 2:
         return {"results": []}
@@ -327,16 +422,18 @@ async def search_symbols(query: str, limit: int = 8) -> dict:
     # фронтенд отвалится по своему таймауту, но сервер докачает и закэширует
     # справочник — следующая подсказка будет мгновенной
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
-        moex_res, crypto_res = await asyncio.gather(
+        moex_res, crypto_res, us_res = await asyncio.gather(
             _search_moex(query, limit),
             _search_crypto(session, query, limit),
+            _search_us(query, limit),
             return_exceptions=True,
         )
 
     moex_items = moex_res if isinstance(moex_res, list) else []
     crypto_items = crypto_res if isinstance(crypto_res, list) else []
+    us_items = us_res if isinstance(us_res, list) else []
     merged = sorted(
-        moex_items + crypto_items,
+        moex_items + crypto_items + us_items,
         key=lambda r: (r["score"], 0 if r["exchange"] == "MOEX" else 1, r["ticker"]),
     )
     for r in merged:

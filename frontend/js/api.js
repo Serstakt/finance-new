@@ -208,6 +208,32 @@ window.getCompanyDomain = function(ticker) {
   return domains[ticker] || null;
 };
 
+// === ПАМЯТЬ БИРЖ US-ТИКЕРОВ ===
+// Код биржи TradingView (NASDAQ/NYSE/NYSEARCA/…) для каждого известного
+// US-тикера. Наполняется из подсказок поиска (каждый US-результат несёт
+// tvExchange) и из candles-ответа Yahoo (exchange) — используется в
+// виджете TradingView (US:NVDA -> NASDAQ:NVDA; голый тикер виджет не
+// резолвит) и в detectExchange для «голого» ввода уже известного тикера.
+const US_EXCHANGE_LS_KEY = 'wl_us_exchanges';
+let usExchanges = {};
+try { usExchanges = JSON.parse(localStorage.getItem(US_EXCHANGE_LS_KEY) || '{}'); }
+catch (e) { usExchanges = {}; }
+
+window.rememberUsExchange = function (ticker, tvExchange) {
+  const t = String(ticker || '').toUpperCase().replace(/^US:/, '');
+  const ex = String(tvExchange || '').toUpperCase();
+  if (!t || !ex || usExchanges[t] === ex) return;
+  usExchanges[t] = ex;
+  try { localStorage.setItem(US_EXCHANGE_LS_KEY, JSON.stringify(usExchanges)); } catch (e) {}
+};
+
+// Биржа тикера ('NVDA' или 'US:NVDA' -> 'NASDAQ') или null, если неизвестна
+window.usExchangeOf = function (symbol) {
+  const s = String(symbol || '').toUpperCase();
+  const t = s.startsWith('US:') ? s.slice(3) : s;
+  return usExchanges[t] || null;
+};
+
 // === ОПРЕДЕЛЕНИЕ БИРЖИ ПО ТИКЕРУ ===
 window.detectExchange = function(symbol) {
   const sym = symbol.toUpperCase().trim();
@@ -237,7 +263,29 @@ window.detectExchange = function(symbol) {
     return `MOEX:${sym}`;
   }
 
-  // 6. Сырьевые товары и мировые индексы — только для отображения на TradingView,
+  // 6. Популярные акции США (NYSE/NASDAQ) — котировки/свечи Yahoo Finance
+  //    (us_service). Проверяем ПОСЛЕ наборов MOEX: «T» — это Т-Банк
+  //    Мосбиржи, а не AT&T. Редкие US-тикеры вводятся через поиск
+  //    (подсказки вернут готовый 'US:...') или с явным префиксом 'US:'.
+  //    Тикер, чью US-биржу поиск/свечи уже запомнили, тоже узнаётся
+  //    без префикса — даже если он не входит в популярный набор.
+  const knownUs = typeof window.usExchangeOf === 'function'
+    ? window.usExchangeOf(sym) : null;
+  if (knownUs) {
+    return `US:${sym}`;
+  }
+  const usTickers = new Set([
+    'AAPL', 'MSFT', 'NVDA', 'TSLA', 'GOOGL', 'GOOG', 'AMZN', 'META', 'NFLX',
+    'AMD', 'INTC', 'CSCO', 'ADBE', 'PEP', 'COST', 'AVGO', 'TXN', 'QCOM',
+    'KO', 'JPM', 'V', 'MA', 'WMT', 'XOM', 'JNJ', 'PG', 'HD', 'MCD',
+    'NKE', 'DIS', 'BABA', 'BA', 'CAT', 'CVX', 'LLY', 'ORCL', 'CRM', 'ABT',
+    'TMO', 'ACN', 'UNH', 'GE', 'HON', 'RTX', 'SPGI', 'PLTR', 'UBER', 'ABNB',
+  ]);
+  if (usTickers.has(sym)) {
+    return `US:${sym}`;
+  }
+
+  // 7. Сырьевые товары и мировые индексы — только для отображения на TradingView,
   //    цены по ним через внешний API не запрашиваются (котировки берут MOEX/крипто).
 
   // По умолчанию считаем тикером Мосбиржи

@@ -47,7 +47,7 @@ cleanup()  # на случай незавершённого прошлого п�
 # =============================================================================
 # 1. compute_period_change — чистая функция на фикстурных свечах
 # =============================================================================
-from datetime import datetime
+from datetime import datetime, timedelta
 
 NOW = datetime(2026, 11, 24, 18, 0, 0)
 
@@ -128,12 +128,16 @@ check("SECTION:Раздел" not in all_syms.get(TEST_LIST_A, []),
 fetch_log = []
 
 
-async def fake_ensure(symbol_full, ticker, is_binance, window_days, now):
+async def fake_ensure(symbol_full, ticker, source, window_days, now):
     fetch_log.append(symbol_full)
+    # Даты относительно текущего «сейчас» (раньше были прибиты к ноябрю 2026 —
+    # тест ломался при запуске, когда все свечи оказывались за границей week-
+    # окна и базовая свеча совпадала с последней): база строго старше now-7д
+    # с close 100, последняя свеча close 110 -> +10% на любом дне запуска.
     candles = [
-        {"begin": "2026-11-24T00:00:00", "close": 110.0},
-        {"begin": "2026-11-16T00:00:00", "close": 100.0},
-        {"begin": "2026-11-10T00:00:00", "close": 90.0},
+        {"begin": (now - timedelta(days=10)).strftime("%Y-%m-%dT%H:%M:%S"), "close": 95.0},
+        {"begin": (now - timedelta(days=8)).strftime("%Y-%m-%dT%H:%M:%S"), "close": 100.0},
+        {"begin": (now - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%S"), "close": 110.0},
     ]
     return candles
 
@@ -162,11 +166,11 @@ try:
     check(len(fetch_log) == 3, "повтор month: из кэша")
 
     # Ошибка одного тикера не ломает батч
-    async def broken_ensure(symbol_full, ticker, is_binance, window_days, now):
+    async def broken_ensure(symbol_full, ticker, source, window_days, now):
         fetch_log.append(symbol_full)
         if symbol_full == TEST_SYM_CRYPTO:
             raise RuntimeError("источник недоступен")
-        return await fake_ensure(symbol_full, ticker, is_binance, window_days, now)
+        return await fake_ensure(symbol_full, ticker, source, window_days, now)
 
     svc.clear_cache()
     svc._ensure_candles = broken_ensure

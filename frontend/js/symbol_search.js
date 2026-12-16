@@ -36,6 +36,7 @@
   // оранжевый Bitcoin, зелёный рост, фиолетовый акцент индикаторов)
   const TYPE_META = {
     stock:    { label: 'Акция',  color: '#4d8dff' },
+    etf:      { label: 'ETF',    color: '#66bb6a' },
     crypto:   { label: 'Крипто', color: '#f7931a' },
     currency: { label: 'Валюта', color: '#26a69a' },
     index:    { label: 'Индекс', color: '#ab47bc' },
@@ -229,6 +230,16 @@
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = await res.json();
       const results = Array.isArray(data.results) ? data.results : [];
+      // Каждая US-подсказка несёт код биржи TradingView (tvExchange) —
+      // запоминаем сразу из выдачи: к моменту клика по подсказке (или
+      // открытия режима TradingView) биржа уже известна
+      if (typeof window.rememberUsExchange === 'function') {
+        for (const r of results) {
+          if (r && r.symbol && r.symbol.startsWith('US:')) {
+            window.rememberUsExchange(r.ticker, r.tvExchange);
+          }
+        }
+      }
       cache.set(query, results);
       // Пока ждали ответ, ввод изменился или меню закрыли — ответ устарел
       if (seq !== searchSeq || !activeInput || !isMenuOpen()) return;
@@ -397,7 +408,10 @@
   const addInput = document.getElementById('add-input');
   if (addInput) {
     attach(addInput, (item) => {
-      addInput.value = item.symbol;
+      // US-тикер — голый код (биржу detectExchange узнает из памяти бирж,
+      // которую только что наполнила выдача поиска); остальные как есть
+      addInput.value = item.symbol && item.symbol.startsWith('US:')
+        ? item.ticker : item.symbol;
       if (typeof window.addTicker === 'function') window.addTicker();
     });
   }
@@ -405,7 +419,8 @@
   const tcInput = document.getElementById('tc-sym-input');
   if (tcInput) {
     attach(tcInput, (item) => {
-      tcInput.value = item.symbol;
+      tcInput.value = item.symbol && item.symbol.startsWith('US:')
+        ? item.ticker : item.symbol;
       if (typeof window.createChart === 'function') window.createChart(item.symbol);
     });
   }
