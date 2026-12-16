@@ -2705,6 +2705,65 @@ dialog.modal-overlay::backdrop {
   background: var(--bg);
 }
 
+/* Слот виджета TradingView (переключатель «TradingView» в шапке графика):
+   ровно те же flex-габариты, что у .wl-chart-wrapper выше — виджет занимает
+   место холста, «Новости» делят высоту так же. Сам слот всегда в DOM,
+   видимость ведёт класс .tv-mode на #wl-chart-area (ниже). Внутри —
+   web-компонент tv-advanced-chart, он растягивается по контейнеру сам
+   (тут только flex-строка: элементу достаётся вся высота, .widget-fallback
+   центрируется в пустом слоте). */
+.tc-tv-widget {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: none;
+  background: var(--bg);
+}
+
+/* Режим виджета TradingView (класс ставит js/watchlist_chart.js —
+   tcToggleTvWidget): холст, спиннер, статус, легенды и плавающие панели
+   KLineChart скрываются вместе с панелью разметки и его управлением в
+   шапке — у виджета свои тулбары. ТФ-сегмент остаётся: таймфреймы общие
+   с холстом, в этом режиме он переключает интервал виджета
+   (js/watchlist_chart.js — tcSetInterval → rebuild). Видны также поле
+   тикера, кнопка-переключатель и статус биржи. */
+.tc-chart-area.tv-mode .tc-tv-widget {
+  display: flex;
+}
+
+.tc-chart-area.tv-mode .tc-draw-toolbar,
+.tc-chart-area.tv-mode #watchlist-kline,
+.tc-chart-area.tv-mode #wl-chart-spinner,
+.tc-chart-area.tv-mode #watchlist-chart-status,
+.tc-chart-area.tv-mode #tc-legend,
+.tc-chart-area.tv-mode #tc-ind-legends,
+.tc-chart-area.tv-mode #tc-axis-price-tag,
+.tc-chart-area.tv-mode #tc-scale-dropdown,
+.tc-chart-area.tv-mode #tc-draw-settings,
+.tc-chart-area.tv-mode #tc-type-dropdown,
+.tc-chart-area.tv-mode #tc-undo-group,
+.tc-chart-area.tv-mode #tc-ind-dropdown,
+.tc-chart-area.tv-mode #tc-compare-btn,
+.tc-chart-area.tv-mode #tc-trades-btn {
+  display: none;
+}
+
+.tc-tv-widget > * {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Заглушка пустого слота («Выберите тикер в списке», недоступный виджет) —
+   по центру, как у карточек главной (.widget-card-body .widget-fallback) */
+.tc-tv-widget .widget-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--muted);
+  font-size: 14px;
+}
+
 /* Легенда OHLCV в левом верхнем углу холста (как в TradingView): значения
    окрашены по направлению свечи, обновляются под курсором. pointer-events
    none — не мешает рисованию инструментов. */
@@ -3474,6 +3533,40 @@ dialog.modal-overlay::backdrop {
 }
 
 .tc-trades-btn.active {
+  background: var(--surface-2);
+  color: var(--accent);
+}
+
+/* Кнопка «TradingView» в шапке графика (рядом с «Сделки»): переключатель
+   холста KLineChart ↔ встроенного виджета TradingView — тот же стиль
+   триггера, включённое состояние подсвечено, как у «Сделок».
+   Логика — js/watchlist_chart.js (tcToggleTvWidget) */
+.tc-tv-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 33px;
+  padding: 0 10px;
+  background: transparent;
+  border: none;
+  border-radius: 6px;
+  color: var(--text);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.tc-tv-btn svg {
+  width: 16px;
+  height: 16px;
+  display: block;
+  pointer-events: none;
+}
+
+.tc-tv-btn:hover {
+  background: var(--surface-2);
+}
+
+.tc-tv-btn.active {
   background: var(--surface-2);
   color: var(--accent);
 }

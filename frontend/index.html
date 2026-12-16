@@ -669,6 +669,29 @@
                             </svg>
                             <span>Сделки</span>
                         </button>
+                        <!-- «TradingView» — переключатель графика: холст KLineChart
+                             ↔ встроенный виджет TradingView Advanced Chart
+                             (web-компонент tv-advanced-chart, данные тянет
+                             TradingView). Виджет занимает ровно слот холста
+                             (css: .tc-tv-widget + .tv-mode), таймфреймы
+                             те же, что у холста (сегмент ТФ виден в этом
+                             режиме и переключает интервал виджета), верхняя
+                             панель виджета скрыта — без дублирования
+                             управления, панель рисования остаётся.
+                             Логика в js/watchlist_chart.js
+                             (tcToggleTvWidget) -->
+                        <button type="button" class="tc-tv-btn" id="tc-tv-btn" aria-pressed="false" title="Виджет TradingView: показать вместо холста KLineChart">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect x="3" y="4.5" width="18" height="15" rx="2"/>
+                                <path d="M8 17v-2.5"/>
+                                <path d="M8 11V9.5"/>
+                                <rect x="6.8" y="11" width="2.4" height="3.5" rx="0.7"/>
+                                <path d="M16 8.5v1.5"/>
+                                <path d="M16 14v1.5"/>
+                                <rect x="14.8" y="10" width="2.4" height="4" rx="0.7"/>
+                            </svg>
+                            <span>TradingView</span>
+                        </button>
                         <!-- Статус биржи выбранного тикера — правый угол шапки
                              графика, рядом с ТФ/индикаторами/«Сравнить».
                              Единственный экземпляр индикатора (js/market_status.js):
@@ -695,6 +718,17 @@
                          «вечной загрузки». -->
                     <div class="tc-chart-stage" id="tc-chart-stage">
                         <div id="watchlist-kline" class="wl-chart-wrapper">
+                            <div class="widget-fallback">Выберите тикер в списке</div>
+                        </div>
+                        <!-- Виджет TradingView Advanced Chart — занимает ровно слот
+                             холста выше (те же flex-габариты, css: .tc-tv-widget).
+                             Слоты меняются переключателем «TradingView» в шапке
+                             (js/watchlist_chart.js: tcToggleTvWidget, класс
+                             .tv-mode на #wl-chart-area); содержимое строит
+                             js/watchlist_chart.js: module-скрипт + web-компонент
+                             tv-advanced-chart (тот же формат встраивания, что у
+                             «Мировых рынков» на главной), здесь он только ждёт. -->
+                        <div id="tc-tv-widget" class="tc-tv-widget">
                             <div class="widget-fallback">Выберите тикер в списке</div>
                         </div>
                         <!-- P6: спиннер поверх холста на время загрузки свечей —

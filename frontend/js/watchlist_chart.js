@@ -3304,6 +3304,11 @@
     // из navigateTo поверх render()) — второй запрос не нужен
     if (loadInFlightKey === key) return;
     loadInFlightKey = key;
+    // Виджет TradingView (если включён) перестраивается сразу под тикер —
+    // не дожидаясь свечей бэкенда: покрытие TradingView шире, и тикер может
+    // существовать там, где свечи бэкенда не найдутся (см. блок
+    // «Виджет TradingView» ниже)
+    refreshTvChart(ticker);
     // P6: спиннер поверх холста на время загрузки (текстовый статус внизу
     // остаётся — он же показывает «Загрузка свечей…»). Прячется в done()
     // и на всех ранних выходах ниже.
@@ -5341,6 +5346,12 @@
   // созданный график при показе пересобирается через resize().
 
   const chartSectionVisible = () => {
+    // Видимость определяем по области графика целиком: в режиме виджета
+    // TradingView холст #watchlist-kline скрыт (display:none, css .tv-mode),
+    // а загрузки идут и в этом режиме — виджет перестраивается под новый
+    // тикер, холст догоняет resize'ом при возврате (tcToggleTvWidget)
+    const area = document.getElementById('wl-chart-area');
+    if (area) return area.offsetParent !== null;
     const el = document.getElementById('watchlist-kline');
     return !!(el && el.offsetParent !== null);
   };
@@ -5387,6 +5398,134 @@
       msg.textContent = 'Добавьте тикер в список';
       wrap.appendChild(msg);
     }
+    // Виджет TradingView тоже остаётся без тикера — заглушка вместо графика
+    tvChartShownKey = null;
+    if (tvMode) buildTvChart(null);
+  };
+
+  // ---- Виджет TradingView вместо холста KLineChart ----
+  // Кнопка «TradingView» в шапке графика меняет местами холст KLineChart и
+  // встроенный виджет TradingView Advanced Chart (web-компонент
+  // tv-advanced-chart — тот же формат встраивания, что у «Мировых рынков»
+  // на главной: module-скрипт определяет элемент, повторные вставки скрипта
+  // безвредны, исполняется один раз на документ). Виджет живёт ровно в слоте
+  // холста (.tc-tv-widget), шапка KLineChart и панель разметки в этом режиме
+  // скрываются (css: .tv-mode) — у виджета свои тулбары. Данные тянет
+  // TradingView, поэтому тикер переводится в код TV: BINANCE:BTCUSDT —
+  // готовый код TV как есть, остальное — Мосбиржа (MOEX:). Таймфреймы —
+  // те же, что у холста: сегмент 1ч/1д/1н/1М остаётся в шапке и управляет
+  // обоими (интервал виджета маппится из currentInterval). Верхняя панель
+  // виджета скрыта (hide-top-toolbar) — её поле символа и кнопки интервала
+  // дублировали бы управление приложения; панель рисования и смена
+  // инструмента разрешены (allow-symbol-change; выбор виджета приложение
+  // не отслеживает — источник истины для холста и списков остаётся
+  // прежним). Режим — настройка уровня сессии (sessionStorage,
+  // как «Сделки»).
+
+  const TV_MODE_KEY = 'wlChartShowTvWidget';
+  const TV_CHART_MODULE_SRC = 'https://widgets.tradingview-widget.com/w/ru/tv-advanced-chart.js';
+  // Интервал виджета синхронизирован с ТФ холста: сегмент 1ч/1д/1н/1М виден
+  // в режиме виджета и управляет обоими (см. tcSetInterval → wlChartLoad →
+  // refreshTvChart). Фиксированного окна «12M» из configurator'а нет:
+  // параметр range перекрывает интервал — виджет сам подбирает разрешение
+  // под окно (проверено: interval=60 + range=12M рендерит «1Д»), при нём
+  // сегмент ТФ не имел бы эффекта. Прочее из configurator'а: панель
+  // рисования, смена инструмента разрешены; ru-локаль — путь модуля /w/ru/.
+  const TV_INTERVALS = { 60: '60', 24: '1D', 7: '1W', 31: '1M' };
+
+  let tvMode = false;
+  try { tvMode = sessionStorage.getItem(TV_MODE_KEY) === '1'; } catch (e) { /* нет sessionStorage — начинаем с холста */ }
+  // Состояние («тикер|ТФ»), которое виджет сейчас показывает, — дедуп
+  // пересозданий: смена любого перестраивает виджет (повторный wlChartLoad
+  // того же тикера на том же ТФ не должен мигать пересозданием)
+  let tvChartShownKey = null;
+  const tvChartKey = (ticker) => ticker ? `${ticker}|${currentInterval}` : null;
+
+  // Тикер в кодировке TradingView: код с префиксом биржи (BINANCE:BTCUSDT,
+  // NASDAQ:AAPL — у TradingView покрытие шире бэкенда) — уже код TV как есть;
+  // «голый» тикер считается бумагой Мосбиржи (normalizeTicker срезал MOEX:)
+  const tvSymbolCode = (ticker) => ticker.includes(':') ? ticker : `MOEX:${ticker}`;
+
+  // Пересоздание виджета в слоте холста. Тема — getTheme() (js/theme.js):
+  // на 'themechange' виджет пересоздаётся с новым значением (слушатель в
+  // DOMContentLoaded, как у «Мировых рынков»). Скрипт не загрузился
+  // (adblock/DNS/сеть) — слот остаётся с заглушкой.
+  const buildTvChart = (ticker) => {
+    const host = document.getElementById('tc-tv-widget');
+    if (!host) return;
+    host.innerHTML = '';
+    if (!ticker) {
+      // Без тикера — та же заглушка, что у пустого холста
+      const msg = document.createElement('div');
+      msg.className = 'widget-fallback';
+      msg.textContent = 'Выберите тикер в списке';
+      host.appendChild(msg);
+      return;
+    }
+    const mod = document.createElement('script');
+    mod.type = 'module';
+    mod.src = TV_CHART_MODULE_SRC;
+    mod.onerror = function () {
+      // Слот мог быть пересоздан (смена тикера/режима) — не трогаем чужое
+      if (!host.isConnected) return;
+      host.innerHTML = '';
+      const msg = document.createElement('div');
+      msg.className = 'widget-fallback';
+      msg.textContent = 'Виджет TradingView недоступен (скрипт заблокирован или нет сети)';
+      host.appendChild(msg);
+      tvChartShownKey = null; // следующая загрузка тикера перестроит виджет
+    };
+    const el = document.createElement('tv-advanced-chart');
+    el.setAttribute('symbol', tvSymbolCode(ticker));
+    el.setAttribute('interval', TV_INTERVALS[currentInterval] || '1D');
+    el.setAttribute('show-drawing-toolbar', 'true');
+    el.setAttribute('hide-top-toolbar', 'true');
+    el.setAttribute('allow-symbol-change', 'true');
+    el.setAttribute('theme', (window.getTheme && window.getTheme() === 'light') ? 'light' : 'dark');
+    host.appendChild(mod);
+    host.appendChild(el);
+  };
+
+  // Принудительное перестроение виджета (включение режима, смена темы,
+  // сброс тикера) — без дедупа
+  const rebuildTvChart = (ticker) => {
+    if (!tvMode) return;
+    tvChartShownKey = tvChartKey(ticker);
+    buildTvChart(ticker);
+  };
+
+  // Обновление виджета при загрузке тикера/смене ТФ: тот же «тикер|ТФ» —
+  // виджет не трогаем (пересоздание мигает и сбрасывает состояние виджета)
+  const refreshTvChart = (ticker) => {
+    if (!tvMode) return;
+    const key = tvChartKey(ticker);
+    if (tvChartShownKey === key) return;
+    tvChartShownKey = key;
+    buildTvChart(ticker);
+  };
+
+  const syncTvModeUi = () => {
+    const area = document.getElementById('wl-chart-area');
+    if (area) area.classList.toggle('tv-mode', tvMode);
+    const btn = document.getElementById('tc-tv-btn');
+    if (!btn) return;
+    btn.classList.toggle('active', tvMode);
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', String(tvMode));
+    btn.title = tvMode
+      ? 'Виджет TradingView включён — вернуть холст KLineChart'
+      : 'Виджет TradingView: показать вместо холста KLineChart';
+  };
+
+  // Переключатель «TradingView» (кнопка шапки). Включение — виджет по
+  // последнему загруженному тикеру (без него — заглушка). Выключение —
+  // холст возвращается из display:none: контейнер измеряется заново,
+  // панели KLineChart пересобираются resize'ом (resizeChartSoon).
+  window.tcToggleTvWidget = function () {
+    tvMode = !tvMode;
+    try { sessionStorage.setItem(TV_MODE_KEY, tvMode ? '1' : '0'); } catch (e) { /* настройка просто не сохранится */ }
+    syncTvModeUi();
+    if (tvMode) rebuildTvChart(lastTicker);
+    else resizeChartSoon();
   };
 
   // Показ раздела — как в portfolio.js: оборачиваем navigateTo, чтобы
@@ -5472,6 +5611,17 @@
     bindCompareDialog();
     // Кнопка «Сделки» в шапке: переключатель меток сделок портфеля
     bindTradesToggle();
+    // Кнопка «TradingView» в шапке: переключатель холст ↔ виджет.
+    // Сохранённый в sessionStorage режим применяем сразу: класс .tv-mode
+    // на области графика; виджет строится при первой загрузке тикера
+    // (refreshTvChart в wlChartLoad), пустой слот показывает заглушку.
+    const tvBtn = document.getElementById('tc-tv-btn');
+    if (tvBtn && !tvBtn.dataset.tvToggleBound) {
+      tvBtn.dataset.tvToggleBound = '1';
+      tvBtn.addEventListener('click', () => window.tcToggleTvWidget());
+    }
+    syncTvModeUi();
+    if (tvMode && lastTicker) rebuildTvChart(lastTicker);
     // Закрытие гистограммы объёма — × в строке «Объем» легенды OHLCV
     const volClose = document.getElementById('tc-leg-volume-close');
     if (volClose) volClose.addEventListener('click', () => window.tcRemoveIndicator(VOL_MAIN));
@@ -5495,6 +5645,9 @@
     // setStyles мержит частично — цвета пользовательских фигур не трогаем.
     document.addEventListener('themechange', () => {
       if (chartInstance) chartInstance.setStyles(chartStyles());
+      // Виджет TradingView перекрашивается пересозданием (как «Мировые
+      // рынки» на главной — тема виджета зашита в атрибут при создании)
+      if (tvMode && lastTicker) rebuildTvChart(lastTicker);
     });
   });
 })();
