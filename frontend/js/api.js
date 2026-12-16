@@ -136,14 +136,19 @@ window.cacheLogosFromData = function(symbol, data) {
 
 // HTML логотипа для строки тикера/портфеля.
 // Приоритет: официальный логотип крипты (CoinGecko CDN) -> favicon сайта эмитента
-// (Google s2) -> буква-заглушка.
+// (Google s2) -> логотип US-тикера по тикеру (FMP) -> буква-заглушка.
 window.buildLogoHtml = function(fullSymbol, baseTicker, data) {
   // Двухбуквенная заглушка (напр. «СБ» для SBER): однобуквенные fallback'и
   // выглядели шумно и повторялись у разных эмитентов.
   const fallbackLetter = (baseTicker || fullSymbol || '?').slice(0, 2).toUpperCase();
-  const parts = String(fullSymbol || '').toUpperCase().split(':');
+  const full = String(fullSymbol || '').toUpperCase();
+  const parts = full.split(':');
   const isCrypto = parts[0] === 'BINANCE' ||
     /USDT$|BTC$|ETH$/.test(String(baseTicker || '').toUpperCase());
+  // US-тикер (NYSE/NASDAQ): явный префикс подсказок/ввода или голый тикер,
+  // чью US-биржу поиск/свечи уже запомнили (usExchangeOf).
+  const isUs = parts[0] === 'US' ||
+    (parts.length === 1 && typeof window.usExchangeOf === 'function' && window.usExchangeOf(full));
 
   let url = null;
   if (isCrypto) {
@@ -153,6 +158,14 @@ window.buildLogoHtml = function(fullSymbol, baseTicker, data) {
   if (!url) {
     const domain = window.getCompanyDomain(baseTicker);
     if (domain) url = `https://www.google.com/s2/favicons?domain=${domain}&sz=128`;
+  }
+  if (!url && isUs) {
+    // Словарь доменов конечен — без этого фолбэка у большинства тикеров
+    // NYSE/NASDAQ вместо логотипа была бы буква-заглушка. FMP отдаёт логотип
+    // по тикеру без ключей; класс-акции — с тире (BRK-B, как в подсказках и
+    // свечах v8), по неизвестному тикеру 404 -> сработает onerror-заглушка.
+    const t = String(baseTicker || '').replace(/\./g, '-').toUpperCase();
+    if (t) url = `https://financialmodelingprep.com/image-stock/${encodeURIComponent(t)}.png`;
   }
   if (!url) {
     return `<div class="ticker-logo-fallback" style="display: flex;">${fallbackLetter}</div>`;
