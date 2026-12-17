@@ -162,6 +162,8 @@ const sandbox = {
     getElementById: (id) => byId[id] || null,
     createElement: (t) => new Node(t),
     querySelectorAll: (sel) => (byId['news-list'].querySelectorAll(sel)),
+    // api.js при загрузке вешает делегированный guard на a.news-link
+    addEventListener() {},
     head: { appendChild: () => {} },
   },
   location: { protocol: 'http:', port: '8000' },
@@ -199,15 +201,27 @@ vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf
   assert(/\.news-item\s*\{[^}]*position:\s*relative/.test(cssText)
          && /\.news-fav-flag\s*\{[^}]*position:\s*absolute[^}]*right:\s*8px/.test(cssText),
     'Флажок позиционируется CSS-ом у правого края строки (.news-fav-flag absolute right)');
+  // Серый флажок виден только на строке под курсором/фокусом: по умолчанию
+  // скрыт (opacity+visibility), :hover / :focus-within / .is-fav показывают.
+  assert(/\.news-fav-flag\s*\{[^}]*opacity:\s*0[^}]*visibility:\s*hidden/.test(cssText),
+    'Серый флажок скрыт по умолчанию (opacity: 0, visibility: hidden)');
+  assert(/\.news-item:hover \.news-fav-flag[\s\S]*?\.news-item:focus-within \.news-fav-flag[\s\S]*?\.news-item\.is-fav \.news-fav-flag\s*\{[^}]*visibility:\s*visible/.test(cssText),
+    'Флажок показывают :hover, :focus-within и избранные строки (.is-fav)');
+  assert(/@media \(hover: none\)\s*\{\s*\.news-fav-flag\s*\{[^}]*visibility:\s*visible/.test(cssText),
+    'На тач-экранах (hover: none) флажок виден всегда');
   assert(!/<div class="news-item[^"]*"[^>]*onmouseover/.test(byId['news-list'].innerHTML),
     'Hover-поведение переехало в CSS: инлайн onmouseover/onmouseout не используются');
-  // Переход на внешний сайт по клику на новость убран: строка — div, а не <a>;
-  // в разметке ленты нет href/target, клик ничего не открывает.
-  assert(!/<a\s[^>]*href=/.test(byId['news-list'].innerHTML)
-         && !byId['news-list'].innerHTML.includes('target="_blank"'),
-    'Клик по новости не ведёт на внешний сайт: в строке нет ссылки (a[href])');
-  assert(byId['news-list'].innerHTML.includes('class="news-row"'),
-    'Строка новости — некликабельный div.news-row');
+  // Строка — ссылка (a.news-link): правый клик и Ctrl/Cmd-клик открывают
+  // источник нативно, обычный левый клик гасит делегированный guard в api.js
+  // (document.addEventListener('click', …, true) по a.news-link).
+  assert(byId['news-list'].innerHTML.includes('class="news-row news-link"')
+         && byId['news-list'].innerHTML.includes('target="_blank"'),
+    'Строка новости — a.news-link (источник открывается правым/Ctrl-кликом, левый гасится)');
+  assert(fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf8')
+           .includes("e.target.closest('a.news-link')"),
+    'Левый клик по строке гасится делегированным guard-ом в api.js');
+  assert(byId['news-list'].innerHTML.includes('class="news-row news-link"'),
+    'Строка новости сохраняет класс news-row');
   // Серый текст ленты читаемый: тело новости и время — var(--text-2)
   // (вторичный цвет темы; раньше здесь был литерал #b2b5be, не тусклый #787b86)
   assert(/\.news-body\s*\{[^}]*color:\s*var\(--text-2\)/.test(cssText)

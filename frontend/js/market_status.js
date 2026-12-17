@@ -126,6 +126,11 @@
     if (!wrap) return;
     lastData = data || null;
     const mode = activeExchange();
+    // currentMode синхронен отрисовке: без этого localTick сравнивал бы
+    // актуальную биржу со значением на момент start(), и возврат на исходную
+    // биржу (US-список -> MOEX-список) пропускал бы перерисовку — чип висел
+    // со «NYSE/NASDAQ» до планового опроса/перезагрузки страницы.
+    currentMode = mode;
 
     let text;
     let timerText = '';

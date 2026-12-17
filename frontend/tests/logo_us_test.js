@@ -27,6 +27,8 @@ const sandbox = {
   document: {
     getElementById: () => null,
     head: { appendChild() {} },
+    // api.js при загрузке вешает делегированный guard на a.news-link
+    addEventListener() {},
     createElement: () => ({ set style(v) {}, set textContent(v) {}, set id(v) {} }),
   },
   fetch: async () => ({ ok: false, status: 500 }),

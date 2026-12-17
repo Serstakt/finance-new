@@ -1,7 +1,8 @@
 // Тест тепловой карты «Главная» (js/heatmap.js).
 // Прогоняет РЕАЛЬНЫЕ api.js + heatmap.js через node:vm с самописной
 // DOM-эмуляцией и проверяет:
-//   * squarified treemap: покрытие ≈ 100%, без пересечений, aspect ratio ограничен;
+//   * squarified treemap ЗОН: покрытие ≈ 100%, без пересечений, aspect ratio ограничен;
+//   * сетку плиток hmTileLayout: покрытие, порядок чтения во всех зонах одинаковый;
 //   * classifyAssetType (зеркало классификации бэкенда);
 //   * цветовая шкала hmColor (нейтраль/знак/clamp/размах периода);
 //   * загрузку состава всех списков (дедуп тикеров) и источники данных
@@ -121,6 +122,13 @@ const sandbox = {
     head: new Node('head'),
   },
   location: { protocol: 'http:', port: '8000' },
+  // heatmap.js читает мобильный tier и touch-only режим через matchMedia
+  matchMedia: (q) => ({
+    matches: false,
+    media: String(q),
+    addEventListener() {}, removeEventListener() {},
+    addListener() {}, removeListener() {},
+  }),
   innerWidth: 1200, innerHeight: 800,
   addEventListener() {}, // window.addEventListener('resize') в bindHeatmapEvents
   AbortController: class { constructor() { this.signal = {}; } abort() {} },
@@ -211,6 +219,50 @@ const window = sandbox.window;
     'squarify: площади пропорциональны весам (4:1)');
 }
 
+// ---------- 1.5 РАСКЛАДКА ПЛИТОК ЗОНЫ (hmTileLayout, равные площади) ----------
+// Плитки раскладываются сеткой, а не squarify: направление чтения должно быть
+// ОДИНАКОВЫМ во всех зонах (слева направо, сверху вниз) — иначе сортировка
+// «Рост/Падение» в зонах RUS и USA выглядела по-разному.
+{
+  const syms = Array.from({ length: 7 }, (_, i) => 'S' + i);
+  const rects = window.hmTileLayout(syms, { x: 0, y: 0, w: 700, h: 350 });
+  assert(rects.length === 7, 'сетка: все плитки размещены');
+  const total = rects.reduce((s, r) => s + r.w * r.h, 0);
+  assert(Math.abs(total - 700 * 350) / (700 * 350) < 0.01, 'сетка: покрытие ≈ 100%');
+  let overlap = false;
+  for (let i = 0; i < rects.length; i++) {
+    for (let j = i + 1; j < rects.length; j++) {
+      const a = rects[i], b = rects[j];
+      if (a.x < b.x + b.w - 1e-6 && b.x < a.x + a.w - 1e-6 &&
+          a.y < b.y + b.h - 1e-6 && b.y < a.y + a.h - 1e-6) overlap = true;
+    }
+  }
+  assert(!overlap, 'сетка: нет пересечений');
+  // 7 плиток в 700×350 → 4 колонки × 2 ряда; порядок чтения — как текст
+  const byKey = Object.fromEntries(rects.map(r => [r.key, r]));
+  const row0 = ['S0', 'S1', 'S2', 'S3'], row1 = ['S4', 'S5', 'S6'];
+  const sameY = (k1, k2) => Math.abs(byKey[k1].y - byKey[k2].y) < 1e-6;
+  const xAsc = (k1, k2) => byKey[k1].x < byKey[k2].x;
+  assert(row0.every((k, i) => i === 0 || (sameY(row0[i - 1], k) && xAsc(row0[i - 1], k))),
+    'сетка: первый ряд читается слева направо');
+  assert(row1.every((k, i) => i === 0 || (sameY(row1[i - 1], k) && xAsc(row1[i - 1], k)))
+         && byKey.S4.y > byKey.S0.y && xAsc('S3', 'S4') === false,
+    'сетка: второй ряд ниже первого — чтение сверху вниз');
+  assert(byKey.S6.x + byKey.S6.w > 700 - 1e-6,
+    'сетка: последний неполный ряд растянут на всю ширину (без пустот)');
+  // Пропорциональная зона (высокая и узкая) — тот же порядок чтения
+  const tall = window.hmTileLayout(Array.from({ length: 13 }, (_, i) => 'T' + i),
+    { x: 0, y: 0, w: 300, h: 550 });
+  const tallByKey = Object.fromEntries(tall.map(r => [r.key, r]));
+  assert(tallByKey.T0.x < tallByKey.T1.x && Math.abs(tallByKey.T0.y - tallByKey.T1.y) < 1e-6
+         && tallByKey.T3.y > tallByKey.T0.y,
+    'сетка: в узкой высокой зоне порядок тот же (слева направо, сверху вниз)');
+  // Одиночная плитка занимает всю зону
+  const one = window.hmTileLayout(['X'], { x: 0, y: 0, w: 500, h: 100 });
+  assert(one.length === 1 && Math.abs(one[0].w - 500) < 1e-6 && Math.abs(one[0].h - 100) < 1e-6,
+    'сетка: одиночная плитка занимает всю зону');
+}
+
 // ---------- 2. ТИП АКТИВА ----------
 assert(window.classifyAssetType('BINANCE:BTCUSDT') === 'crypto', 'тип: BINANCE: -> крипта');
 assert(window.classifyAssetType('MOEX:IMOEX') === 'index', 'тип: IMOEX -> индекс');
@@ -218,6 +270,11 @@ assert(window.classifyAssetType('IMOEX') === 'index', 'тип: индекс бе
 assert(window.classifyAssetType('USD000UTSTOM') === 'currency', 'тип: валютная пара');
 assert(window.classifyAssetType('MOEX:CNYRUB') === 'currency', 'тип: *RUB -> валюта');
 assert(window.classifyAssetType('MOEX:SBER') === 'stock', 'тип: SBER -> акция');
+// RUS и USA в РАЗНЫХ зонах: US:-префикс — своя зона «us-stock» (раньше
+// складывался в общую с MOEX-акциями зону «stock» и списки перемешивались)
+assert(window.classifyAssetType('US:MSFT') === 'us-stock', 'тип: US:MSFT -> акция США (отдельная зона)');
+assert(window.classifyAssetType('MOEX:SBER') !== window.classifyAssetType('US:MSFT'),
+  'тип: MOEX- и US-акции не попадают в одну зону');
 
 // ---------- 3. ЦВЕТ hmColor ----------
 assert(window.hmColor(null, 'day') === '#454b59', 'цвет: нет данных — нейтральный серый');
