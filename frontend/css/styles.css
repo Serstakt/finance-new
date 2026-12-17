@@ -358,7 +358,11 @@ body {
 }
 .heatmap-legend-bar { flex: 0 1 260px; height: 8px; border-radius: 4px; }
 
-.heatmap-canvas-area { position: relative; width: 100%; height: 380px; }
+/* Высота карты адаптивная и заметно больше прежних фиксированных 380px:
+   ~130 тикеров (RUS + USA + крипта) на 380px превращались в мозаику, где
+   тикер и % не читаются. clamp от vh: на 1080p карта ~760px, на маленьких
+   окнах не раздувает страницу сверх вьюпорта. */
+.heatmap-canvas-area { position: relative; width: 100%; height: clamp(560px, 80vh, 840px); }
 .heatmap-canvas-area .widget-fallback {
   display: flex;
   align-items: center;
@@ -760,11 +764,26 @@ body {
 
 /* Флажок избранного новости: та же иконка bookmark, что у избранных тикеров
    (.favorite-flag выше). В компактной ленте (см. .news-item ниже) прижат к
-   ПРАВОМУ краю строки: текст читается слева, служебные действия справа */
+   ПРАВОМУ краю строки: текст читается слева, служебные действия справа.
+   Серый (ещё не избранный) флажок скрыт, пока строка не под курсором/фокусом
+   (:hover / :focus-within) — колонка Bookmark на каждой строке шумела ленту;
+   красный (уже избранный, .is-fav) виден всегда: это состояние, а не действие. */
 .news-fav-flag {
   position: absolute; top: 8px; right: 8px; z-index: 2;
   border: none; background: transparent; cursor: pointer; padding: 4px;
   line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+  opacity: 0; visibility: hidden;
+  transition: opacity 0.15s, visibility 0.15s;
+}
+.news-item:hover .news-fav-flag,
+.news-item:focus-within .news-fav-flag,
+.news-item.is-fav .news-fav-flag {
+  opacity: 1; visibility: visible;
+}
+/* Тач-экраны: hover нет, а :focus-within требует лишнего тапа по строке —
+   там флажки видны всегда, как раньше. */
+@media (hover: none) {
+  .news-fav-flag { opacity: 1; visibility: visible; }
 }
 .news-fav-flag .favorite-flag svg { width: 16px; height: 16px; }
 .news-fav-flag:hover .favorite-flag { transform: scale(1.15); }

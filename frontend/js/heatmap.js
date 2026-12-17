@@ -2,7 +2,9 @@
 //
 // Finviz-style treemap: плитка = тикер (площадь равная), цвет = % изменения
 // за выбранный период (День/Неделя/Месяц), зоны = типы активов
-// (Акции/Крипта/Валюты/Индексы). Клик по плитке — открыть тикер в Watchlist.
+// (Акции России / Акции США / Крипта / Валюты / Индексы) — российские и
+// американские акции раскладываются в РАЗНЫЕ зоны, чтобы списки RUS и USA
+// не перемешивались в одной сетке. Клик по плитке — открыть тикер в Watchlist.
 //
 // Данные:
 //   * состав тикеров — GET /api/watchlists/symbols (все списки одним запросом);
@@ -11,8 +13,10 @@
 //   * «неделя»/«месяц» — GET /api/heatmap/changes: бэкенд считает из дневных
 //     свечей (interval=24) с накоплением в candle_store и TTL-кэшем.
 //
-// Раскладка — squarified treemap (Bruls et al.): без внешних зависимостей,
-// в духе vanilla-JS проекта. DOM обновляется двумя путями: полная пересборка
+// Раскладка: зоны — squarified treemap (Bruls et al.), плитки внутри зоны —
+// детерминированная сетка (hmTileLayout): равновесные плитки читаются в одном
+// направлении во всех зонах. Без внешних зависимостей, в духе vanilla-JS
+// проекта. DOM обновляется двумя путями: полная пересборка
 // при изменении СОСТАВА тикеров (renderHeatmap) и точечная перекраска при
 // обновлении цен (updateHeatmapColors) — чтобы не сбрасывать hover/tooltip.
 
@@ -36,8 +40,16 @@
   const HM_SORT_KEY = 'heatmap_sort';
   const SORTS = ['list', 'gainers', 'losers'];
 
-  const GROUP_ORDER = ['stock', 'crypto', 'currency', 'index'];
-  const GROUP_LABELS = { stock: 'Акции', crypto: 'Крипта', currency: 'Валюты', index: 'Индексы' };
+  // Порядок зон: акции России, затем США, крипта, валюты, индексы. US-зона
+  // идёт сразу за российской — два «акционных» кластера рядом, как в Finviz.
+  const GROUP_ORDER = ['stock', 'us-stock', 'crypto', 'currency', 'index'];
+  const GROUP_LABELS = {
+    stock: 'Акции России',
+    'us-stock': 'Акции США',
+    crypto: 'Крипта',
+    currency: 'Валюты',
+    index: 'Индексы',
+  };
 
   // Высота полоски-заголовка зоны группы (зеркалит .hm-group-label в CSS).
   const GROUP_HEADER_H = 24;
@@ -92,13 +104,15 @@
   let hmBuiltMobile = false;
 
   // === ТИП АКТИВА (группировка зон) ===
+  // US-тикеры (NYSE/NASDAQ) — отдельная зона «Акции США»: в одной зоне со
+  // «Акциями России» списки RUS и USA перемешивались в общую сетку.
   // Зеркало классификации бэкенда (moex_service.fetch_moex_prices_batch):
-  // BINANCE: -> крипта; US: -> акции США (зона «акции»); известные индексы
+  // BINANCE: -> крипта; US: -> акции США (своя зона); известные индексы
   // -> индексы; *RUB и валютные пары -> валюты; остальное с Мосбиржи — акции.
   window.classifyAssetType = function (symbol) {
     const s = String(symbol || '').toUpperCase();
     if (s.startsWith('BINANCE:')) return 'crypto';
-    if (s.startsWith('US:')) return 'stock';
+    if (s.startsWith('US:')) return 'us-stock';
     const t = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
     if (['IMOEX', 'RTSI', 'RGBI', 'IRUS'].includes(t)) return 'index';
     if (t.includes('RUB') || ['USD000UTSTOM', 'EUR_RUB__TOM'].includes(t)) return 'currency';
@@ -180,6 +194,39 @@
       }
     }
     flushRow(); // последний ряд
+    return out;
+  };
+
+  // === РАСКЛАДКА ПЛИТОК ВНУТРИ ЗОНЫ (равные площади) ===
+  // Плитки зоны равновесны, поэтому squarify здесь избыточен, а его выбор
+  // направления «ряда» по форме остатка читался по-разному в разных зонах:
+  // у RUS (59 плиток) сортировка шла сверху вниз, у USA (54) — иначе, изредка
+  // с изломом посередине зоны (остаток менял пропорцию). Детерминированная
+  // сетка читается ВСЕГДА одинаково — слева направо, сверху вниз, как текст, —
+  // независимо от пропорции зоны и её положения на карте. Число колонок
+  // подбирается под пропорцию зоны (плитки близки к квадрату), последний
+  // неполный ряд растягивается на всю ширину — пустот и щелей нет.
+  window.hmTileLayout = function (symbols, rect) {
+    const n = Array.isArray(symbols) ? symbols.length : 0;
+    if (!n || !(rect && rect.w > 0 && rect.h > 0)) return [];
+    const cols = Math.min(n, Math.max(1, Math.round(Math.sqrt(n * rect.w / rect.h))));
+    const rows = Math.ceil(n / cols);
+    const tileH = rect.h / rows;
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const row = Math.floor(i / cols);
+      const col = i % cols;
+      // Последний ряд может быть короче: его плитки шире, но ряд полон
+      const inRow = (row === rows - 1) ? (n - row * cols) : cols;
+      const tileW = rect.w / inRow;
+      out.push({
+        key: symbols[i],
+        x: rect.x + col * tileW,
+        y: rect.y + row * tileH,
+        w: tileW,
+        h: tileH,
+      });
+    }
     return out;
   };
 
@@ -504,15 +551,15 @@
 
       const iw = inner.clientWidth, ih = inner.clientHeight;
       if (iw < 10 || ih < 10) continue; // зона вырожденно мала — заголовка достаточно
-      // Плитки зоны: под активную сортировку («рост»/«падение») или как в списках
+      // Плитки зоны: под активную сортировку («рост»/«падение») или как в списках.
+      // Сетка (hmTileLayout), не squarify: равновесные плитки в сетке читаются
+      // в одном направлении во всех зонах (см. комментарий у hmTileLayout).
       const groupSymbols = hmSortedSymbols(groups.get(gr.key));
       hmBuiltOrder.set(gr.key, groupSymbols);
       // Полный состав зоны (до срезки): по нему heatmapMembershipStale замечает
       // смену самого набора топ-N между опросами данных.
       hmBuiltFull.set(gr.key, hmZoneFull.get(gr.key) || groups.get(gr.key));
-      const tiles = window.hmSquarify(
-        groupSymbols.map(sym => ({ key: sym, weight: 1 })),
-        { x: 0, y: 0, w: iw, h: ih });
+      const tiles = window.hmTileLayout(groupSymbols, { x: 0, y: 0, w: iw, h: ih });
       for (const tr of tiles) {
         const sym = tr.key;
         const tile = document.createElement('div');
