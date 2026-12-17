@@ -266,6 +266,8 @@ async def _fetch_price(symbol: str) -> float | None:
             data = await moex_service.fetch_moex_price(upper.replace("MOEX:", ""))
         elif upper.startswith("US:"):
             data = await us_service.fetch_us_price(upper.replace("US:", ""))
+        elif upper.startswith("USIDX:"):
+            data = await us_service.fetch_us_price(upper.replace("USIDX:", ""), prefix="USIDX")
         else:
             data = await moex_service.fetch_moex_price(upper)
         price = data.get("price") if isinstance(data, dict) else getattr(data, "price", None)

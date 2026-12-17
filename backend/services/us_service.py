@@ -8,7 +8,10 @@ regularMarketPrice без крошек и cookie). Поиск тикеров —
 (сервис symbol_search_service).
 
 Префикс символов — 'US:' (единый для обеих бирж: Yahoo ищет тикер
-независимо от NYSE/NASDAQ). Коды таймфреймов те же, что у ISS/Binance:
+независимо от NYSE/NASDAQ). Второй префикс — 'USIDX:' для индексов,
+валютных пар и фьючерсов ('^GSPC', 'RUB=X', 'ES=F') — тот же API, для
+этих групп эндпоинты работают идентично (проверено), поэтому все функции
+параметризованы префиксом. Коды таймфреймов те же, что у ISS/Binance:
 60 (час) → '1h', 24 (день) → '1d', 7 (неделя) → '1wk', 31 (месяц) → '1mo'.
 
 Свечи Yahoo приходят эпохой UTC (время открытия бара) — конвертируются в
@@ -54,6 +57,175 @@ TV_EXCHANGE_MAP = {
 def tv_exchange(full_exchange_name):
     """'NasdaqGS'/'NYSE'/'NYSEArca' -> 'NASDAQ'/'NYSE'/'NYSEARCA' (или None)."""
     return TV_EXCHANGE_MAP.get(str(full_exchange_name or "").strip().lower())
+
+
+# === Каталог USIDX: индексы / форекс / фьючерсы Yahoo Finance ===
+# Второй префикс Yahoo-инструментов (в дополнение к 'US:' для акций):
+# '^GSPC' (индексы), 'RUB=X' (валютные пары), 'ES=F' (фьючерсы),
+# 'DX-Y.NYB' (долларовый индекс ICE), '000001.SS' (Шанхай). Все символы
+# содержат '^', '=' или '.', поэтому с тикерами акций не пересекаются
+# (в т.ч. в кэше имён fetch_us_name, ключ — голый тикер).
+#
+# Статический справочник нужен по двум причинам:
+#  1) поиск v1/finance/search по названиям индексов/валют работает плохо
+#     («10 year treasury» не находится вовсе) — подсказки строятся из
+#     каталога (symbol_search_service._search_usidx);
+#  2) fullExchangeName Yahoo для этих групп ('SNP', 'CCY', 'CME') — не код
+#     TradingView: код для виджета карты статически ('^GSPC' -> 'SP:SPX').
+#
+# Значение: (название, тип подсказки, код TradingView или None). Типы те же,
+# что у подсказок поиска: index | currency | future.
+#
+# Коды TV — проверенные ПРЯМО В ВИДЖЕТЕ (tv-advanced-chart, декабрь 2026):
+# бесплатный виджет обслуживает только часть symbol-базы TradingView —
+# сайты SP:SPX/DJ:DJI/CBOE:VIX/COMEX:GC1!/FX_IDC:USDRUB существуют, но
+# виджет отдаёт «Инструмент недоступен». Работающие фиды (проверено
+# скриншотами): FOREXCOM (index/коммодити CFD — SPXUSD, US30, NAS100,
+# US2000, JP225, HK50, UK100, WHEAT, CORN, SOYBEAN, COFFEE, SUGAR, COTTON,
+# COPPER, PLATINUM, PALLADIUM), TVC (только DXY, GOLD, USOIL, UKOIL —
+# VIX/SPX/DJI/RUT/US10Y/IXIC закрыты), OANDA (металлы/форекс), биржевые
+# фиды XETR/STOXX/EURONEXT/BSE/TASE/TSX/BMFBOVESPA/SSE/SZSE-индексы,
+# NASDAQ (только акции/ETF, индексы закрыты) и RUS (MOEX:IMOEX,
+# RUS:USDRUB_TOM). Инструменты, которых в обслуживаемом наборе нет
+# (VIX, доходности Treasuries, NYSE FANG+, NASDAQ Composite, газ,
+# фьючерсы ставок), несут None — виджет покажет свою заглушку.
+# Состав — только символы, проверенные живым запросом v8/chart: 1d-история
+# с ~2000 (индексы — с 1927), volume есть у фьючерсов и «биржевых» индексов,
+# нет у форекса и расчётных (^VIX/^TNX). НЕ работают/не включены: VX=F,
+# DX=F (404), ^MOVE (у Yahoo это Northern Trust iBoxx, не ICE BofA MOVE),
+# IMOEX.ME/RTSI.ME/RGBI.ME (Yahoo удалил данные Мосбиржи), CNYRUB=X и
+# INRRUB=X (история — 1 бар, график не построить).
+USIDX_SYMBOLS: dict[str, tuple[str, str, str | None]] = {
+    # Индексы США (+ доходности Treasuries)
+    "^GSPC": ("S&P 500", "index", "FOREXCOM:SPXUSD"),
+    "^DJI": ("Промышленный индекс Доу-Джонса", "index", "FOREXCOM:US30"),
+    "^IXIC": ("NASDAQ Composite", "index", None),
+    "^NDX": ("NASDAQ-100", "index", "FOREXCOM:NAS100"),
+    "^RUT": ("Индекс Расселла 2000", "index", "FOREXCOM:US2000"),
+    "^VIX": ("Индекс волатильности CBOE (VIX)", "index", None),
+    "^VIX3M": ("Индекс волатильности CBOE, 3 месяца", "index", None),
+    "^VIX9D": ("Индекс волатильности CBOE, 9 дней", "index", None),
+    "^NYA": ("NYSE Composite", "index", None),
+    "^XAX": ("NYSE American Composite", "index", None),
+    "^OEX": ("S&P 100", "index", None),
+    "^DJT": ("Индекс Доу-Джонса (транспорт)", "index", None),
+    "^TNX": ("Доходность 10-летних U.S. Treasuries", "index", None),
+    "^FVX": ("Доходность 5-летних U.S. Treasuries", "index", None),
+    "^TYX": ("Доходность 30-летних U.S. Treasuries", "index", None),
+    "^IRX": ("Доходность 13-недельных векселей США", "index", None),
+    "^NYFANG": ("Индекс NYSE FANG+", "index", None),
+
+    # Мировые индексы
+    "^GDAXI": ("Индекс DAX (Германия)", "index", "XETR:DAX"),
+    "^FTSE": ("Индекс FTSE 100 (Великобритания)", "index", "FOREXCOM:UK100"),
+    "^FCHI": ("Индекс CAC 40 (Франция)", "index", "EURONEXT:PX1"),
+    "^STOXX50E": ("Euro Stoxx 50", "index", "STOXX:SX5E"),
+    "^SSMI": ("Швейцарский индекс SMI", "index", None),
+    "^AEX": ("Индекс AEX (Нидерланды)", "index", "EURONEXT:AEX"),
+    "^IBEX": ("Индекс IBEX 35 (Испания)", "index", None),
+    "^ATX": ("Австрийский индекс ATX", "index", None),
+    "^OMX": ("Индекс OMX Stockholm 30 (Швеция)", "index", None),
+    "^N225": ("Индекс Никкей 225 (Япония)", "index", "FOREXCOM:JP225"),
+    "^HSI": ("Индекс Hang Seng (Гонконг)", "index", "FOREXCOM:HK50"),
+    "^KS11": ("Индекс KOSPI (Южная Корея)", "index", None),
+    "^TWII": ("Индекс Taiwan Weighted", "index", None),
+    "^AXJO": ("Индекс S&P/ASX 200 (Австралия)", "index", None),
+    "^NZ50": ("Индекс S&P/NZX 50 (Новая Зеландия)", "index", None),
+    "^GSPTSE": ("Индекс S&P/TSX Composite (Канада)", "index", "TSX:TSX"),
+    "^BVSP": ("Индекс IBOVESPA (Бразилия)", "index", "BMFBOVESPA:IBOV"),
+    "^MERV": ("Индекс Merval (Аргентина)", "index", None),
+    "^TA125.TA": ("Индекс TA-125 (Израиль)", "index", "TASE:TA125"),
+    "^BSESN": ("Индекс S&P BSE SENSEX (Индия)", "index", "BSE:SENSEX"),
+    "^JKSE": ("Индекс IDX Composite (Индонезия)", "index", None),
+    "^KLSE": ("Индекс FTSE Bursa Malaysia KLCI", "index", None),
+    "^STI": ("Индекс Straits Times (Сингапур)", "index", None),
+    "000001.SS": ("Индекс SSE Composite (Шанхай)", "index", "SSE:000001"),
+    "399001.SZ": ("Индекс SZSE Component (Шэньчжэнь)", "index", "SZSE:399001"),
+
+    # Валютные пары (форекс): RUB=X — дублирующий источник USD/RUB к MOEX
+    # CETS (USD000UTSTOM) вне торговой сессии: Yahoo обновляется 24/5,
+    # направление котировки то же (рублей за доллар). В виджете USD/RUB
+    # обслуживается только родным фидом Мосбиржи (RUS:USDRUB_TOM — проверено);
+    # FX_IDC/FX/ICE-коды виджет не отдаёт. CNY/RUB и INR/RUB на Yahoo
+    # без истории — не включены, дублем быть не могут.
+    "RUB=X": ("Курс USD/RUB (дубль MOEX CETS вне сессии)", "currency", "RUS:USDRUB_TOM"),
+    "EURRUB=X": ("Курс EUR/RUB", "currency", None),
+    "GBPRUB=X": ("Курс GBP/RUB", "currency", None),
+    "RUBUSD=X": ("Курс RUB/USD (обратный к USD/RUB)", "currency", None),
+    "EURUSD=X": ("Курс EUR/USD", "currency", "OANDA:EURUSD"),
+    "GBPUSD=X": ("Курс GBP/USD", "currency", "OANDA:GBPUSD"),
+    "USDJPY=X": ("Курс USD/JPY", "currency", "OANDA:USDJPY"),
+    "USDCHF=X": ("Курс USD/CHF", "currency", "OANDA:USDCHF"),
+    "AUDUSD=X": ("Курс AUD/USD", "currency", "OANDA:AUDUSD"),
+    "USDCAD=X": ("Курс USD/CAD", "currency", "OANDA:USDCAD"),
+    "NZDUSD=X": ("Курс NZD/USD", "currency", "OANDA:NZDUSD"),
+    "USDCNY=X": ("Курс USD/CNY", "currency", None),
+    "USDKRW=X": ("Курс USD/KRW", "currency", None),
+    "USDINR=X": ("Курс USD/INR", "currency", None),
+    "USDBRL=X": ("Курс USD/BRL", "currency", None),
+    "USDMXN=X": ("Курс USD/MXN", "currency", None),
+    "USDTRY=X": ("Курс USD/TRY", "currency", None),
+    "USDKZT=X": ("Курс USD/KZT", "currency", None),
+    "USDUAH=X": ("Курс USD/UAH", "currency", None),
+    "USDAED=X": ("Курс USD/AED", "currency", None),
+    # Индекс доллара — считаем индексом (instrumentType=INDEX у Yahoo)
+    "DX-Y.NYB": ("Индекс доллара США (ICE)", "index", "TVC:DXY"),
+
+    # Фьючерсы: =F — непрерывный фронт-месяц, Yahoo роллирует контракт сам.
+    # Биржевые коды CME/COMEX/NYMEX/CBOT виджет не обслуживает — вместо них
+    # непрерывные аналоги: TVC-спот-композиты (золото/нефть) и FOREXCOM-CFD
+    # (медь/платина/палладий/агро) — проверены в виджете.
+    "ES=F": ("Фьючерс S&P 500 E-mini (CME)", "future", "FOREXCOM:SPXUSD"),
+    "NQ=F": ("Фьючерс NASDAQ-100 E-mini (CME)", "future", "FOREXCOM:NAS100"),
+    "YM=F": ("Фьючерс Dow Jones Mini (CBOT)", "future", "FOREXCOM:US30"),
+    "RTY=F": ("Фьючерс Russell 2000 E-mini (CME)", "future", "FOREXCOM:US2000"),
+    "NKD=F": ("Фьючерс Никкей 225 в долларах (CME)", "future", "FOREXCOM:JP225"),
+    "GC=F": ("Фьючерс на золото (COMEX)", "future", "TVC:GOLD"),
+    "SI=F": ("Фьючерс на серебро (COMEX)", "future", "OANDA:XAGUSD"),
+    "HG=F": ("Фьючерс на медь (COMEX)", "future", "FOREXCOM:COPPER"),
+    "PL=F": ("Фьючерс на платину (NYMEX)", "future", "FOREXCOM:PLATINUM"),
+    "PA=F": ("Фьючерс на палладий (NYMEX)", "future", "FOREXCOM:PALLADIUM"),
+    "CL=F": ("Фьючерс на нефть WTI (NYMEX)", "future", "TVC:USOIL"),
+    "BZ=F": ("Фьючерс на нефть Brent (NYMEX)", "future", "TVC:UKOIL"),
+    "NG=F": ("Фьючерс на природный газ (NYMEX)", "future", None),
+    "RB=F": ("Фьючерс на бензин RBOB (NYMEX)", "future", None),
+    "HO=F": ("Фьючерс на дизельное топливо (NYMEX)", "future", None),
+    "ZC=F": ("Фьючерс на кукурузу (CBOT)", "future", "FOREXCOM:CORN"),
+    "ZW=F": ("Фьючерс на пшеницу (CBOT)", "future", "FOREXCOM:WHEAT"),
+    "ZS=F": ("Фьючерс на соевые бобы (CBOT)", "future", "FOREXCOM:SOYBEAN"),
+    "ZM=F": ("Фьючерс на соевый шрот (CBOT)", "future", None),
+    "ZL=F": ("Фьючерс на соевое масло (CBOT)", "future", None),
+    "KC=F": ("Фьючерс на кофе (ICE)", "future", "FOREXCOM:COFFEE"),
+    "SB=F": ("Фьючерс на сахар №11 (ICE)", "future", "FOREXCOM:SUGAR"),
+    "CT=F": ("Фьючерс на хлопок (ICE)", "future", "FOREXCOM:COTTON"),
+    "CC=F": ("Фьючерс на какао (ICE)", "future", None),
+    "OJ=F": ("Фьючерс на апельсиновый сок (ICE)", "future", None),
+    "LE=F": ("Фьючерс на живой скот (CME)", "future", None),
+    "HE=F": ("Фьючерс на постных свиней (CME)", "future", None),
+    "GF=F": ("Фьючерс на племенной скот (CME)", "future", None),
+    "ZN=F": ("Фьючерс на 10-летние ноты (CBOT)", "future", None),
+    "ZB=F": ("Фьючерс на 30-летние облигации (CBOT)", "future", None),
+    "ZF=F": ("Фьючерс на 5-летние ноты (CBOT)", "future", None),
+    "ZT=F": ("Фьючерс на 2-летние ноты (CBOT)", "future", None),
+    "ZQ=F": ("Фьючерс на ставку Fed Funds (CBOT)", "future", None),
+}
+
+
+def usidx_tv_symbol(ticker: str) -> Optional[str]:
+    """Код TradingView для тикера USIDX ('^GSPC' -> 'SP:SPX') или None.
+
+    В отличие от акций (US:), где код биржи выводится из fullExchangeName,
+    здесь fullExchangeName Yahoo ('SNP', 'CCY', 'CME') кодом TV не является —
+    сопоставление только статическое.
+    """
+    entry = USIDX_SYMBOLS.get(ticker.upper().strip())
+    return entry[2] if entry else None
+
+
+async def fetch_usidx_name(ticker: str) -> Optional[str]:
+    """Русское название инструмента USIDX из каталога (без сети) — шапка графика."""
+    entry = USIDX_SYMBOLS.get(ticker.upper().strip())
+    return entry[0] if entry else None
 
 
 async def _get_json(url: str) -> dict:
@@ -116,6 +288,7 @@ async def fetch_us_candles(
     interval: int = 24,
     from_date: Optional[str] = None,
     till_date: Optional[str] = None,
+    prefix: str = "US",
 ) -> dict:
     """Свечи OHLCV NYSE/NASDAQ — вся доступная Yahoo история.
 
@@ -124,14 +297,20 @@ async def fetch_us_candles(
     барам Yahoo не отдаёт глубже ~730 дней — период1 ограничивается этой
     границей (иначе пустой ответ вместо длинного).
 
+    prefix: 'US' (акции NYSE/NASDAQ, по умолчанию) или 'USIDX' (индексы/
+    форекс/фьючерсы — каталог USIDX_SYMBOLS); влияет только на символ в
+    ответе, у Yahoo оба идут одним API.
+
     Пропуски между сессиями Yahoo отдаёт как null-строки в quote — они
     отфильтровываются (свеча без close не имеет смысла). Возвращает свечи
     в общем формате проекта: open/close/high/low/volume/value + begin/end.
+    У форекса/расчётных индексов volume нулевой (Yahoo не отдаёт), поле
+    value None как у акций.
     """
     ticker = ticker.upper().strip()
     yahoo_interval = YAHOO_INTERVALS.get(interval)
     if not yahoo_interval:
-        return {"symbol": f"US:{ticker}", "error": f"Unsupported interval {interval}"}
+        return {"symbol": f"{prefix}:{ticker}", "error": f"Unsupported interval {interval}"}
 
     period2 = _date_to_epoch(till_date, end_of_day=True) if till_date else int(time.time())
     if from_date:
@@ -147,10 +326,10 @@ async def fetch_us_candles(
 
     data = await _get_json(url)
     if "error" in data:
-        return {"symbol": f"US:{ticker}", "error": data["error"]}
+        return {"symbol": f"{prefix}:{ticker}", "error": data["error"]}
     chart = _extract_chart(data)
     if "error" in chart:
-        return {"symbol": f"US:{ticker}", "error": chart["error"]}
+        return {"symbol": f"{prefix}:{ticker}", "error": chart["error"]}
 
     ts_list = chart["timestamps"]
     q = chart["quote"]
@@ -178,15 +357,18 @@ async def fetch_us_candles(
         })
 
     if not result:
-        return {"symbol": f"US:{ticker}", "error": "No candles data", "candles": []}
+        return {"symbol": f"{prefix}:{ticker}", "error": "No candles data", "candles": []}
 
     return {
-        "symbol": f"US:{ticker}",
+        "symbol": f"{prefix}:{ticker}",
         "interval": interval,
         "source": "yahoo",
         # Код биржи TradingView (NASDAQ/NYSE/NYSEARCA/…) — фронт запоминает
         # его и подставляет в виджет (US:NVDA -> NASDAQ:NVDA)
         "exchange": tv_exchange(chart["meta"].get("fullExchangeName")),
+        # У USIDX биржу Yahoo не выводит — код TV берётся из каталога
+        # ('^GSPC' -> 'SP:SPX'); для US-акций всегда None (там exchange)
+        "tvSymbol": usidx_tv_symbol(ticker),
         "candles": result,
     }
 
@@ -211,40 +393,42 @@ def _quote_changes(price: float, meta: dict, prev_close=None):
     return pct, change
 
 
-async def fetch_us_price(ticker: str) -> dict:
-    """Котировка одной акции США — из meta графика v8 (range=5d, interval=1d).
+async def fetch_us_price(ticker: str, prefix: str = "US") -> dict:
+    """Котировка одного тикера Yahoo — из meta графика v8 (range=5d, interval=1d).
 
     Meta графика несёт regularMarketPrice, regularMarketChangePercent и
     fulldayChange — этого достаточно для строки watchlist/валидации
-    добавления, отдельный (crumb-эндпоинт v7/quote) не нужен.
+    добавления, отдельный (crumb-эндпоинт v7/quote) не нужен. prefix:
+    'US' (акции, по умолчанию) или 'USIDX' (индексы/форекс/фьючерсы) —
+    у обоих групп meta идентична, работает один код.
     """
     ticker = ticker.upper().strip()
     url = f"{YAHOO_BASE}/v8/finance/chart/{quote(ticker)}?interval=1d&range=5d&includePrePost=false"
     data = await _get_json(url)
     if "error" in data:
-        return {"symbol": f"US:{ticker}", "error": data["error"]}
+        return {"symbol": f"{prefix}:{ticker}", "error": data["error"]}
     chart = _extract_chart(data)
     if "error" in chart:
-        return {"symbol": f"US:{ticker}", "error": chart["error"]}
+        return {"symbol": f"{prefix}:{ticker}", "error": chart["error"]}
 
     meta = chart["meta"]
     price = meta.get("regularMarketPrice")
     if price is None:
-        return {"symbol": f"US:{ticker}", "error": "No price in meta"}
+        return {"symbol": f"{prefix}:{ticker}", "error": "No price in meta"}
 
     price = float(price)
     pct, change = _quote_changes(price, meta)
 
     return {
-        "symbol": f"US:{ticker}",
+        "symbol": f"{prefix}:{ticker}",
         "price": price,
         "changeDay": round(float(pct), 4) if pct is not None else None,
         "changeValue": round(float(change), 6) if change is not None else None,
     }
 
 
-async def fetch_us_prices_batch(tickers: list[str]) -> dict[str, dict]:
-    """Цены сразу для нескольких тикеров США — батч-эндпоинт spark (v7).
+async def fetch_us_prices_batch(tickers: list[str], prefix: str = "US") -> dict[str, dict]:
+    """Цены сразу для нескольких тикеров Yahoo — батч-эндпоинт spark (v7).
 
     Один запрос на список (чанками по 10 символов: Yahoo отклоняет запрос
     с HTTP 400 «Number of symbols needs to be less than or equal to 20» —
@@ -252,12 +436,15 @@ async def fetch_us_prices_batch(tickers: list[str]) -> dict[str, dict]:
     отказа), ответ той же формы, что у /api/prices: {тикер_без_префикса:
     ответ}. Не найденные/ошибочные тикеры получают {'error': ...}, чтобы
     вызывающий (main.get_prices_batch) показал строку без цены, а не KeyError.
+    prefix: 'US' (акции) или 'USIDX' (индексы/форекс/фьючерсы) — spark
+    работает для всех групп одинаково; символы '=' в 'RUB=X' обязаны быть
+    закодированы (quote ниже), иначе Yahoo парсит их как параметры запроса.
     """
     tickers = list(dict.fromkeys(t.upper().strip() for t in tickers if t and t.strip()))
     if not tickers:
         return {}
 
-    out: dict[str, dict] = {t: {"symbol": f"US:{t}", "error": "No data"} for t in tickers}
+    out: dict[str, dict] = {t: {"symbol": f"{prefix}:{t}", "error": "No data"} for t in tickers}
     CHUNK = 10
     for i in range(0, len(tickers), CHUNK):
         chunk = tickers[i:i + CHUNK]
@@ -281,7 +468,7 @@ async def fetch_us_prices_batch(tickers: list[str]) -> dict[str, dict]:
             prev_close = float(prev_close) if prev_close is not None else None
             pct, change = _quote_changes(price, meta, prev_close=prev_close)
             out[t] = {
-                "symbol": f"US:{t}",
+                "symbol": f"{prefix}:{t}",
                 "price": price,
                 "changeDay": round(float(pct), 4) if pct is not None else None,
                 "changeValue": round(float(change), 6) if change is not None else None,

@@ -827,16 +827,31 @@ window.MORE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" f
 window.rowMenuItems = function(sym) {
   const baseTicker = sym.split(':').length > 1 ? sym.split(':')[1] : sym;
   const items = [];
-  // Для NYSE/NASDAQ (US:) ссылка на TradingView (smart-lab знает только
-  // бумаги Мосбиржи); TradingView резолвит голый тикер в нужную биржу.
+  // Для NYSE/NASDAQ (US:) и USIDX (индексы/форекс/фьючерсы Yahoo) ссылка
+  // на TradingView (smart-lab знает только бумаги Мосбиржи); TradingView
+  // резолвит голый US-тикер в нужную биржу, USIDX требует полного кода TV
+  // ('^GSPC' -> 'SP:SPX' из памяти, см. rememberUsidxTvSymbol в api.js).
   if (sym.startsWith('US:')) {
     items.push({ label: `Открыть ${baseTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/symbols/${baseTicker}/`, '_blank', 'noopener') });
+  } else if (sym.startsWith('USIDX:')) {
+    const tv = (typeof window.usidxTvSymbolOf === 'function'
+      && window.usidxTvSymbolOf(sym)) || null;
+    if (tv) {
+      // URL TradingView использует тире вместо двоеточия (/symbols/SP-SPX/)
+      const tvUrl = tv.replace(':', '-');
+      items.push({ label: `Открыть ${baseTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/symbols/${encodeURIComponent(tvUrl)}/`, '_blank', 'noopener') });
+    } else {
+      // Кода TV ещё нет (не доехали подсказки/свечи) — ссылки не даём:
+      // smart-lab по '^GSPC' всё равно пуст
+      items.push({ label: `Открыть ${baseTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/chart/`, '_blank', 'noopener') });
+    }
   } else {
     items.push({ label: `Открыть ${baseTicker} на Smart-Lab`, action: () => window.open(`https://smart-lab.ru/forum/${baseTicker}/`, '_blank', 'noopener') });
   }
-  // Отчетность ведётся только по бумагам Мосбиржи (крипта и акции США
-  // в раздел не попадают — см. canonical_symbol в report_metrics_service).
-  if (!sym.startsWith('BINANCE:') && !sym.startsWith('US:')) {
+  // Отчетность ведётся только по бумагам Мосбиржи (крипта, акции США и
+  // индексы/форекс/фьючерсы Yahoo в раздел не попадают — см.
+  // canonical_symbol в report_metrics_service).
+  if (!sym.startsWith('BINANCE:') && !sym.startsWith('US:') && !sym.startsWith('USIDX:')) {
     items.push({ label: `Перейти в отчетность ${baseTicker}`, action: () => openReportsForTicker(sym) });
   }
   items.push(

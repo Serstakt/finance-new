@@ -14,9 +14,15 @@ TradingView: совпадения по тикеру и названию, тип 
     построятся свечи (/api/v3/klines). Полное имя монеты и логотип
     добираются через общие кэши CoinGecko (crypto_service.resolve_coin_id +
     _fetch_markets) — после первой загрузки это вызовы только из памяти.
+  * Индексы/форекс/фьючерсы Yahoo ('USIDX:') — статический каталог
+    us_service.USIDX_SYMBOLS (без сети): Yahoo v1/finance/search по
+    названиям индексов работает плохо («10 year treasury» не находится
+    вовсе), а состав инструментов каталога проверен живым запросом —
+    по каждому строятся цены и свечи.
 
 Формат ответа: {"results": [{symbol, ticker, name, type, exchange, logo}]}.
-type: stock | etf | currency | index | crypto — фронтенд рисует по нему бейдж.
+type: stock | etf | currency | index | future | crypto — фронтенд рисует
+по нему бейдж.
 """
 import asyncio
 import time
@@ -410,10 +416,41 @@ async def _search_us(query: str, limit: int) -> list[dict]:
     return out
 
 
+async def _search_usidx(query: str, limit: int) -> list[dict]:
+    """Поиск по статическому каталогу USIDX (us_service.USIDX_SYMBOLS):
+    индексы/форекс/фьючерсы Yahoo с проверенной историей свечей. Совпадения
+    той же шкалой _match_score по тикеру ('^GSPC' содержит 'GSPC') и
+    названию ('S&P 500'). Данные локальные — ни сети, ни задержки; корутина
+    (а не вызов на месте) — собралась в общий asyncio.gather четырёх
+    источников, который принимает только awaitable.
+    Подсказка несёт tvSymbol (полный код TradingView вида 'SP:SPX') — фронт
+    запоминает его для виджета, как tvExchange у US-акций."""
+    q = query.upper()
+    out: list[dict] = []
+    for ticker, (name, stype, tv_symbol) in us_service.USIDX_SYMBOLS.items():
+        score = _match_score(q, ticker, name)
+        if score is None:
+            continue
+        out.append({
+            "symbol": f"USIDX:{ticker}",
+            "ticker": ticker,
+            "name": name,
+            "type": stype,
+            "exchange": "USIDX",
+            # Полный код TradingView для «памяти» фронта (может быть None —
+            # тогда виджет покажет свою заглушку вместо графика)
+            "tvSymbol": tv_symbol,
+            "logo": None,
+            "score": score,
+        })
+    out.sort(key=lambda r: (r["score"], r["ticker"]))
+    return out[:limit]
+
+
 async def search_symbols(query: str, limit: int = 8) -> dict:
-    """Объединённый поиск MOEX + крипта + NYSE/NASDAQ, отсортированный по
-    релевантности (при равной оценке MOEX первее). Сети недоступны ->
-    пустая выдача без ошибки."""
+    """Объединённый поиск MOEX + крипта + NYSE/NASDAQ + USIDX (индексы/
+    форекс/фьючерсы Yahoo), отсортированный по релевантности (при равной
+    оценке MOEX первее). Сети недоступны -> пустая выдача без ошибки."""
     query = (query or "").strip().upper()
     if len(query) < 2:
         return {"results": []}
@@ -422,18 +459,20 @@ async def search_symbols(query: str, limit: int = 8) -> dict:
     # фронтенд отвалится по своему таймауту, но сервер докачает и закэширует
     # справочник — следующая подсказка будет мгновенной
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
-        moex_res, crypto_res, us_res = await asyncio.gather(
+        moex_res, crypto_res, us_res, usidx_res = await asyncio.gather(
             _search_moex(query, limit),
             _search_crypto(session, query, limit),
             _search_us(query, limit),
+            _search_usidx(query, limit),
             return_exceptions=True,
         )
 
     moex_items = moex_res if isinstance(moex_res, list) else []
     crypto_items = crypto_res if isinstance(crypto_res, list) else []
     us_items = us_res if isinstance(us_res, list) else []
+    usidx_items = usidx_res if isinstance(usidx_res, list) else []
     merged = sorted(
-        moex_items + crypto_items + us_items,
+        moex_items + crypto_items + us_items + usidx_items,
         key=lambda r: (r["score"], 0 if r["exchange"] == "MOEX" else 1, r["ticker"]),
     )
     for r in merged:

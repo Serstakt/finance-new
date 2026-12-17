@@ -79,18 +79,22 @@ async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
     MOEX-тикеры — с префиксом 'MOEX:' и без (позиция хранит символ как ввели,
     обычно без префикса) — одним снапшотом доски через fetch_moex_prices_batch,
     крипта ('BINANCE:...') — одним батчем CoinGecko, акции США ('US:...') —
-    батчем Yahoo spark; группы идут параллельно.
+    батчем Yahoo spark, индексы/форекс/фьючерсы ('USIDX:...') — тем же батчем
+    spark с другим префиксом; группы идут параллельно.
     Возвращает {clean_symbol: price}; символы без ответа (источник упал,
     тикер не найден) в словаре отсутствуют — вызывающий оставит avg_price.
     """
     moex_tickers: dict[str, str] = {}   # тикер без префикса -> clean_symbol
     crypto_pairs: dict[str, str] = {}   # пара без префикса -> clean_symbol
     us_tickers: dict[str, str] = {}     # тикер без префикса -> clean_symbol
+    usidx_tickers: dict[str, str] = {}  # тикер без префикса -> clean_symbol
     for sym in clean_symbols:
         if sym.startswith("BINANCE:"):
             crypto_pairs.setdefault(sym.replace("BINANCE:", ""), sym)
         elif sym.startswith("US:"):
             us_tickers.setdefault(sym.replace("US:", ""), sym)
+        elif sym.startswith("USIDX:"):
+            usidx_tickers.setdefault(sym.replace("USIDX:", ""), sym)
         else:
             moex_tickers.setdefault(sym.replace("MOEX:", ""), sym)
 
@@ -101,10 +105,12 @@ async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
         coros.append(crypto_service.fetch_crypto_prices_batch(list(crypto_pairs)))
     if us_tickers:
         coros.append(us_service.fetch_us_prices_batch(list(us_tickers)))
+    if usidx_tickers:
+        coros.append(us_service.fetch_us_prices_batch(list(usidx_tickers), prefix="USIDX"))
 
     results = await asyncio.gather(*coros, return_exceptions=True)
     out: dict[str, float] = {}
-    for batch_map, res in zip((moex_tickers, crypto_pairs, us_tickers), results):
+    for batch_map, res in zip((moex_tickers, crypto_pairs, us_tickers, usidx_tickers), results):
         if isinstance(res, BaseException):
             continue  # упал весь источник — его позиции останутся на avg_price
         if not isinstance(res, dict):

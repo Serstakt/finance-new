@@ -150,16 +150,16 @@
   const indicators = new Map();
 
   // Периоды поллинга: у Binance реальные тики — 5 с (ближе к потоку
-  // TradingView, без websockets). Yahoo Finance (US:) — 30 с: бесплатный
-  // фид Yahoo — снапшоты со своей задержкой (у TradingView — потоковый
-  // SIP-фид), чаще дёргать смысла нет, а при списке из десятков US-тикетеров
-  // частый опрос идёт несколькими запросами за тик — риск троттлинга Yahoo.
-  // MOEX зависит от источника свечей: apim (токен Algopack, данные без
-  // задержки) — 15 с; анонимный ISS отдаёт котировки с лагом ~15 мин —
-  // чаще 60 с смысла нет. Источник известен из ответа бэкенда
-  // (source: 'apim'|'iss') и может смениться на ходу (отказ токена →
-  // откат на ISS) — pollOnce перезапускает поллинг.
-  const POLL_MS = { binance: 5000, us: 30000, moex: 60000, moexApim: 15000 };
+  // TradingView, без websockets). Yahoo Finance (US: и USIDX:) — 30 с:
+  // бесплатный фид Yahoo — снапшоты со своей задержкой (у TradingView —
+  // потоковый SIP-фид), чаще дёргать смысла нет, а при списке из десятков
+  // Yahoo-тикетеров частый опрос идёт несколькими запросами за тик — риск
+  // троттлинга Yahoo. MOEX зависит от источника свечей: apim (токен
+  // Algopack, данные без задержки) — 15 с; анонимный ISS отдаёт котировки
+  // с лагом ~15 мин — чаще 60 с смысла нет. Источник известен из ответа
+  // бэкенда (source: 'apim'|'iss') и может смениться на ходу (отказ
+  // токена → откат на ISS) — pollOnce перезапускает поллинг.
+  const POLL_MS = { binance: 5000, us: 30000, usidx: 30000, moex: 60000, moexApim: 15000 };
   // Разметка: источник истины — БД (watchlist_items.markup, POST
   // /api/watchlist/markup). localStorage-ключ — write-through буфер: откат
   // при смене тикера до записи в БД и тикеры вне всех списков (см. блок
@@ -1380,13 +1380,17 @@
   };
 
   // Префикс биржи выбирает источник данных на бэкенде: MOEX: (акции ISS),
-  // BINANCE: (крипто-пары, спот) или US: (NYSE/NASDAQ через Yahoo Finance).
+  // BINANCE: (крипто-пары, спот) или Yahoo Finance — US: (NYSE/NASDAQ) и
+  // USIDX: (индексы/форекс/фьючерсы, тот же API с другим префиксом).
   // Без префикса считаем тикером Мосбиржи.
   const normalizeTicker = (raw) =>
     String(raw || '').trim().toUpperCase().replace('MOEX:', '');
 
   const isBinanceTicker = (ticker) => ticker.startsWith('BINANCE:');
   const isUsTicker = (ticker) => ticker.startsWith('US:');
+  const isUsidxTicker = (ticker) => ticker.startsWith('USIDX:');
+  // Yahoo-инструменты (оба префикса) — общий парсинг дат и период поллинга
+  const isYahooTicker = (ticker) => isUsTicker(ticker) || isUsidxTicker(ticker);
 
   // Локальная дата 'YYYY-MM-DD' — граница суток для from/till бэкенда
   const fmtDay = (d) => {
@@ -2496,7 +2500,7 @@
 
   // ISS: begin "2026-11-05 06:00:00" (время Мосбиржи). Парсим как есть
   // в локальном времени — для тестового графика этого достаточно.
-  // Binance и Yahoo (US:): begin "2026-11-05T00:00:00Z" (UTC с 'Z') —
+  // Binance и Yahoo (US:/USIDX:): begin "2026-11-05T00:00:00Z" (UTC с 'Z') —
   // Date() парсит такую строку как UTC, что даёт корректные метки времени.
   const toKline = (c) => ({
     timestamp: new Date(String(c.begin).replace(' ', 'T')).getTime(),
@@ -2522,6 +2526,7 @@
   const sourceNote = (ticker) => {
     if (isBinanceTicker(ticker)) return 'данные Binance (реальное время)';
     if (isUsTicker(ticker)) return 'данные Yahoo Finance (NYSE/NASDAQ)';
+    if (isUsidxTicker(ticker)) return 'данные Yahoo Finance (индексы/форекс/фьючерсы)';
     return lastSource === 'apim'
       ? 'данные MOEX Algopack (реальное время)'
       : 'данные ISS с задержкой ~15 мин';
@@ -2825,20 +2830,21 @@
   };
 
   // Тикер для шапки: без технического префикса источника
-  // (BINANCE:BTCUSDT → BTCUSDT, US:AAPL → AAPL)
+  // (BINANCE:BTCUSDT → BTCUSDT, US:AAPL → AAPL, USIDX:^GSPC → ^GSPC)
   const displayTicker = (ticker) =>
     isUsTicker(ticker) ? ticker.replace('US:', '')
+      : isUsidxTicker(ticker) ? ticker.replace('USIDX:', '')
       : isBinanceTicker(ticker) ? ticker.replace('BINANCE:', '') : ticker;
 
   // Тикер для поля шапки: как есть (BINANCE:BTCUSDT остаётся с префиксом —
   // это готовый к вводу код), без технических MOEX: (его срезает
-  // normalizeTicker) и US: (в поле — просто «NVDA»; повторный Enter
-  // узнает тикер через память бирж/популярный набор в detectExchange).
-  // Поле под фокусом не трогаем — пользователь печатает
+  // normalizeTicker), US: и USIDX: (в поле — просто «NVDA»/«^GSPC»;
+  // повторный Enter узнает тикер через память бирж/маркеры символа в
+  // detectExchange). Поле под фокусом не трогаем — пользователь печатает
   const syncTickerInput = (ticker) => {
     const inp = document.getElementById('tc-sym-input');
     if (!inp || document.activeElement === inp) return;
-    const shown = isUsTicker(ticker) ? displayTicker(ticker) : ticker;
+    const shown = isYahooTicker(ticker) ? displayTicker(ticker) : ticker;
     if (inp.value !== shown) inp.value = shown || '';
   };
 
@@ -3171,7 +3177,7 @@
       // идущему колбэку, свечи из ответа терять не хотелось бы
       if (data.source && data.source !== lastSource) {
         lastSource = data.source;
-        if (!isBinanceTicker(ticker) && !isUsTicker(ticker)
+        if (!isBinanceTicker(ticker) && !isYahooTicker(ticker)
             && moexPollPeriod() !== pollPeriod) {
           startPolling(ticker, interval);
         }
@@ -3206,7 +3212,8 @@
     const key = `${ticker}|${interval}`;
     pollKey = key;
     const period = isBinanceTicker(ticker) ? POLL_MS.binance
-      : isUsTicker(ticker) ? POLL_MS.us : moexPollPeriod();
+      : isUsTicker(ticker) ? POLL_MS.us
+      : isUsidxTicker(ticker) ? POLL_MS.usidx : moexPollPeriod();
     pollPeriod = period;
     pollTimer = setInterval(() => {
       // Данные сменились (ввели другой тикер/ТФ) — этот таймер больше не нужен
@@ -3382,11 +3389,17 @@
       // устаревшими, прежнее значение сбрасываем
       lastSource = data.source || null;
 
-      // Биржа US-тикера из candles-ответа (Yahoo fullExchangeName -> код TV):
-      // в память (для виджета и «голого» ввода) и, если код TV изменился
-      // (первое построение шло с фолбэком NASDAQ), — перестроить виджет
+      // Биржа US-тикера из candles-ответа (Yahoo fullExchangeName -> код TV)
+      // и полный TV-код USIDX-тикера (tvSymbol из каталога бэкенда,
+      // '^GSPC' -> 'SP:SPX'): в память (для виджета и «голого» ввода) и,
+      // если код TV изменился (первое построение шло без него), —
+      // перестроить виджет
       if (data.exchange && isUsTicker(ticker) && typeof window.rememberUsExchange === 'function') {
         window.rememberUsExchange(ticker, data.exchange);
+        refreshTvChart(ticker);
+      } else if (data.tvSymbol && isUsidxTicker(ticker)
+                 && typeof window.rememberUsidxTvSymbol === 'function') {
+        window.rememberUsidxTvSymbol(ticker, data.tvSymbol);
         refreshTvChart(ticker);
       }
 
@@ -3464,7 +3477,9 @@
         ? `автообновление каждые ${POLL_MS.binance / 1000} с`
         : isUsTicker(ticker)
           ? `автообновление каждые ${POLL_MS.us / 1000} с`
-          : `автообновление каждые ${moexPollPeriod() / 1000} с`;
+          : isUsidxTicker(ticker)
+            ? `автообновление каждые ${POLL_MS.usidx / 1000} с`
+            : `автообновление каждые ${moexPollPeriod() / 1000} с`;
       // note бэкенда — деградация: источник недоступен, отдаём накопленную
       // историю (может быть устаревшей). Показываем предупреждением.
       const base = `График ${ticker} · свечей: ${klineData.length} · ${sourceNote(ticker)} · ${liveNote}`;
@@ -5473,12 +5488,21 @@
   // US:NVDA -> 'NASDAQ:NVDA' (голый тикер виджет не резолвит — была ошибка
   // «Invalid symbol»): биржу берём из памяти (поиск/свечи её запомнили,
   // см. rememberUsExchange в api.js), не успели — NASDAQ как самый частый;
+  // USIDX:^GSPC -> 'SP:SPX' — полный код TV из памяти (tvSymbol приходят из
+  // подсказок и candles-ответа, см. rememberUsidxTvSymbol в api.js); код ещё
+  // не доехал — символ как есть (виджет покажет свою ошибку, код доедет и
+  // виджет перестроится — см. tvChartKey);
   // «голый» тикер считается бумагой Мосбиржи (normalizeTicker срезал MOEX:)
   const tvSymbolCode = (ticker) => {
     if (isUsTicker(ticker)) {
       const ex = (typeof window.usExchangeOf === 'function'
         && window.usExchangeOf(ticker)) || 'NASDAQ';
       return `${ex}:${ticker.slice(3)}`;
+    }
+    if (isUsidxTicker(ticker)) {
+      const tv = (typeof window.usidxTvSymbolOf === 'function'
+        && window.usidxTvSymbolOf(ticker)) || null;
+      return tv || ticker;
     }
     return ticker.includes(':') ? ticker : `MOEX:${ticker}`;
   };

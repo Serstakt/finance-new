@@ -10,6 +10,10 @@
 //   * US:AAPL и прочие NYSE/NASDAQ → «NYSE/NASDAQ · Открыта/Закрыта» + таймер.
 //     Расписание считается локально (09:30–16:00 ET, пн–пт) — отдать его
 //     бэкендом нечему: /api/market/status — только MOEX;
+//   * USIDX:^GSPC (индексы/форекс/фьючерсы Yahoo) → «США · Открыта/Закрыта»
+//     + таймер по тому же расписанию 09:30–16:00 ET: у индексов оно точное,
+//     форекс (24/5) и фьючерсы (~23/5) торгуют шире — усреднение честно
+//     описано в подсказке чипа;
 //   * остальное (и пустой выбор) → «MOEX · Открыта/Аукцион/Закрыта»
 //     + таймер. MOEX — основной источник терминала, поэтому показывается
 //     и без выбранного тикера.
@@ -40,7 +44,7 @@
   let untilTs = null;      // timestamp конца текущего окна (мс) или null
   let currentState = null; // 'open' | 'auction' | 'closed' | 'unknown'
   let lastData = null;     // последний ответ /api/market/status
-  let currentMode = null;  // 'moex' | 'binance' | 'us' — выбранный тикер
+  let currentMode = null;  // 'moex' | 'binance' | 'us' | 'usidx' — выбранный тикер
 
   function el(id) { return document.getElementById(id); }
 
@@ -56,6 +60,7 @@
     if (!s || s.startsWith('SECTION:')) return 'moex';
     if (s.startsWith('BINANCE:')) return 'binance';
     if (s.startsWith('US:')) return 'us';
+    if (s.startsWith('USIDX:')) return 'usidx';
     const base = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
     if (/USDT$|BTC$|ETH$/.test(base)) return 'binance';
     return 'moex';
@@ -145,13 +150,16 @@
       state = 'open';
       text = 'Binance · 24/7';
       title = 'Криптобиржа Binance: торги идут круглосуточно, 7 дней в неделю';
-    } else if (mode === 'us') {
-      // NYSE/NASDAQ: сессия считается локально (см. usSession) —
-      // /api/market/status отдаёт только статус Мосбиржи.
+    } else if (mode === 'us' || mode === 'usidx') {
+      // NYSE/NASDAQ и USIDX (индексы/форекс/фьючерсы Yahoo): сессия
+      // считается локально (см. usSession) — /api/market/status отдаёт
+      // только статус Мосбиржи.
       const sess = usSession();
       currentState = sess.open ? 'open' : 'closed';
       state = currentState;
-      text = `NYSE/NASDAQ · ${sess.open ? 'Открыта' : 'Закрыта'}`;
+      text = mode === 'usidx'
+        ? `США · ${sess.open ? 'Открыта' : 'Закрыта'}`
+        : `NYSE/NASDAQ · ${sess.open ? 'Открыта' : 'Закрыта'}`;
       if (sess.open) {
         // Таймер до закрытия: до nextTs локальный тик считает сам
         untilTs = Date.now() + sess.remainMs;
@@ -162,9 +170,13 @@
         untilTs = null;
         timerText = `открытие ${formatDuration(sess.remainMs)}`;
       }
-      title = 'NYSE/NASDAQ: основные сессии 09:30–16:00 ET '
-        + '(16:30–23:00 МСК летом / 17:30–00:00 зимой), пн–пт; '
-        + 'праздники и сокращённые дни не учитываются';
+      title = mode === 'usidx'
+        ? 'USIDX (Yahoo): индексы — сессия NYSE/NASDAQ 09:30–16:00 ET, '
+          + 'форекс — 24/5, фьючерсы — ~23/5; расписание усреднено по '
+          + 'американской сессии, праздники не учитываются'
+        : 'NYSE/NASDAQ: основные сессии 09:30–16:00 ET '
+          + '(16:30–23:00 МСК летом / 17:30–00:00 зимой), пн–пт; '
+          + 'праздники и сокращённые дни не учитываются';
     } else {
       currentState = data && data.status ? data.status : 'unknown';
       const short = SHORT_LABELS[currentState] || '—';

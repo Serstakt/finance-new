@@ -40,6 +40,7 @@
     crypto:   { label: 'Крипто', color: '#f7931a' },
     currency: { label: 'Валюта', color: '#26a69a' },
     index:    { label: 'Индекс', color: '#ab47bc' },
+    future:   { label: 'Фьючерс', color: '#ef5350' },
   };
 
   // Кэш ответов на время жизни страницы: стирание/правка ввода не дёргает
@@ -232,11 +233,16 @@
       const results = Array.isArray(data.results) ? data.results : [];
       // Каждая US-подсказка несёт код биржи TradingView (tvExchange) —
       // запоминаем сразу из выдачи: к моменту клика по подсказке (или
-      // открытия режима TradingView) биржа уже известна
+      // открытия режима TradingView) биржа уже известна. USIDX-подсказка
+      // несёт полный код TV (tvSymbol: '^GSPC' -> 'SP:SPX' из каталога
+      // бэкенда) — та же «память», отдельный ключ localStorage.
       if (typeof window.rememberUsExchange === 'function') {
         for (const r of results) {
           if (r && r.symbol && r.symbol.startsWith('US:')) {
             window.rememberUsExchange(r.ticker, r.tvExchange);
+          } else if (r && r.symbol && r.symbol.startsWith('USIDX:')
+                     && typeof window.rememberUsidxTvSymbol === 'function') {
+            window.rememberUsidxTvSymbol(r.ticker, r.tvSymbol);
           }
         }
       }
@@ -408,9 +414,11 @@
   const addInput = document.getElementById('add-input');
   if (addInput) {
     attach(addInput, (item) => {
-      // US-тикер — голый код (биржу detectExchange узнает из памяти бирж,
-      // которую только что наполнила выдача поиска); остальные как есть
-      addInput.value = item.symbol && item.symbol.startsWith('US:')
+      // US/USIDX-тикер — голый код ('NVDA', '^GSPC'; биржу/префикс
+      // detectExchange узнает из памяти бирж/по маркерам символа, которые
+      // только что наполнила выдача поиска); остальные как есть
+      addInput.value = item.symbol && (item.symbol.startsWith('US:')
+        || item.symbol.startsWith('USIDX:'))
         ? item.ticker : item.symbol;
       if (typeof window.addTicker === 'function') window.addTicker();
     });
@@ -419,7 +427,8 @@
   const tcInput = document.getElementById('tc-sym-input');
   if (tcInput) {
     attach(tcInput, (item) => {
-      tcInput.value = item.symbol && item.symbol.startsWith('US:')
+      tcInput.value = item.symbol && (item.symbol.startsWith('US:')
+        || item.symbol.startsWith('USIDX:'))
         ? item.ticker : item.symbol;
       if (typeof window.createChart === 'function') window.createChart(item.symbol);
     });
