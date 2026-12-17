@@ -44,6 +44,26 @@ from backend.services.telegram_news_service import RU_NAMES, _normalize_link, _p
 
 STREAM_LIMIT = 5000  # запас строк кэша, которого хватает на любой объём избранного
 
+_SCAN_RETRIES = 5       # попытки при транзиентной ошибке SQLite (Windows:
+_SCAN_RETRY_DELAY = 0.4  # конкурирующие процессы: uvicorn --reload-worker,
+                         # активная запись свечей при открытом рынке, антивирус)
+
+
+def _scan_with_retry(fn):
+    """Запускает read-only скан кэша с парой ретраев на транзиентные ошибки
+    SQLite ('unable to open database file'/'database is locked' при другом
+    процессе-писателе). Ошибка не последней попытки — короткая пауза."""
+    import time as _time
+    last_exc = None
+    for attempt in range(_SCAN_RETRIES):
+        try:
+            return fn()
+        except Exception as e:  # noqa: BLE001 — только ретраим, не диагностируем
+            last_exc = e
+            if attempt < _SCAN_RETRIES - 1:
+                _time.sleep(_SCAN_RETRY_DELAY)
+    raise last_exc
+
 
 def _ticker_terms(ticker: str) -> list[str]:
     """Поисковые слова тикера — те же, что использует парсер Telegram."""
@@ -93,7 +113,9 @@ def _collect_db_posts(wanted: set[str], need_ids: set[int]) -> dict[int, tuple[d
     found: dict[int, tuple[dict, str | None]] = {}
     if not need_ids:
         return found
-    try:
+
+    def _scan():
+        rows: dict[int, tuple[dict, str | None]] = {}
         with get_session() as db:
             rows_wanted = []
             rows_rest = []
@@ -122,17 +144,75 @@ def _collect_db_posts(wanted: set[str], need_ids: set[int]) -> dict[int, tuple[d
                     if not isinstance(p, dict):
                         continue
                     pid = _post_id(p.get("link", ""))
-                    if pid is None or pid not in need_ids or pid in found:
+                    if pid is None or pid not in need_ids or pid in rows:
                         continue
                     if strict_row:
                         text = f"{p.get('full_text') or ''} {p.get('title') or ''}"
                         if not _match_ticker(text, wanted):
                             continue
-                    found[pid] = (p, row.ticker)
-                if len(found) >= len(need_ids):
+                    rows[pid] = (p, row.ticker)
+                if len(rows) >= len(need_ids):
                     break
+        return rows
+
+    try:
+        return _scan_with_retry(_scan)
     except Exception as e:  # кэш мог быть битым/недоступным — не критично
         print(f"⚠ Не удалось обогатить избранное из news_cache: {e}")
+    return found
+
+
+def _collect_posts_by_link(wanted: set[str],
+                           need_links: set[str]) -> dict[str, tuple[dict, str | None]]:
+    """Ищет посты по точному совпадению каноничной ссылки — новости Yahoo.
+
+    У ссылок на посты Telegram есть числовой id (t.me/newssmartlab/<id>) —
+    их обогащает _collect_db_posts. Ссылки Yahoo-новостей (finance.yahoo.com/…)
+    числового id не имеют, поэтому матчятся напрямую по нормализованной
+    ссылке: она стабильна между обновлениями кэша, как и id поста. Обход тот
+    же: сначала строки кэша нужных тикеров (точнее всего), затем остальные
+    (в т.ч. новостной поток), до нахождения всех нужных ссылок.
+    """
+    found: dict[str, tuple[dict, str | None]] = {}
+    if not need_links:
+        return found
+
+    def _scan():
+        rows: dict[str, tuple[dict, str | None]] = {}
+        with get_session() as db:
+            rows_wanted = []
+            rows_rest = []
+            if wanted:
+                rows_wanted = db.query(NewsCache) \
+                    .filter(NewsCache.ticker.in_(list(wanted))).all()
+                rows_rest = db.query(NewsCache) \
+                    .filter(~NewsCache.ticker.in_(list(wanted))) \
+                    .order_by(NewsCache.timestamp.desc()).limit(STREAM_LIMIT).all()
+            else:
+                rows_rest = db.query(NewsCache) \
+                    .order_by(NewsCache.timestamp.desc()).limit(STREAM_LIMIT).all()
+            for row in list(rows_wanted) + list(rows_rest):
+                try:
+                    posts = json.loads(row.news_data or "[]")
+                except (ValueError, TypeError):
+                    continue
+                if not isinstance(posts, list):
+                    continue
+                for p in posts:
+                    if not isinstance(p, dict):
+                        continue
+                    k = _normalize_link(p.get("link", ""))
+                    if not k or k not in need_links or k in rows:
+                        continue
+                    rows[k] = (p, row.ticker)
+                if len(rows) >= len(need_links):
+                    break
+        return rows
+
+    try:
+        return _scan_with_retry(_scan)
+    except Exception as e:  # кэш мог быть битым/недоступным — не критично
+        print(f"⚠ Не удалось обогатить избранное из news_cache (по ссылкам): {e}")
     return found
 
 
@@ -184,16 +264,21 @@ def list_favorites(ticker: str | None = None) -> list[dict]:
                                   for m in favs.values()}
     wanted.discard(None)
 
-    # Ищем каждый избранный пост прямо в news_cache — по числовому id поста
-    # из ссылки (t.me/newssmartlab/<id>), независимо от того, открывалась
-    # ли когда-либо вкладка «Новости» этого тикера.
+    # Ищем каждый избранный пост прямо в news_cache: Telegram-посты — по
+    # числовому id из ссылки (t.me/newssmartlab/<id>), Yahoo-новости — по
+    # точной нормализованной ссылке (числового id у finance.yahoo.com/… нет),
+    # независимо от того, открывалась ли когда-либо вкладка «Новости» тикера.
     need_ids = {pid for pid in (_post_id(l) for l in favs) if pid is not None}
     post_index = _collect_db_posts(wanted, need_ids)
+    pidless = {_normalize_link(l) for l in favs if _post_id(l) is None}
+    link_index = _collect_posts_by_link(wanted, pidless)
 
     items = []
     for link, meta in favs.items():
         pid = _post_id(link)
         entry = post_index.get(pid) if pid is not None else None
+        if entry is None and pid is None:
+            entry = link_index.get(_normalize_link(link))
         post = (entry or (None, None))[0]
         item_ticker = meta.get("ticker")
         if norm:

@@ -398,6 +398,16 @@ const canonicalNewsLink = (l) => {
   return s.replace(/\/+$/, '');
 };
 
+// Guard строк-ссылок новостей (a.news-link в newsRowHtml): строка — ссылка
+// ради правого клика (браузерное меню «Открыть ссылку в новой вкладке») и
+// Ctrl/Cmd-клика, но ОБЫЧНЫЙ левый клик navigацию не меняет — текст новости
+// читается в ленте, а единственное действие строки — флажок-закладка.
+// Средняя кнопка (auxclick) не проходит через click и открывает вкладку сама.
+document.addEventListener('click', (e) => {
+  const a = e.target && e.target.closest ? e.target.closest('a.news-link') : null;
+  if (a && !e.ctrlKey && !e.metaKey && !e.shiftKey && !e.altKey) e.preventDefault();
+}, true);
+
 // Русская плюрализация «новость»: 1 новость / 2 новости / 5 новостей.
 const pluralNews = (n) => {
   const m10 = n % 10, m100 = n % 100;
@@ -459,10 +469,12 @@ const collapseNewsBody = (s) => {
 // Строка новости — общий шаблон ленты «Новости» и вкладки «Избранные».
 // ticker — для вкладки «Избранные»: бейдж тикера рисуем только когда пост
 // принадлежит другому тикету, чем выбранный.
-// Строка НЕ является ссылкой: клик по новости раньше открывал исходный пост
-// на внешнем сайте (smart-lab), теперь навигации нет — текст читается в ленте,
-// а единственное действие строки — флажок-закладка справа. data-link остаётся
-// ключом сверки флажков (canonicalNewsLink), а не ссылкой для перехода.
+// Строка — ссылка (a.news-link) на страницу новости: правый клик открывает
+// браузерное меню («Открыть ссылку в новой вкладке»), Ctrl/Cmd+клик и средняя
+// кнопка открывают вкладку нативно. Обычный левый клик гасится делегированным
+// обработчиком (см. newsRowLinkGuard ниже) — текст читается в ленте, а
+// единственное действие строки, как и раньше, — флажок-закладка справа.
+// data-link остаётся ключом сверки флажков (canonicalNewsLink).
 function newsRowHtml(n, isFav, ticker, parsed) {
   const link = canonicalNewsLink(n.link);
   const teaser = trimNewsTeaser(n.full_text || n.title || link);
@@ -479,13 +491,14 @@ function newsRowHtml(n, isFav, ticker, parsed) {
   }
   return `
     <div class="news-item${isFav ? ' is-fav' : ''}" data-link="${escapeHtml(link)}">
-        <div class="news-row">
+        <a class="news-row news-link" href="${escapeHtml(link)}"
+           target="_blank" rel="noopener noreferrer">
             <div class="news-time" title="${escapeHtml(timeFull)}">${escapeHtml(timeShort)}</div>
             <div class="news-text">
                 ${parts.heading ? `<div class="news-title">${badge}${escapeHtml(parts.heading)}</div>` : ''}
                 ${body ? `<div class="news-body">${escapeHtml(body)}</div>` : ''}
             </div>
-        </div>
+        </a>
         ${newsFlagBtnHtml(link, isFav)}
     </div>`;
 }
@@ -582,17 +595,21 @@ window.loadTickerNews = async function(symbol, forceRefresh = false) {
 
   try {
     let news = [];
-    // Лента ведётся по бумагам Мосбиржи, крипта (BINANCE:...) — без новостей.
-    // Проверяем НЕ префикс MOEX:, а отсутствие крипто-префикса: старые записи
-    // watchlist хранятся без префикса ('SBER', 'GAZP'), и по гейту
-    // startsWith('MOEX:') лента для них не грузилась вовсе («Нет новостей
-    // по тикеру» при работающем бэкенде). tickerNorm уже срезает 'MOEX:',
-    // а бэкенд принимает и голый тикер, и prefixed-форму.
+    // Крипта (BINANCE:...) — без новостей; US-тикеры (US:AAPL) — лента
+    // Yahoo Finance (/api/news/us), остальные — бумаги Мосбиржи, лента
+    // Telegram @newssmartlab. Проверяем НЕ префикс MOEX:, а отсутствие
+    // крипто-префикса: старые записи watchlist хранятся без префикса
+    // ('SBER', 'GAZP'), и по гейту startsWith('MOEX:') лента для них не
+    // грузилась вовсе («Нет новостей по тикеру» при работающем бэкенде).
+    // tickerNorm уже срезает 'MOEX:', а бэкенд принимает и голый тикер,
+    // и prefixed-форму.
     if (!symbol.startsWith("BINANCE:")) {
-      const ticker = tickerNorm;
+      // US-ветка: срезаем 'US:' — бэкенд сам возвращает symbol с префиксом
+      const isUs = tickerNorm.startsWith("US:");
+      const ticker = isUs ? tickerNorm.replace("US:", "") : tickerNorm;
 
       // Добавляем параметр force_refresh в URL запроса
-      const url = `/api/news/telegram/${ticker}?force_refresh=${forceRefresh}`;
+      const url = `${isUs ? '/api/news/us' : '/api/news/telegram'}/${ticker}?force_refresh=${forceRefresh}`;
       console.log("📡 [DEBUG] Отправляем fetch на:", url);
 
       // Парсинг Telegram-канала может занимать десятки секунд — ставим таймаут 60 с,

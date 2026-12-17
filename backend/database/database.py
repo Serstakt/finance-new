@@ -89,6 +89,14 @@ def _set_sqlite_pragmas(dbapi_connection, connection_record):
         # что максимально защищает от повреждения БД при обрыве записи.
         cursor.execute("PRAGMA journal_mode=DELETE")
         cursor.execute("PRAGMA synchronous=FULL")
+        # temp_store=MEMORY — сортировщик SQLite не создаёт temp-файлы в
+        # %TEMP%. Без этого ORDER BY по таблицам с крупными текстовыми
+        # колонками (news_cache.news_data ~1 МБ суммарно) ронял запрос
+        # 'unable to open database file' (SQLITE_CANTOPEN при создании
+        # temp-файла сортировки на этой машине), при том что мелкие выборки
+        # и запросы без сортировки проходили. Сортировки проекта на порядки
+        # меньше памяти — держим их в ОЗУ.
+        cursor.execute("PRAGMA temp_store=MEMORY")
     except sqlite3.Error as exc:
         # Не роняем приложение из-за pragma (read-only ФС, сетевой диск и т.п.)
         logger.warning("Не удалось настроить режим журнала для %s: %s", DB_PATH, exc)
