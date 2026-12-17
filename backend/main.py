@@ -10,6 +10,7 @@ from pathlib import Path
 
 from .services import moex_service, crypto_service, telegram_news_service
 from .services import us_service
+from .services import us_news_service
 from .services import portfolio_service
 from .services import watchlist_service
 from .services import news_favorites_service
@@ -1206,18 +1207,40 @@ async def get_telegram_news(ticker: str, force_refresh: bool = Query(default=Fal
     return {"symbol": f"MOEX:{clean_ticker}", "news": news, "revalidating": revalidating}
 
 
+@app.get("/api/news/us/{ticker}")
+async def get_us_ticker_news(ticker: str, force_refresh: bool = Query(default=False)):
+    """Новости NYSE/NASDAQ из Yahoo Finance по тикеру (v1/finance/search).
+
+    Кэш и накопление истории — в news_cache под ключом 'US:<TICKER>' (то же
+    TTL/лимит/SWR-механика, что у Telegram-ленты). revalidating=True — отдана
+    устаревшая лента и фетч уже идёт в фоне: фронт дожидается его через
+    GET /api/news/refresh/wait и перезапрашивает ленту.
+    """
+    clean_ticker = ticker.replace("US:", "").upper().strip()
+    news, revalidating = await us_news_service.fetch_us_ticker_news(
+        clean_ticker,
+        force_refresh=force_refresh
+    )
+    return {"symbol": f"US:{clean_ticker}", "news": news, "revalidating": revalidating}
+
+
 @app.get("/api/news/refresh/wait")
 async def wait_news_refresh(ticker: str | None = Query(default=None)):
     """Long-poll: ждёт завершения фонового переобновления кэша новостей.
 
-    ticker — тикер, чью ленту переобновляет фон (пустой/отсутствующий —
-    общий новостной поток ''). Возвращает {"refreshed": bool}: True —
-    парсинг завершился (фронт перезапрашивает ленту), False — фоновое
-    обновление не запускалось или не уложилось в таймаут.
+    ticker — лента, которую переобновляет фон: 'US:AAPL' — Yahoo-кэш
+    (us_news_service), пустой/прочее — Telegram-кэш (''). Возвращает
+    {"refreshed": bool}: True — фетч завершился (фронт перезапрашивает
+    ленту), False — обновление не запускалось или не уложилось в таймаут.
     """
-    refreshed = await telegram_news_service.wait_for_background_refresh(
-        (ticker or "").replace("MOEX:", "").upper(), timeout=90.0
-    )
+    requested = (ticker or "").replace("MOEX:", "").upper()
+    if requested.startswith("US:"):
+        # US-ключи ведёт свой сервис: события переобновления живут в нём
+        refreshed = await us_news_service.wait_for_background_refresh(requested)
+    else:
+        refreshed = await telegram_news_service.wait_for_background_refresh(
+            requested, timeout=90.0
+        )
     return {"refreshed": refreshed}
 
 
