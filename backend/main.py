@@ -103,20 +103,22 @@ async def favicon():
 
 
 # =============================================================================
-# ЦЕНЫ (MOEX + крипто CoinGecko + NYSE/NASDAQ Yahoo Finance)
+# ЦЕНЫ (MOEX + крипто CoinGecko + Yahoo Finance: NYSE/NASDAQ 'US:',
+# индексы/форекс/фьючерсы 'USIDX:')
 # =============================================================================
 
 @app.get("/api/prices/batch", response_model=schemas.BatchPriceResponse)
 async def get_prices_batch(
-    symbols: str = Query(..., description="Тикеры через запятую: MOEX:SBER,BINANCE:BTCUSDT,US:AAPL,IMOEX"),
+    symbols: str = Query(..., description="Тикеры через запятую: MOEX:SBER,BINANCE:BTCUSDT,US:AAPL,USIDX:^GSPC,IMOEX"),
 ):
     """Батч цен для real-time автообновления watchlist.
 
     Один вызов вместо запроса на каждый тикер: MOEX-тикеры группируются по
     источникам (акции TQBR и валюты CETS — одним снапшотом доски, индексы —
-    параллельные одиночные запросы), крипта — батч CoinGecko, NYSE/NASDAQ
-    ('US:') — батч Yahoo spark. Группы идут параллельно; ошибки одной
-    группы не ломают остальные.
+    параллельные одиночные запросы), крипта — батч CoinGecko, Yahoo-тикеры
+    ('US:' — акции NYSE/NASDAQ, 'USIDX:' — индексы/форекс/фьючерсы) —
+    батч Yahoo spark. Группы идут параллельно; ошибки одной группы не
+    ломают остальные.
     """
     requested = list(dict.fromkeys(
         s.strip().upper() for s in symbols.split(",") if s.strip()))
@@ -125,12 +127,15 @@ async def get_prices_batch(
 
     binance_pairs: list[str] = []
     us_tickers: list[str] = []               # тикеры без префикса 'US:'
+    usidx_tickers: list[str] = []            # тикеры без префикса 'USIDX:'
     moex_plain: list[tuple[str, str]] = []   # (полный символ, тикер без префикса)
     for s in requested:
         if s.startswith("BINANCE:"):
             binance_pairs.append(s.replace("BINANCE:", ""))
         elif s.startswith("US:"):
             us_tickers.append(s.replace("US:", ""))
+        elif s.startswith("USIDX:"):
+            usidx_tickers.append(s.replace("USIDX:", ""))
         else:
             moex_plain.append((s, s.replace("MOEX:", "") if s.startswith("MOEX:") else s))
 
@@ -139,6 +144,8 @@ async def get_prices_batch(
         coros.append(crypto_service.fetch_crypto_prices_batch(binance_pairs))
     if us_tickers:
         coros.append(us_service.fetch_us_prices_batch(us_tickers))
+    if usidx_tickers:
+        coros.append(us_service.fetch_us_prices_batch(usidx_tickers, prefix="USIDX"))
     if moex_plain:
         coros.append(moex_service.fetch_moex_prices_batch([t for _, t in moex_plain]))
 
@@ -158,6 +165,12 @@ async def get_prices_batch(
             for t in us_tickers:
                 r = us_result.get(t) if isinstance(us_result, dict) else None
                 out[f"US:{t}"] = r or {"symbol": f"US:{t}", "error": "No data"}
+        if usidx_tickers:
+            usidx_result = results[i] if not isinstance(results[i], BaseException) else {}
+            i += 1
+            for t in usidx_tickers:
+                r = usidx_result.get(t) if isinstance(usidx_result, dict) else None
+                out[f"USIDX:{t}"] = r or {"symbol": f"USIDX:{t}", "error": "No data"}
         if moex_plain:
             moex_result = results[i] if not isinstance(results[i], BaseException) else {}
             for full, plain in moex_plain:
@@ -176,6 +189,8 @@ async def get_price(symbol: str):
             return await crypto_service.fetch_crypto_price(upper.replace("BINANCE:", ""))
         if upper.startswith("US:"):
             return await us_service.fetch_us_price(upper.replace("US:", ""))
+        if upper.startswith("USIDX:"):
+            return await us_service.fetch_us_price(upper.replace("USIDX:", ""), prefix="USIDX")
         # Неизвестная биржа — считаем тикером Мосбиржи (US-тикеры — только с 'US:')
         return await moex_service.fetch_moex_price(upper)
     except Exception as e:
@@ -465,10 +480,11 @@ async def delete_report(report_id: int):
 
 # =============================================================================
 # СВЕЧИ (акции — MOEX ISS, данные с задержкой ~15 мин; крипто — Binance
-# /api/v3/klines, реальное время; NYSE/NASDAQ — Yahoo Finance v8 chart).
+# /api/v3/klines, реальное время; Yahoo Finance v8 chart: NYSE/NASDAQ — 'US:',
+# индексы/форекс/фьючерсы — 'USIDX:').
 # Раздел «Тест график»: KLineChart на фронте читает отсюда. Префикс биржи
-# выбирает источник: MOEX:, BINANCE: или US: (без префикса считаем тикером
-# Мосбиржи).
+# выбирает источник: MOEX:, BINANCE:, US: или USIDX: (без префикса считаем
+# тикером Мосбиржи).
 #
 # Свечи накапливаются в БД (services/candle_store_service.py): каждый запрос
 # сохраняет полученное и далее докачивает только свежие свечи от последней
@@ -494,9 +510,12 @@ async def _fetch_candles_from_source(ticker: str, source: str, interval: int,
         return await crypto_service.fetch_binance_candles(
             ticker, interval=interval, from_date=from_date, till_date=till_date,
         )
-    if source == "us":
+    # Yahoo обслуживает оба префикса одним API — префиксом различаем только
+    # символ в ответе ('US:AAPL' / 'USIDX:^GSPC')
+    if source in ("us", "usidx"):
         return await us_service.fetch_us_candles(
             ticker, interval=interval, from_date=from_date, till_date=till_date,
+            prefix="US" if source == "us" else "USIDX",
         )
     return await moex_service.fetch_moex_candles(
         ticker, interval=interval, from_date=from_date, till_date=till_date
@@ -507,6 +526,7 @@ def _symbol_source(symbol_full: str) -> tuple[str, str]:
     """Полный символ -> (источник, тикер без префикса).
 
     'BINANCE:BTCUSDT' -> ('binance', 'BTCUSDT'), 'US:AAPL' -> ('us', 'AAPL'),
+    'USIDX:^GSPC' -> ('usidx', '^GSPC'),
     'MOEX:SBER' и без префикса -> ('moex', 'SBER').
     """
     upper = symbol_full.upper()
@@ -514,6 +534,8 @@ def _symbol_source(symbol_full: str) -> tuple[str, str]:
         return "binance", upper.replace("BINANCE:", "")
     if upper.startswith("US:"):
         return "us", upper.replace("US:", "")
+    if upper.startswith("USIDX:"):
+        return "usidx", upper.replace("USIDX:", "")
     return "moex", upper.replace("MOEX:", "")
 
 
@@ -566,6 +588,10 @@ async def _instrument_name(ticker: str, source: str) -> str | None:
             coro = crypto_service.fetch_coin_name(ticker)
         elif source == "us":
             coro = us_service.fetch_us_name(ticker)
+        elif source == "usidx":
+            # Название из каталога (без сети): shortName Yahoo для индексов
+            # английский, каталог несёт русские названия для шапки графика
+            coro = us_service.fetch_usidx_name(ticker)
         else:
             coro = moex_service.fetch_moex_name(ticker)
         return await asyncio.wait_for(coro, timeout=6)
@@ -585,7 +611,7 @@ async def get_candles(symbol: str,
 
     upper = symbol.upper()
     source, ticker = _symbol_source(upper)
-    symbol_full = upper if upper.startswith(("MOEX:", "BINANCE:", "US:")) else f"MOEX:{ticker}"
+    symbol_full = upper if upper.startswith(("MOEX:", "BINANCE:", "US:", "USIDX:")) else f"MOEX:{ticker}"
 
     # Оконный режим (?slice=1) для «Тест график»: вернуть ТОЛЬКО запрошенный
     # срез источника, без выгрузки всего хранилища. В хранилище срез при этом
@@ -608,6 +634,9 @@ async def get_candles(symbol: str,
                 # Код биржи TradingView (только US:/Yahoo; иначе None) —
                 # фронт подставляет его в виджет (US:NVDA -> NASDAQ:NVDA)
                 "exchange": result.get("exchange"),
+                # Полный код TV для USIDX ('^GSPC' -> 'SP:SPX', из каталога);
+                # для US-акций всегда None (там биржа в exchange)
+                "tvSymbol": result.get("tvSymbol"),
                 # Какой источник реально отдал свечи ('apim'|'iss'|'binance'|'yahoo')
                 # — фронт показывает его в статусе и подбирает период поллинга
                 "source": result.get("source"),
@@ -636,6 +665,7 @@ async def get_candles(symbol: str,
                 "interval": interval,
                 "name": await _instrument_name(ticker, source),
                 "exchange": result.get("exchange"),
+                "tvSymbol": result.get("tvSymbol"),
                 # Источник свежей подкачки ('apim'|'iss'|'binance'|'yahoo'); свечи в
                 # ответе — из хранилища, но их «свежесть» определяется им же
                 "source": result.get("source"),

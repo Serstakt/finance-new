@@ -136,11 +136,14 @@ window.cacheLogosFromData = function(symbol, data) {
 
 // HTML логотипа для строки тикера/портфеля.
 // Приоритет: официальный логотип крипты (CoinGecko CDN) -> favicon сайта эмитента
-// (Google s2) -> логотип US-тикера по тикеру (FMP) -> буква-заглушка.
+// (Google s2; для USIDX — оператор индекса/биржа/центробанк, см. getCompanyDomain)
+// -> логотип US-тикера по тикеру (FMP) -> буква-заглушка.
 window.buildLogoHtml = function(fullSymbol, baseTicker, data) {
   // Двухбуквенная заглушка (напр. «СБ» для SBER): однобуквенные fallback'и
-  // выглядели шумно и повторялись у разных эмитентов.
-  const fallbackLetter = (baseTicker || fullSymbol || '?').slice(0, 2).toUpperCase();
+  // выглядели шумно и повторялись у разных эмитентов. Маркеры Yahoo-символов
+  // ('^GSPC', 'RUB=X') из заглушки убираются — «^G» читается хуже, чем «GS».
+  const fallbackLetter = (baseTicker || fullSymbol || '?')
+    .replace(/[\^=]/g, '').slice(0, 2).toUpperCase();
   const full = String(fullSymbol || '').toUpperCase();
   const parts = full.split(':');
   const isCrypto = parts[0] === 'BINANCE' ||
@@ -216,7 +219,58 @@ window.getCompanyDomain = function(ticker) {
     'META': 'meta.com', 'NFLX': 'netflix.com', 'INTC': 'intel.com', 'AMD': 'amd.com',
     'CSCO': 'cisco.com', 'ADBE': 'adobe.com', 'PEP': 'pepsico.com', 'COST': 'costco.com',
     'TMUS': 't-mobile.com', 'AVGO': 'broadcom.com', 'TXN': 'ti.com', 'QCOM': 'qualcomm.com',
-    'BABA': 'alibaba.com', 'TCEHY': 'tencent.com', 'NIO': 'nio.com'
+    'BABA': 'alibaba.com', 'TCEHY': 'tencent.com', 'NIO': 'nio.com',
+
+    // === USIDX (индексы/форекс/фьючерсы Yahoo) ===
+    // У индексов и фьючерсов нет «сайта эмитента» в смысле компании-тикера —
+    // иконкой служит favicon оператора: индексы -> владелец/оператор индекса
+    // (S&P DJI, Nasdaq, Cboe, биржи), фьючерсы -> биржа листинга, валютные
+    // пары -> центробанк базовой валюты (у пары нет эмитента в одном лице).
+    // У всех свой favicon — иконки в списке визуально различимы.
+    // Индексы США
+    '^GSPC': 'spglobal.com', '^DJI': 'spglobal.com', '^DJT': 'spglobal.com',
+    '^IXIC': 'nasdaq.com', '^NDX': 'nasdaq.com', '^OMX': 'nasdaq.com',
+    '^VIX': 'cboe.com', '^VIX3M': 'cboe.com', '^VIX9D': 'cboe.com', '^OEX': 'cboe.com',
+    '^TNX': 'cboe.com', '^FVX': 'cboe.com', '^TYX': 'cboe.com', '^IRX': 'cboe.com',
+    '^NYA': 'nyse.com', '^XAX': 'nyse.com', '^NYFANG': 'nyse.com',
+    // Мировые индексы
+    '^GDAXI': 'deutsche-boerse.com', '^STOXX50E': 'stoxx.com',
+    '^FTSE': 'ftserussell.com', '^RUT': 'ftserussell.com',
+    '^FCHI': 'euronext.com', '^AEX': 'euronext.com',
+    '^IBEX': 'grupobme.es', '^SSMI': 'six-group.com', '^ATX': 'wienerborse.at',
+    '^N225': 'nikkei.com', '^HSI': 'hsi.com.hk', '^KS11': 'krx.co.kr',
+    '^TWII': 'twse.com.tw', '^AXJO': 'asx.com.au', '^NZ50': 'nzx.com',
+    '^GSPTSE': 'tsx.com', '^BVSP': 'b3.com.br', '^MERV': 'byma.com.ar',
+    '^TA125.TA': 'tase.co.il', '^BSESN': 'bseindia.com', '^JKSE': 'idx.co.id',
+    '^KLSE': 'bursamalaysia.com', '^STI': 'sgx.com',
+    '000001.SS': 'sse.com.cn', '399001.SZ': 'szse.cn',
+    // Долларовый индекс ICE
+    'DX-Y.NYB': 'theice.com',
+    // Валютные пары — центробанк базовой валюты (USDJPY -> ФРС, EURUSD -> ЕЦБ)
+    'RUB=X': 'federalreserve.gov', 'USDJPY=X': 'federalreserve.gov',
+    'USDCHF=X': 'federalreserve.gov', 'USDCAD=X': 'federalreserve.gov',
+    'USDCNY=X': 'federalreserve.gov', 'USDKRW=X': 'federalreserve.gov',
+    'USDINR=X': 'federalreserve.gov', 'USDBRL=X': 'federalreserve.gov',
+    'USDMXN=X': 'federalreserve.gov', 'USDTRY=X': 'federalreserve.gov',
+    'USDKZT=X': 'federalreserve.gov', 'USDUAH=X': 'federalreserve.gov',
+    'USDAED=X': 'federalreserve.gov',
+    'EURRUB=X': 'ecb.europa.eu', 'EURUSD=X': 'ecb.europa.eu',
+    'GBPRUB=X': 'bankofengland.co.uk', 'GBPUSD=X': 'bankofengland.co.uk',
+    'RUBUSD=X': 'cbr.ru', 'AUDUSD=X': 'rba.gov.au', 'NZDUSD=X': 'rbnz.govt.nz',
+    // Фьючерсы — биржа листинга (CME Group: CME/CBOT/COMEX/NYMEX; ICE)
+    'ES=F': 'cmegroup.com', 'NQ=F': 'cmegroup.com', 'YM=F': 'cmegroup.com',
+    'RTY=F': 'cmegroup.com', 'NKD=F': 'cmegroup.com',
+    'GC=F': 'cmegroup.com', 'SI=F': 'cmegroup.com', 'HG=F': 'cmegroup.com',
+    'PL=F': 'cmegroup.com', 'PA=F': 'cmegroup.com',
+    'CL=F': 'cmegroup.com', 'BZ=F': 'cmegroup.com', 'NG=F': 'cmegroup.com',
+    'RB=F': 'cmegroup.com', 'HO=F': 'cmegroup.com',
+    'ZC=F': 'cmegroup.com', 'ZW=F': 'cmegroup.com', 'ZS=F': 'cmegroup.com',
+    'ZM=F': 'cmegroup.com', 'ZL=F': 'cmegroup.com',
+    'ZN=F': 'cmegroup.com', 'ZB=F': 'cmegroup.com', 'ZF=F': 'cmegroup.com',
+    'ZT=F': 'cmegroup.com', 'ZQ=F': 'cmegroup.com',
+    'LE=F': 'cmegroup.com', 'HE=F': 'cmegroup.com', 'GF=F': 'cmegroup.com',
+    'KC=F': 'theice.com', 'SB=F': 'theice.com', 'CT=F': 'theice.com',
+    'CC=F': 'theice.com', 'OJ=F': 'theice.com',
   };
   return domains[ticker] || null;
 };
@@ -247,6 +301,34 @@ window.usExchangeOf = function (symbol) {
   return usExchanges[t] || null;
 };
 
+// === ПАМЯТЬ TV-СИМВОЛОВ USIDX (индексы/форекс/фьючерсы Yahoo) ===
+// Полный код TradingView ('SP:SPX' для '^GSPC') для каждого известного
+// USIDX-тикера. У этих групп fullExchangeName Yahoo ('SNP', 'CCY', 'CME')
+// кодом TV не является — код приходит из статического каталога бэкенда
+// (us_service.USIDX_SYMBOLS) в подсказках поиска (tvSymbol) и в
+// candles-ответе (tvSymbol). Используется в виджете TradingView и в
+// ссылке «Открыть на TradingView» (ui.js rowMenuItems).
+const USIDX_TV_LS_KEY = 'wl_usidx_tvsymbols';
+let usidxTvSymbols = {};
+try { usidxTvSymbols = JSON.parse(localStorage.getItem(USIDX_TV_LS_KEY) || '{}'); }
+catch (e) { usidxTvSymbols = {}; }
+
+window.rememberUsidxTvSymbol = function (ticker, tvSymbol) {
+  const t = String(ticker || '').toUpperCase().replace(/^USIDX:/, '');
+  const tv = String(tvSymbol || '').toUpperCase();
+  if (!t || !tv || usidxTvSymbols[t] === tv) return;
+  usidxTvSymbols[t] = tv;
+  try { localStorage.setItem(USIDX_TV_LS_KEY, JSON.stringify(usidxTvSymbols)); } catch (e) {}
+};
+
+// Код TV тикера ('^GSPC' или 'USIDX:^GSPC' -> 'SP:SPX') или null, если
+// ещё не доехал ни из подсказок, ни из candles-ответа
+window.usidxTvSymbolOf = function (symbol) {
+  const s = String(symbol || '').toUpperCase();
+  const t = s.startsWith('USIDX:') ? s.slice(6) : s;
+  return usidxTvSymbols[t] || null;
+};
+
 // === ОПРЕДЕЛЕНИЕ БИРЖИ ПО ТИКЕРУ ===
 window.detectExchange = function(symbol) {
   const sym = symbol.toUpperCase().trim();
@@ -259,6 +341,15 @@ window.detectExchange = function(symbol) {
 
   // 2. Если уже есть корректный префикс, оставляем как есть
   if (symbol.includes(':')) return symbol;
+
+  // 2b. Индексы/форекс/фьючерсы Yahoo Finance (префикс USIDX:) — символы
+  //     Yahoo с характерными маркерами: '^' (индексы), '=X'/ '=F' (валюты/
+  //     фьючерсы), суффиксы бирж '.SS'/'.SZ'/'.TA' (Шанхай/Шэньчжэнь/
+  //     Тель-Авив) и долларовый индекс ICE. Проверяем ДО крипты и MOEX —
+  //     наборы не пересекаются (в них нет '^' и '=X').
+  if (/^(\^\S+|\S+=X|\S+=F|DX-Y\.NYB|\S+\.SS|\S+\.SZ|\S+\.TA)$/.test(sym)) {
+    return `USIDX:${sym}`;
+  }
 
   // 3. Криптовалюты
   if (sym.endsWith('USDT') || sym.endsWith('BTC') || sym.endsWith('ETH') || sym === 'BNBUSDT') {
@@ -293,6 +384,7 @@ window.detectExchange = function(symbol) {
     'KO', 'JPM', 'V', 'MA', 'WMT', 'XOM', 'JNJ', 'PG', 'HD', 'MCD',
     'NKE', 'DIS', 'BABA', 'BA', 'CAT', 'CVX', 'LLY', 'ORCL', 'CRM', 'ABT',
     'TMO', 'ACN', 'UNH', 'GE', 'HON', 'RTX', 'SPGI', 'PLTR', 'UBER', 'ABNB',
+    'TLT', // ETF казначейских облигаций (iShares 20+ Year) — частый запрос
   ]);
   if (usTickers.has(sym)) {
     return `US:${sym}`;
@@ -608,15 +700,16 @@ window.loadTickerNews = async function(symbol, forceRefresh = false) {
 
   try {
     let news = [];
-    // Крипта (BINANCE:...) — без новостей; US-тикеры (US:AAPL) — лента
-    // Yahoo Finance (/api/news/us), остальные — бумаги Мосбиржи, лента
-    // Telegram @newssmartlab. Проверяем НЕ префикс MOEX:, а отсутствие
+    // Крипта (BINANCE:...) и индексы/форекс/фьючерсы Yahoo (USIDX:...) —
+    // без новостей; US-тикеры (US:AAPL) — лента Yahoo Finance
+    // (/api/news/us), остальные — бумаги Мосбиржи, лента Telegram
+    // @newssmartlab. Проверяем НЕ префикс MOEX:, а отсутствие
     // крипто-префикса: старые записи watchlist хранятся без префикса
     // ('SBER', 'GAZP'), и по гейту startsWith('MOEX:') лента для них не
     // грузилась вовсе («Нет новостей по тикеру» при работающем бэкенде).
     // tickerNorm уже срезает 'MOEX:', а бэкенд принимает и голый тикер,
     // и prefixed-форму.
-    if (!symbol.startsWith("BINANCE:")) {
+    if (!symbol.startsWith("BINANCE:") && !symbol.startsWith("USIDX:")) {
       // US-ветка: срезаем 'US:' — бэкенд сам возвращает symbol с префиксом
       const isUs = tickerNorm.startsWith("US:");
       const ticker = isUs ? tickerNorm.replace("US:", "") : tickerNorm;

@@ -40,12 +40,14 @@
   const HM_SORT_KEY = 'heatmap_sort';
   const SORTS = ['list', 'gainers', 'losers'];
 
-  // Порядок зон: акции России, затем США, крипта, валюты, индексы. US-зона
-  // идёт сразу за российской — два «акционных» кластера рядом, как в Finviz.
-  const GROUP_ORDER = ['stock', 'us-stock', 'crypto', 'currency', 'index'];
+  // Порядок зон: акции России, затем США, фьючерсы, крипта, валюты, индексы.
+  // US-зона идёт сразу за российской — два «акционных» кластера рядом,
+  // как в Finviz; фьючерсы Yahoo — за акциями США (ближайшие по смыслу).
+  const GROUP_ORDER = ['stock', 'us-stock', 'future', 'crypto', 'currency', 'index'];
   const GROUP_LABELS = {
     stock: 'Акции России',
     'us-stock': 'Акции США',
+    future: 'Фьючерсы',
     crypto: 'Крипта',
     currency: 'Валюты',
     index: 'Индексы',
@@ -107,12 +109,20 @@
   // US-тикеры (NYSE/NASDAQ) — отдельная зона «Акции США»: в одной зоне со
   // «Акциями России» списки RUS и USA перемешивались в общую сетку.
   // Зеркало классификации бэкенда (moex_service.fetch_moex_prices_batch):
-  // BINANCE: -> крипта; US: -> акции США (своя зона); известные индексы
-  // -> индексы; *RUB и валютные пары -> валюты; остальное с Мосбиржи — акции.
+  // BINANCE: -> крипта; US: -> акции США (своя зона); USIDX: — по маркеру
+  // символа Yahoo ('=F' фьючерс, '=X'/'DX-Y.NYB' валюта/индекс доллара,
+  // остальное — индекс); известные индексы -> индексы; *RUB и валютные
+  // пары -> валюты; остальное с Мосбиржи — акции.
   window.classifyAssetType = function (symbol) {
     const s = String(symbol || '').toUpperCase();
     if (s.startsWith('BINANCE:')) return 'crypto';
     if (s.startsWith('US:')) return 'us-stock';
+    if (s.startsWith('USIDX:')) {
+      const t = s.slice(6);
+      if (t.endsWith('=F')) return 'future';
+      if (t.endsWith('=X') || t === 'DX-Y.NYB') return 'currency';
+      return 'index';
+    }
     const t = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
     if (['IMOEX', 'RTSI', 'RGBI', 'IRUS'].includes(t)) return 'index';
     if (t.includes('RUB') || ['USD000UTSTOM', 'EUR_RUB__TOM'].includes(t)) return 'currency';
