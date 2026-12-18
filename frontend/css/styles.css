@@ -153,144 +153,6 @@ body {
    4. 🏠 ГЛАВНАЯ СТРАНИЦА (HOME)
    ========================================================================== */
 #home-page { flex-direction: column; padding: 20px; overflow-y: auto; }
-/* ==========================================================================
-   Контейнер виджетов главной: карточки в общем стиле тепловой карты —
-   «шапка (заголовок + источник) + тело с виджетом». Каркас повторяет
-   .heatmap-section: var(--surface), 1px var(--border), радиус 8px, паддинг 15px.
-   ========================================================================== */
-.market-widgets-container {
-  display: flex;
-  align-items: stretch;      /* карточки одной пары всегда одной высоты */
-  gap: 20px;
-  width: 100%;
-  margin-bottom: 30px;
-}
-.widget-card {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;              /* iframe/виджет не должен распирать флекс-контейнер */
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 15px;
-}
-.tv-market-card { flex: 1.5; }
-.investing-card { flex: 1; }
-
-/* Шапка карточки — тот же паттерн, что .heatmap-header (h2 + элемент справа) */
-.widget-card-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
-}
-.widget-card-header h2 { font-size: 18px; font-weight: 600; color: var(--text); margin: 0; }
-/* Атрибуция источника (условия TradingView/Investing) — приглушённая ссылка */
-.widget-card-source {
-  font-size: 12px;
-  font-weight: 500;
-  color: var(--muted);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.widget-card-source:hover { color: var(--text-2); }
-
-/* Тело карточки: виджет занимает всю высоту, всё лишнее срезается */
-.widget-card-body {
-  position: relative;
-  flex: 1;
-  min-height: 400px;
-  overflow: hidden;
-}
-/* Fallback «виджет недоступен» — по центру тела карточки.
-   Кнопка «Повторить» — в стиле бейджа устаревших данных карты (accent). */
-.widget-card-body .widget-fallback {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  height: 100%;
-  color: var(--muted);
-  font-size: 14px;
-}
-.widget-fallback-retry {
-  padding: 4px 14px;
-  border-radius: 14px;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
-  border: 1px solid color-mix(in srgb, var(--accent) 45%, transparent);
-  cursor: pointer;
-}
-.widget-fallback-retry:hover {
-  background: color-mix(in srgb, var(--accent) 28%, transparent);
-}
-
-/* --- TradingView: прижимаем внутренности виджета к палитре проекта.
-   Токены --tv-widget-* официально проходят сквозь закрытый shadow root
-   (tradingview.com/widget-docs «Styling and Themes»); привязываем их к
-   дизайн-токенам — виджет перекрашивается вместе с темой (пересоздание
-   на 'themechange' уже настроено в index.html). Геометрию не задаём:
-   этот класс живёт на .widget-card-body, layout у него свой. */
-.tv-market-overview {
-  --tv-widget-background-color: var(--surface);
-  --tv-widget-text-color: var(--text);
-  --tv-widget-font-family: var(--font-main);
-  --tv-widget-positive-color: var(--success);
-  --tv-widget-negative-color: var(--danger);
-  --tv-widget-accent-color: var(--accent);
-  --tv-widget-scales-font-color: var(--muted);
-}
-
-/* --- Investing: кросс-доменный iframe изнутри не стилизуется (новый эндпоинт
-   ru.widgets.investing.com старые цветовые параметры игнорирует), поэтому
-   фирменную шапку с логотипом (~96px) срезаем геометрией: iframe сдвинут
-   вверх внутри overflow:hidden тела карточки, высота компенсируется. */
-.investing-widget-container iframe {
-  margin-top: -96px;
-  height: calc(100% + 96px);
-}
-/* Тёмная тема собирается из двух слоёв. Виджет всегда грузится в lightTheme
-   (см. index.html), поэтому базовый слой — полная инверсия: белый фон уходит
-   в чёрный, чёрный текст — в светлый, а hue-rotate(180deg) возвращает
-   красному/зелёному исходные оттенки (частичная инверсия 0.89 мылила цвета —
-   сочность восстанавливаем saturate, яркость белого подгоняем под --text
-   через brightness). Второй слой — overlay c mix-blend-mode: lighten:
-   их чёрное тело таблицы и полосатые строки «поднимаются» до --surface,
-   поэтому карточка сливается с палитрой терминала; светлому тексту и
-   цветным значениям блендинг не меняет ничего (max с поверхностью).
-   Оверлей с pointer-events:none — таблица виджета остаётся интерактивной.
-   Только для тёмной: в светлой таблица и так в тон. */
-.investing-widget-container { position: relative; }
-:root[data-theme='dark'] .investing-widget-container::after {
-  content: '';
-  position: absolute; inset: 0;
-  pointer-events: none;
-  background: var(--surface);
-  mix-blend-mode: lighten;
-}
-:root[data-theme='dark'] .investing-widget-container iframe {
-  filter: invert(1) hue-rotate(180deg) saturate(1.35) brightness(0.87);
-}
-
-/* Адаптивность: на экранах меньше 1024px виджеты встанут друг под другом */
-@media (max-width: 1024px) {
-  .market-widgets-container {
-    flex-direction: column;
-  }
-  .tv-market-card,
-  .investing-card {
-    width: 100%;
-    flex: none;
-  }
-  .widget-card-body {
-    flex: none;
-    height: 400px;
-    min-height: 400px;
-  }
-}
 
 /* ==========================================================================
    Тепловая карта списков (treemap как finviz map) — js/heatmap.js
@@ -2814,7 +2676,7 @@ dialog.modal-overlay::backdrop {
 }
 
 /* Заглушка пустого слота («Выберите тикер в списке», недоступный виджет) —
-   по центру, как у карточек главной (.widget-card-body .widget-fallback) */
+   по центру слота */
 .tc-tv-widget .widget-fallback {
   display: flex;
   align-items: center;
@@ -5274,15 +5136,8 @@ dialog.modal-overlay::backdrop {
      подгонку остальных разделов (График/…) делаем на их этапах. */
   .page.active { padding-bottom: calc(var(--tabbar-h) + env(safe-area-inset-bottom)); }
 
-  /* --- Главная: карточки виджетов ---------------------------------------- */
-  #home-page { padding: 12px; }
-  .market-widgets-container { gap: 12px; margin-bottom: 16px; }
-  .widget-card { padding: 12px; }
-  .widget-card-header h2 { font-size: 16px; }
-  /* Два стака по 400px + теплокарта — слишком долгий скролл на телефоне */
-  .widget-card-body { height: 320px; min-height: 320px; }
-
   /* --- Главная: тепловая карта ------------------------------------------- */
+  #home-page { padding: 12px; }
   .heatmap-section { padding: 12px; margin-bottom: 16px; }
   /* Высота от вьюпорта, а не фикс: JS-рендер читает clientWidth/Height,
      пере-layout на resize уже есть (js/heatmap.js) — CSS-изменение безопасно.
