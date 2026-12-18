@@ -1386,6 +1386,13 @@
   const normalizeTicker = (raw) =>
     String(raw || '').trim().toUpperCase().replace('MOEX:', '');
 
+  // Подпись тикера для статусов: у USIDX — читаемое название TradingView
+  // ('^GSPC' -> 'SPX', 'GC=F' -> 'GC1!'), остальное — как есть. Словарь —
+  // только для отображения (см. USIDX_DISPLAY в api.js): свечи, цены и
+  // виджет TradingView работают по сырому тикеру.
+  const shownTicker = (t) => (typeof window.displayTicker === 'function'
+    ? window.displayTicker(t) : t);
+
   const isBinanceTicker = (ticker) => ticker.startsWith('BINANCE:');
   const isUsTicker = (ticker) => ticker.startsWith('US:');
   const isUsidxTicker = (ticker) => ticker.startsWith('USIDX:');
@@ -3195,7 +3202,7 @@
       }
       if (changed) {
         const time = new Date().toLocaleTimeString('ru-RU');
-        setStatus(`График ${ticker} · свечей: ${chartInstance.getDataList().length} · `
+        setStatus(`График ${shownTicker(ticker)} · свечей: ${chartInstance.getDataList().length} · `
           + `${sourceNote(ticker)} · обновлено ${time}`);
         // Последняя свеча тикнула — обновить цену в шапке и легенду
         refreshChartReadouts();
@@ -3285,7 +3292,7 @@
       // hasMore: если источник что-то вернул — вероятно, есть и ещё старше
       chartInstance.applyMoreData(older, older.length > 0);
       if (older.length) {
-        setStatus(`График ${ticker} · свечей: ${chartInstance.getDataList().length} · `
+        setStatus(`График ${shownTicker(ticker)} · свечей: ${chartInstance.getDataList().length} · `
           + `${sourceNote(ticker)} · +${older.length} свечей истории`);
         // Догрузились старые бары — сделки, раньше стоявшие вне истории,
         // теперь на своих местах (кеш журнала свежий, перерисовка дешёвая)
@@ -3482,7 +3489,7 @@
             : `автообновление каждые ${moexPollPeriod() / 1000} с`;
       // note бэкенда — деградация: источник недоступен, отдаём накопленную
       // историю (может быть устаревшей). Показываем предупреждением.
-      const base = `График ${ticker} · свечей: ${klineData.length} · ${sourceNote(ticker)} · ${liveNote}`;
+      const base = `График ${shownTicker(ticker)} · свечей: ${klineData.length} · ${sourceNote(ticker)} · ${liveNote}`;
       if (data.note) setStatus(`⚠ ${data.note} — ${base}`, false, true);
       else setStatus(restored ? `${base} · разметка восстановлена: ${restored}` : base);
       done();

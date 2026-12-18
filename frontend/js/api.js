@@ -212,6 +212,204 @@ window.getTvLogoId = function(ticker) {
   return TV_INDEX_LOGOS[String(ticker || '').toUpperCase()] || null;
 };
 
+// === ЛОГОТИПЫ БУМАГ МОСБИРЖИ (TradingView, по тикеру) ===
+// favicon сайта эмитента (getCompanyDomain -> Google s2) у российских бумаг
+// оказался ненадёжен: словарь доменов конечен, а для части доменов из него
+// Google больше не отдаёт иконку (GAZP, VTBR, NLMK, MAGN, FLOT... — в строке
+// серый «глобус» 16x16 вместо логотипа). Поэтому бумаги доски TQBR идут по
+// символ-логотипам TradingView — тот же CDN, что у индексов и фьючерсов выше.
+// Ключ — тикер MOEX без префикса ('MOEX:GAZP' -> 'GAZP'),
+// значение — logoid ('<путь>/<имя>' без расширения; у привилегированных акций
+// логотип эмитента тот же). Словарь сверен 2026-12-18 с поиском символов
+// TradingView по всей доске TQBR: поле logo.logoid ответа
+// symbol-search.tradingview.com/symbol_search/v3/?text=<тикер>&exchange=RUS&
+// search_type=stocks (запрос с заголовком Origin: https://www.tradingview.com,
+// иначе 403). Логотип есть у 260 бумаг из 513; у остальных (фонды денежного
+// рынка, ETF, РДР) его в TradingView нет — для них остаётся прежняя цепочка
+// (словарь доменов -> заглушка). Новые листинги в словарь добавляются вручную.
+const TV_MOEX_LOGOS = {
+    'ABIO': 'human-stem-cells', 'ABRD': 'abrau-durso', 'AFKS': 'sistema-pjsfc', 'AFLT': 'aeroflot',
+    'AKRN': 'acron', 'ALRS': 'alrosa', 'AMEZ': 'amet', 'APRI': 'apri', 'APTK': 'pharmacy-chain-36',
+    'AQUA': 'russian-aquacultur', 'ARSA': 'arsagera-asset-mgm', 'ASSB': 'astrakhan-power-sa',
+    'ASTR': 'astra-group', 'AVAN': 'avangard-jsb', 'BANE': 'bashneft', 'BANEP': 'bashneft',
+    'BAZA': 'gc-basis', 'BELU': 'beluga-group', 'BISVP': 'bashinformsvyaz', 'BLNG': 'belon',
+    'BRZL': 'buryatzoloto', 'BSPB': 'bank-saint-petersburg', 'BSPBP': 'bank-saint-petersburg',
+    'BTBR': 'b2b-rts', 'CARM': 'stg', 'CBOM': 'credit-bank-of-moscow', 'CHGZ': 'rn-western-siberia',
+    'CHKZ': 'chelyabinsk-forge-and', 'CHMF': 'severstal', 'CHMK': 'chelyabinsk-met-pl', 'CNRU': 'cian',
+    'CNTL': 'central-telegraph', 'CNTLP': 'central-telegraph', 'DATA': 'arenadata-group',
+    'DELI': 'delimobil', 'DIAS': 'diasoft', 'DIOD': 'diod', 'DOMRF': 'pjsc-domrf',
+    'DVEC': 'far-eastern-energy', 'DZRD': 'donskoy-factory-of', 'DZRDP': 'donskoy-factory-of',
+    'EELT': 'european-eltech', 'ELFV': 'enel', 'ELMT': 'element', 'ENPG': 'en-plus-group',
+    'ETLN': 'etalon', 'EUTR': 'evrotrans', 'FEES': 'fsk-ees', 'FESH': 'far-eastern-shipping',
+    'FIXR': 'fix-price-pjsc', 'FLOT': 'pao-sovcomflot', 'GAZA': 'gaz-public-joint',
+    'GAZAP': 'gaz-public-joint', 'GAZC': 'gazkon-ao', 'GAZP': 'gazprom', 'GAZS': 'gaz-servis-ao',
+    'GAZT': 'gaz-tek-pao-ao', 'GCHE': 'cherkizovo-group', 'GECO': 'genetico',
+    'GEMA': 'intl-med-cntr-of-b', 'GEMC': 'ipjsc', 'GLRX': 'pjsc-glorax', 'GMKN': 'norilsk',
+    'GTRK': 'globaltruck-mgmt', 'HEAD': 'headhunter', 'HIMCP': 'khimprom', 'HNFG': 'henderson',
+    'HYDR': 'rushydro', 'IGST': 'izhstal-pao-pubic', 'IGSTP': 'izhstal-pao-pubic',
+    'INCB': 'incab-holding', 'IRAO': 'inter-rao-ues', 'IRKT': 'irkut-corporation', 'IVAT': 'pjsc-iva',
+    'JNOS': 'slavneft-yaroslavn', 'JNOSP': 'slavneft-yaroslavn', 'KAZT': 'kuibyshevazot',
+    'KAZTP': 'kuibyshevazot', 'KBSB': 'tns-energo-kuban', 'KCHE': 'kamchatskenergo-p',
+    'KCHEP': 'kamchatskenergo-p', 'KFBA': 'ingrad', 'KGKC': 'kurgan-generation',
+    'KGKCP': 'kurgan-generation', 'KLSB': 'kaluga-power-sale', 'KLVZ': 'klvz-kristall', 'KMAZ': 'kamaz',
+    'KMEZ': 'kovrov-mechanical', 'KOGK': 'korshynov-mining', 'KRKN': 'saratov-oil-refine',
+    'KRKNP': 'saratov-oil-refine', 'KRKOP': 'krasny-kotelshchik', 'KROT': 'krasnyj-octyabr',
+    'KROTP': 'krasnyj-octyabr', 'KRSB': 'krasnoyarskenergos', 'KRSBP': 'krasnoyarskenergos',
+    'KUZB': 'kuznetsky-bank-pub', 'KZOS': 'organichesky-sinte', 'KZOSP': 'organichesky-sinte',
+    'LEAS': 'europlan', 'LENT': 'lenta', 'LIFE': 'pharmsynthez', 'LKOH': 'lukoil', 'LMBZ': 'lambumiz',
+    'LPSB': 'lipetsk-power-sale', 'LSNG': 'rosseti', 'LSNGP': 'rosseti', 'LSRG': 'lsr-group',
+    'LVHK': 'levenhuk-inc', 'MAGE': 'magadanenergo', 'MAGEP': 'magadanenergo', 'MAGN': 'magnitogorsk',
+    'MBNK': 'mtsbank', 'MDMG': 'md-medical-ipjsc', 'MFGS': 'slavneft-megionnef',
+    'MFGSP': 'slavneft-megionnef', 'MGKL': 'mgkl', 'MGNT': 'magnit', 'MGNZ': 'solikamsk-magnesiu',
+    'MGTS': 'moscow-city-teleph', 'MGTSP': 'moscow-city-teleph', 'MISB': 'tns-energo-mari-el',
+    'MISBP': 'tns-energo-mari-el', 'MOEX': 'moscow-exchange', 'MRKC': 'rosseti', 'MRKK': 'rosseti',
+    'MRKP': 'rosseti', 'MRKS': 'rosseti', 'MRKU': 'idgc-of-urals-jsc', 'MRKV': 'rosseti',
+    'MRKY': 'rosseti', 'MRKZ': 'rosseti', 'MRSB': 'mordovia-energy-re', 'MSNG': 'mosenergo',
+    'MSRS': 'rosseti', 'MSTT': 'mostotrest', 'MTLR': 'mechel', 'MTLRP': 'mechel', 'MTSS': 'mts',
+    'MVID': 'm-video', 'NAUK': 'npo-nauka', 'NFAZ': 'nefaz-ptc', 'NKHP': 'novorossiysk-grain',
+    'NKNC': 'nizhnekamskneftekhim', 'NKNCP': 'nizhnekamskneftekhim', 'NKSH': 'nizhnekamskshina-c',
+    'NLMK': 'novolipetsk', 'NMTP': 'novorossiysk-comme', 'NNSB': 'tns-energo-nn',
+    'NNSBP': 'tns-energo-nn', 'NSVZ': 'nauka-telecom', 'NVTK': 'novatek', 'OGKB': 'ogk-2',
+    'OKEY': 'o-key-sa', 'OMZZP': 'united-heavy-mach', 'OZON': 'ozon', 'OZPH': 'ozon-pharmaceuticals',
+    'PAZA': 'pavlovo-bus', 'PHOR': 'phosagro', 'PIKK': 'pik-group', 'PLZL': 'polyus',
+    'PMSB': 'perm-energy-supply', 'PMSBP': 'perm-energy-supply', 'POSI': 'positive-gp',
+    'PRFN': 'chelyabinsk-plant', 'PRMB': 'primorye-comm-bank', 'PRMD': 'promomed', 'RAGR': 'rusagro',
+    'RASP': 'raspadskaya', 'RBCM': 'rbc', 'RDRB': 'rosdorbank', 'RENI': 'renaissance-insura',
+    'RGSS': 'rosgosstrakh-ins', 'RKKE': 'energia-rocket-and', 'RNFT': 'russneft', 'ROLO': 'rusolovo',
+    'ROSN': 'rosneft', 'ROST': 'rosinter-restauran', 'RTGZ': 'gazprom', 'RTKM': 'rostelecom',
+    'RTKMP': 'rostelecom', 'RTSB': 'tns-energo-rostov', 'RTSBP': 'tns-energo-rostov', 'RUAL': 'rusal',
+    'RUSI': 'investment-co-ic', 'RZSB': 'ryazanenergosbyt', 'SAGO': 'samaraenergo',
+    'SAGOP': 'samaraenergo', 'SARE': 'saratovenergo', 'SAREP': 'saratovenergo', 'SBER': 'sberbank',
+    'SBERP': 'sberbank', 'SELG': 'seligdar', 'SFIN': 'sfi', 'SGZH': 'segezha-group', 'SIBN': 'gazprom',
+    'SLEN': 'sakhalinenergo', 'SMLT': 'samolet-group', 'SNGS': 'surgutneftegas',
+    'SNGSP': 'surgutneftegas', 'SOFL': 'softline', 'SPBE': 'spb', 'STSB': 'stavropolenergosby',
+    'STSBP': 'stavropolenergosby', 'SVAV': 'sollers-auto', 'SVCB': 'sovcombank',
+    'SVET': 'svetofor-group', 'SVETP': 'svetofor-group', 'T': 'tcs-group-holding',
+    'TASB': 'tambov-power-suppl', 'TASBP': 'tambov-power-suppl', 'TATN': 'tatneft', 'TATNP': 'tatneft',
+    'TGKA': 'tgc-1', 'TGKB': 'territorial-gener', 'TGKBP': 'territorial-gener', 'TGKN': 'tgc-14',
+    'TNSE': 'tns-energo-public', 'TORS': 'tomsk-distribution', 'TORSP': 'tomsk-distribution',
+    'TRMK': 'tmk-pao', 'TRNFP': 'transneft', 'TTLK': 'tattelecom', 'TUZA': 'tuimazinskiy-zavod',
+    'UGLD': 'ugc', 'UKUZ': 'southern-kuzbass-c', 'UNAC': 'united-aircraft-co',
+    'UNKL': 'southern-urals-nic', 'UPRO': 'unipro', 'URKZ': 'urals-stampings', 'USBN': 'bank-uralsib',
+    'UTAR': 'utair-aviation', 'UWGN': 'united-wagon-company', 'VEON-RX': 'veon',
+    'VGSB': 'volgogradenergosby', 'VGSBP': 'volgogradenergosby', 'VJGZ': 'nnk-varyogannefteg',
+    'VJGZP': 'nnk-varyogannefteg', 'VKCO': 'mail-ru-group', 'VLHZ': 'vladimir-chemical',
+    'VRSB': 'tns-energo-voronez', 'VRSBP': 'tns-energo-voronez', 'VSEH': 'viru', 'VSMO': 'vsmpo-avisma',
+    'VSYD': 'vyborg-shipyard-p', 'VSYDP': 'vyborg-shipyard-p', 'VTBR': 'vtbr',
+    'WTCM': 'world-trade-center', 'WTCMP': 'world-trade-center', 'WUSH': 'whoosh',
+    'X5': 'x5-corporate-center', 'YAKG': 'yakutsk-fuel-and-ene', 'YDEX': 'yandex',
+    'YKEN': 'yakutskenergo', 'YKENP': 'yakutskenergo', 'YRSB': 'tns-energo-yarosav',
+    'YRSBP': 'tns-energo-yarosav', 'ZAYM': 'zaymer', 'ZILL': 'likhachov-plant-pj', 'ZVEZ': 'zvezda',
+};
+
+window.getTvStockLogoId = function(ticker) {
+  return TV_MOEX_LOGOS[String(ticker || '').toUpperCase()] || null;
+};
+
+// === ЧИТАЕМЫЕ НАЗВАНИЯ USIDX (индексы/форекс/фьючерсы Yahoo) ===
+// Внутренние коды Yahoo ('^GSPC', 'RUB=X', 'GC=F', 'DX-Y.NYB') в списке
+// нечитаемы — TradingView те же инструменты показывает как SPX, USDRUB,
+// GC1!, DXY. Словарь = сверка 2026-12-18 с поиском символов TradingView
+// (symbol-search.tradingview.com/symbol_search/v3, как у логотипов Мосбиржи
+// выше): label — тикер в основном листинге TV, name — описание TV (тултип
+// строки). Ключ — Yahoo-тикер без префикса; использование ТОЛЬКО для
+// отображения (строки списка, меню, статусы графика): данные, свечи и
+// виджет TradingView резолвятся по сырому тикеру (tvSymbol из каталога
+// бэкенда, см. usidxTvSymbolOf) и от этого словаря не зависят.
+const USIDX_DISPLAY = {
+    '000001.SS': { label: '000001', name: 'SSE Composite Index' },
+    '399001.SZ': { label: '399001', name: 'Shenzhen Component Index' },
+    'AUDUSD=X': { label: 'AUDUSD', name: 'AUD/USD' },
+    'BZ=F': { label: 'BZ1!', name: 'Brent Crude Oil Futures' },
+    'CC=F': { label: 'CC1!', name: 'Cocoa Futures' },
+    'CL=F': { label: 'CL1!', name: 'Crude Oil Futures' },
+    'CT=F': { label: 'CT1!', name: 'Cotton No. 2 Futures' },
+    'DX-Y.NYB': { label: 'DXY', name: 'US Dollar Index' },
+    'ES=F': { label: 'ES1!', name: 'E-mini S&P 500 Futures' },
+    'EURRUB=X': { label: 'EURRUB', name: 'EUR/RUB' }, 'EURUSD=X': { label: 'EURUSD', name: 'EUR/USD' },
+    'GBPRUB=X': { label: 'GBPRUB', name: 'GBP/RUB' }, 'GBPUSD=X': { label: 'GBPUSD', name: 'GBP/USD' },
+    'GC=F': { label: 'GC1!', name: 'Gold Futures' },
+    'GF=F': { label: 'GF1!', name: 'Feeder Cattle Futures' },
+    'HE=F': { label: 'HE1!', name: 'Lean Hog Futures' },
+    'HG=F': { label: 'HG1!', name: 'Copper Futures' },
+    'HO=F': { label: 'HO1!', name: 'NY Harbor ULSD Futures' },
+    'KC=F': { label: 'KC1!', name: 'Coffee C Futures' },
+    'LE=F': { label: 'LE1!', name: 'Live Cattle Futures' },
+    'NG=F': { label: 'NG1!', name: 'Henry Hub Natural Gas Futures' },
+    'NKD=F': { label: 'NKD1!', name: 'Nikkei (USD) Futures' },
+    'NQ=F': { label: 'NQ1!', name: 'E-mini Nasdaq-100 Futures' },
+    'NZDUSD=X': { label: 'NZDUSD', name: 'NZD/USD' },
+    'OJ=F': { label: 'OJ1!', name: 'Orange Juice Futures' },
+    'PA=F': { label: 'PA1!', name: 'Palladium Futures' },
+    'PL=F': { label: 'PL1!', name: 'Platinum Futures' },
+    'RB=F': { label: 'RB1!', name: 'RBOB Gasoline Futures' },
+    'RTY=F': { label: 'RTY1!', name: 'E-mini Russell 2000 Futures' },
+    'RUB=X': { label: 'USDRUB', name: 'USD/RUB' }, 'RUBUSD=X': { label: 'RUBUSD', name: 'RUB/USD' },
+    'SB=F': { label: 'SB1!', name: 'Sugar No. 11 Futures' },
+    'SI=F': { label: 'SI1!', name: 'Silver Futures' }, 'USDAED=X': { label: 'USDAED', name: 'USD/AED' },
+    'USDBRL=X': { label: 'USDBRL', name: 'USD/BRL' }, 'USDCAD=X': { label: 'USDCAD', name: 'USD/CAD' },
+    'USDCHF=X': { label: 'USDCHF', name: 'USD/CHF' }, 'USDCNY=X': { label: 'USDCNY', name: 'USD/CNY' },
+    'USDINR=X': { label: 'USDINR', name: 'USD/INR' }, 'USDJPY=X': { label: 'USDJPY', name: 'USD/JPY' },
+    'USDKRW=X': { label: 'USDKRW', name: 'USD/KRW' }, 'USDKZT=X': { label: 'USDKZT', name: 'USD/KZT' },
+    'USDMXN=X': { label: 'USDMXN', name: 'USD/MXN' }, 'USDTRY=X': { label: 'USDTRY', name: 'USD/TRY' },
+    'USDUAH=X': { label: 'USDUAH', name: 'USD/UAH' },
+    'YM=F': { label: 'YM1!', name: 'E-mini Dow Jones Futures' },
+    'ZB=F': { label: 'ZB1!', name: 'U.S. Treasury Bond Futures' },
+    'ZC=F': { label: 'ZC1!', name: 'Corn Futures' },
+    'ZF=F': { label: 'ZF1!', name: '5-Year T-Note Futures' },
+    'ZL=F': { label: 'ZL1!', name: 'Soybean Oil Futures' },
+    'ZM=F': { label: 'ZM1!', name: 'Soybean Meal Futures' },
+    'ZN=F': { label: 'ZN1!', name: '10-Year T-Note Futures' },
+    'ZQ=F': { label: 'ZQ1!', name: '30 Day Federal Funds Futures' },
+    'ZS=F': { label: 'ZS1!', name: 'Soybean Futures' },
+    'ZT=F': { label: 'ZT1!', name: '2-Year T-Note Futures' },
+    'ZW=F': { label: 'ZW1!', name: 'Chicago SRW Wheat Futures' },
+    '^AEX': { label: 'AEX', name: 'AEX-Index' },
+    '^ATX': { label: 'ATX', name: 'Austrian Traded Index' },
+    '^AXJO': { label: 'XJO', name: 'S&P/ASX 200 Index' },
+    '^BSESN': { label: 'SENSEX', name: 'S&P BSE SENSEX' },
+    '^BVSP': { label: 'IBOV', name: 'Ibovespa Index' },
+    '^DJI': { label: 'DJI', name: 'Dow Jones Industrial Average' },
+    '^DJT': { label: 'DJT', name: 'Dow Jones Transportation Average' },
+    '^FCHI': { label: 'PX1', name: 'CAC 40 Index' }, '^FTSE': { label: 'UKX', name: 'FTSE 100' },
+    '^FVX': { label: 'FVX', name: 'CBOE 5-Year Treasury Yield' },
+    '^GDAXI': { label: 'DAX', name: 'DAX Index' }, '^GSPC': { label: 'SPX', name: 'S&P 500 Index' },
+    '^GSPTSE': { label: 'TSX', name: 'S&P/TSX Composite Index' },
+    '^HSI': { label: 'HSI', name: 'Hang Seng Index' }, '^IBEX': { label: 'IBEX35', name: 'IBEX 35' },
+    '^IRX': { label: 'IRX', name: '13-Week Treasury Bill Yield' },
+    '^IXIC': { label: 'IXIC', name: 'NASDAQ Composite Index' },
+    '^KS11': { label: 'KOSPI', name: 'KOSPI Composite Index' },
+    '^N225': { label: 'NI225', name: 'Japan 225 Index' },
+    '^NDX': { label: 'NDX', name: 'NASDAQ-100 Index' },
+    '^NYA': { label: 'NYA', name: 'NYSE Composite Index' },
+    '^NYFANG': { label: 'NYFANG', name: 'NYSE FANG+ Index' },
+    '^NZ50': { label: 'NZ50G', name: 'S&P/NZX 50 Gross Index' },
+    '^OEX': { label: 'OEX', name: 'S&P 100' },
+    '^OMX': { label: 'OMXS30', name: 'OMX Stockholm 30 Index' },
+    '^RUT': { label: 'RUT', name: 'Russell 2000' },
+    '^SSMI': { label: 'SMI', name: 'Swiss Market Index' },
+    '^STOXX50E': { label: 'SX5E', name: 'Euro Stoxx 50' },
+    '^TA125.TA': { label: 'TA125', name: 'TA-125 Index' },
+    '^TNX': { label: 'TNX', name: 'CBOE 10-Year Treasury Yield' },
+    '^TYX': { label: 'TYX', name: 'CBOE 30-Year Treasury Yield' },
+    '^VIX': { label: 'VIX', name: 'CBOE Volatility Index' },
+    '^VIX3M': { label: 'VIX3M', name: 'CBOE S&P 500 3-Month Volatility Index' },
+    '^VIX9D': { label: 'VIX9D', name: 'CBOE S&P 500 9-Day Volatility Index' },
+    '^XAX': { label: 'XAX', name: 'NYSE American Composite Index' },
+};
+
+// {label, name} читаемого названия USIDX-тикера или null (MOEX/US/крипта)
+window.getUsidxDisplay = function(ticker) {
+  return USIDX_DISPLAY[String(ticker || '').toUpperCase()] || null;
+};
+
+// Подпись тикера для UI: читаемое название USIDX или тикер как есть
+window.displayTicker = function(symbol) {
+  const t = String(symbol || '').toUpperCase().replace(/^USIDX:/, '');
+  const d = USIDX_DISPLAY[t];
+  return d ? d.label : t;
+};
+
 // Валютная пара Yahoo ('=X') -> пара флагов TradingView (logoid + logoid2):
 // базовая валюта — во весь круг, валюта котировки — меньшим кругом.
 // 'RUB=X' — Yahoo-легаси: это пара USD/RUB (три буквы до '=X' — котировка).
@@ -237,9 +435,10 @@ window.getFxFlags = function(ticker) {
 
 // HTML логотипа для строки тикера/портфеля.
 // Приоритет: официальный логотип крипты (CoinGecko CDN) -> логотипы TradingView
-// (индексы/фьючерсы/валютные пары — см. getTvLogoId/getFxFlags) -> favicon сайта
-// эмитента (Google s2; для USIDX — оператор индекса/биржа/центробанк, см.
-// getCompanyDomain) -> логотип US-тикера по тикеру (FMP) -> буква-заглушка.
+// (валютные пары — getFxFlags; индексы/фьючерсы — getTvLogoId; бумаги Мосбиржи —
+// getTvStockLogoId) -> favicon сайта эмитента (Google s2; для USIDX — оператор
+// индекса/биржа/центробанк, см. getCompanyDomain) -> логотип US-тикера по тикеру
+// (FMP) -> буква-заглушка.
 window.buildLogoHtml = function(fullSymbol, baseTicker, data) {
   // Двухбуквенная заглушка (напр. «СБ» для SBER): однобуквенные fallback'и
   // выглядели шумно и повторялись у разных эмитентов. Маркеры Yahoo-символов
@@ -276,6 +475,14 @@ window.buildLogoHtml = function(fullSymbol, baseTicker, data) {
     // Индексы/фьючерсы: те же символ-логотипы, что на TradingView
     const tvId = getTvLogoId(baseTicker);
     if (tvId) url = `${TV_LOGO_BASE}${tvId}.svg`;
+  }
+  if (!url && !isUs) {
+    // Бумаги Мосбиржи: логотип TradingView по тикеру (TV_MOEX_LOGOS) — до
+    // словаря доменов: у GAZP или VTBR домен в словаре есть, но favicon Google
+    // больше не отдаёт. US-тикер с тем же написанием (AQUA на NYSE) не здесь:
+    // его логотип ниже, по тикеру FMP.
+    const stockId = window.getTvStockLogoId(baseTicker);
+    if (stockId) url = `${TV_LOGO_BASE}${stockId}.svg`;
   }
   if (!url) {
     const domain = window.getCompanyDomain(baseTicker);
