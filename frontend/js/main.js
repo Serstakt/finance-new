@@ -126,6 +126,10 @@ window.navigateTo = function(pageName) {
 
   if (pageName === 'watchlist') {
     render();
+    // Сохранённые ширины колонок могли не влезать, а нормализовать их при
+    // старте было нельзя: пока раздел скрыт (display:none), сетка не резолвит
+    // треки (см. wlFitColWidths). Теперь раздел видим — сверяем с фактом
+    if (typeof window.wlFitColWidths === 'function') window.wlFitColWidths();
     // При открытии раздела названия и тикеры списков подтягиваются из БД,
     // а не из localStorage. Флажки (избранное) и заметки — тоже из БД
     // (watchlist_items.flag_color / watchlist_items.note).
@@ -812,9 +816,187 @@ document.addEventListener('mousemove', (e) => {
     // KLineChart не следит за контейнером сам — холст догоняет тягу
     // ресайзера (debounce внутри wlChartResize)
     if (typeof window.wlChartResize === 'function') window.wlChartResize();
+    // Панель могла стать уже сохранённых ширин колонок — ужимаем их
+    if (typeof window.wlFitColWidths === 'function') window.wlFitColWidths();
   }
 });
 document.addEventListener('mouseup', () => { if (isResizing) { isResizing = false; resizer.classList.remove('active'); document.body.style.userSelect = ''; } });
+
+// === РЕСАЙЗ КОЛОНОК WATCHLIST (как в TradingView) ===
+// Разделители в шапке списка (.wl-col-resizer в index.html) перетаскиваются:
+// ширина переносится между соседними колонками, как у таблиц в TradingView/Excel
+// (тянут вправо — левая колонка растёт, правая сужается). «Тикер» — гибкая
+// колонка (minmax(0, 1fr)) и поглощает остаток панели, поэтому хранятся только
+// ширины Цена/Изм./Изм.%: при любой ширине панели правые колонки остаются
+// видимыми и ничего не обрезается. Двойной клик по разделителю — сброс всех
+// ширин к значениям из CSS.
+const WL_COL_WIDTHS_KEY = 'wl_col_widths';
+const WL_COL_WIDTH_DEFAULTS = { price: 78, change: 74, 'change-pct': 74 };
+const WL_COL_WIDTH_MIN = 40;
+const WL_COL_WIDTH_MAX = 220;
+// «Тикер» не сжимается в ноль перетаскиванием разделителя Тикер|Цена
+const WL_TICKER_WIDTH_MIN = 48;
+
+// Ёмкость сетки колонок: ширина контента шапки минус служебные колонки и
+// зазоры. Считается от контейнера, а не от resolved-треков: если сохранённые
+// ширины не влезают, «Тикер» (minmax(0, 1fr)) сжимается в 0 и треки больше
+// не показывают реальную свободную ширину панели
+function wlColCapacity() {
+  const row = document.querySelector('.column-headers');
+  if (!row) return null;
+  const cs = getComputedStyle(row);
+  if (cs.display === 'none') return null; // раздел скрыт — сетка не резолвит треки
+  const tracks = cs.gridTemplateColumns.split(' ').map(parseFloat);
+  if (tracks.length < 6 || tracks.some(Number.isNaN)) return null;
+  const gap = parseFloat(cs.columnGap) || 0;
+  const padLR = (parseFloat(cs.paddingLeft) || 0) + (parseFloat(cs.paddingRight) || 0);
+  return { tracks, capacity4: row.clientWidth - padLR - (tracks[0] + tracks[1]) - gap * (tracks.length - 1) };
+}
+
+// Фактические ширины колонок: resolved-треки сетки шапки (те же --wl-grid-cols,
+// что у строк) — замер точен при любой ширине панели, ничего не нужно хардкодить
+function wlResolvedColWidths() {
+  const cap = wlColCapacity();
+  if (!cap) return null;
+  const t = cap.tracks;
+  const widths = { ticker: t[2], price: t[3], change: t[4], 'change-pct': t[5] };
+  // «Тикер» — остаток панели: при переполнении (сохранённые ширины шире
+  // панели) track зажимается в 0 и теряет дефицит — восстанавливаем из ёмкости
+  const sum3 = widths.price + widths.change + widths['change-pct'];
+  widths.ticker = Math.max(0, cap.capacity4 - sum3);
+  return widths;
+}
+
+// Инлайн-переменные на #watchlist (w == null — сброс к значению из CSS)
+function wlApplyColWidths(widths) {
+  for (const [key, w] of Object.entries(widths)) {
+    if (w == null) watchlist.style.removeProperty(`--wl-col-${key}`);
+    else watchlist.style.setProperty(`--wl-col-${key}`, `${Math.round(w)}px`);
+  }
+}
+
+function wlLoadColWidths() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(WL_COL_WIDTHS_KEY) || '{}');
+    const widths = {};
+    for (const key of Object.keys(WL_COL_WIDTH_DEFAULTS)) {
+      const w = Number(raw[key]);
+      if (Number.isFinite(w)) widths[key] = Math.min(Math.max(w, WL_COL_WIDTH_MIN), WL_COL_WIDTH_MAX);
+    }
+    return widths;
+  } catch (e) { return {}; } // localStorage недоступен/повреждён — ширины из CSS
+}
+
+function wlSaveColWidths(widths) {
+  try {
+    const complete = { ...WL_COL_WIDTH_DEFAULTS, ...widths };
+    const untouched = Object.keys(WL_COL_WIDTH_DEFAULTS)
+      .every(key => complete[key] === WL_COL_WIDTH_DEFAULTS[key]);
+    // Все ширины дефолтные — ключ не храним: правка CSS-дефолтов доходит до пользователя
+    if (untouched) localStorage.removeItem(WL_COL_WIDTHS_KEY);
+    else localStorage.setItem(WL_COL_WIDTHS_KEY, JSON.stringify(complete));
+  } catch (e) { /* localStorage недоступен/переполнен — ширины не сохранятся */ }
+}
+
+(function initWlColumnResize() {
+  const wlColWidths = wlLoadColWidths();
+  if (Object.keys(wlColWidths).length) {
+    wlApplyColWidths(wlColWidths);
+    wlFitColWidths();
+  }
+  let drag = null; // { handle, startX, leftKey, rightKey, start }
+
+  // Панель сузили ресайзером (#resizer) — сохранённые ширины могли стать
+  // шире панели: пропорционально ужимаем их, оставляя «Тикеру» минимум.
+  // Экспортируется на window: вызывается из navigateTo (раздел скрыт на
+  // старте — сетка не резолвит треки) и из обработчика #resizer выше
+  function wlFitColWidths() {
+    const cap = wlColCapacity();
+    const keys = Object.keys(wlColWidths);
+    if (!cap || !keys.length) return;
+    const sum = keys.reduce((acc, key) => acc + wlColWidths[key], 0);
+    // Потолок суммы трёх ширин: «Тикеру» остаётся минимум
+    const maxSum = cap.capacity4 - WL_TICKER_WIDTH_MIN;
+    if (sum <= maxSum) return;
+    const scale = maxSum / sum;
+    keys.forEach(key => { wlColWidths[key] = Math.max(WL_COL_WIDTH_MIN, Math.round(wlColWidths[key] * scale)); });
+    // Флор 40px мог снова переполнить сумму — остаток снимаем с самой широкой
+    const overflow = keys.reduce((acc, key) => acc + wlColWidths[key], 0) - maxSum;
+    if (overflow > 0) {
+      const widest = keys.reduce((a, b) => wlColWidths[a] >= wlColWidths[b] ? a : b);
+      wlColWidths[widest] = Math.max(WL_COL_WIDTH_MIN, wlColWidths[widest] - overflow);
+    }
+    wlApplyColWidths(wlColWidths);
+    wlSaveColWidths(wlColWidths);
+  }
+  window.wlFitColWidths = wlFitColWidths;
+
+  document.querySelectorAll('.wl-col-resizer').forEach(handle => {
+    // Разделитель живёт внутри ячейки заголовка (клик по ней = сортировка) —
+    // перетаскивание не должно переключать сортировку
+    handle.addEventListener('click', (e) => e.stopPropagation());
+    handle.addEventListener('dblclick', (e) => {
+      e.stopPropagation();
+      e.preventDefault();
+      try { localStorage.removeItem(WL_COL_WIDTHS_KEY); } catch (err) { /* недоступен — сбросим только визуально */ }
+      for (const key of Object.keys(wlColWidths)) delete wlColWidths[key];
+      wlApplyColWidths({ price: null, change: null, 'change-pct': null });
+      log('Ширины колонок сброшены', 'info');
+    });
+    handle.addEventListener('mousedown', (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      const start = wlResolvedColWidths();
+      if (!start) return;
+      drag = {
+        handle,
+        startX: e.clientX,
+        leftKey: handle.dataset.resizeLeft,
+        rightKey: handle.dataset.resizeRight,
+        start,
+      };
+      handle.classList.add('dragging');
+      document.body.style.userSelect = 'none';
+    });
+  });
+
+  document.addEventListener('mousemove', (e) => {
+    if (!drag) return;
+    const delta = e.clientX - drag.startX;
+    const { leftKey, rightKey, start } = drag;
+    const clampCol = (w) => Math.min(Math.max(w, WL_COL_WIDTH_MIN), WL_COL_WIDTH_MAX);
+    // Перетаскивание вправо: левая колонка растёт, правая сужается.
+    // Если слева «Тикер» — он не хранится (minmax(0, 1fr), остаток панели):
+    // его прирост равен тому, что отдала правая колонка, а при потягивании
+    // влево сам сжимается — оставляем ему минимум
+    if (leftKey === 'ticker') {
+      wlColWidths[rightKey] = Math.min(
+        clampCol(start[rightKey] - delta),
+        start[rightKey] + start.ticker - WL_TICKER_WIDTH_MIN,
+      );
+    } else {
+      let newLeft = clampCol(start[leftKey] + delta);
+      let newRight = clampCol(start[rightKey] - delta);
+      // Clamp по минимуму ломает консервацию: если правая не может отдать
+      // столько, сколько тянут (упёрлась в 40px), разница ушла бы из
+      // «Тикера». Ограничиваем прирост левой свободным бюджетом панели
+      const budget = Math.max(0, start.ticker - WL_TICKER_WIDTH_MIN);
+      const shrink = start[rightKey] - newRight; // сколько правая реально отдала
+      newLeft = Math.min(newLeft, start[leftKey] + Math.max(0, budget + shrink));
+      wlColWidths[leftKey] = newLeft;
+      wlColWidths[rightKey] = newRight;
+    }
+    wlApplyColWidths(wlColWidths);
+  });
+
+  document.addEventListener('mouseup', () => {
+    if (!drag) return;
+    drag.handle.classList.remove('dragging');
+    drag = null;
+    document.body.style.userSelect = '';
+    wlSaveColWidths(wlColWidths);
+  });
+})();
 
 function hideWatchlist() {
   watchlist.classList.add('hidden'); resizer.classList.add('hidden'); document.getElementById('show-watchlist-btn').classList.add('visible');
