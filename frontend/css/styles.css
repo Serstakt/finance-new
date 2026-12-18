@@ -460,7 +460,7 @@ body {
   /* Цена/Изм./Изм.% — с запасом под самые широкие значения списка «Индексы»
      (замер: цена 66px «27 359,02», изм. 69px «+1 106,34», изм.% 67px «-14,55%»):
      раньше «Изм.» переполняло свою колонку и значения липли друг к другу */
-  --wl-grid-cols: 20px 22px minmax(0, 1fr) 78px 74px 74px 24px;
+  --wl-grid-cols: 20px 22px minmax(0, 1fr) 78px 74px 74px;
   --wl-grid-gap: 6px;
 }
 .wl-row-grid {
@@ -468,6 +468,13 @@ body {
   grid-template-columns: var(--wl-grid-cols);
   column-gap: var(--wl-grid-gap);
   align-items: center;
+}
+/* Разделам 7-я колонка (24px) нужна по-прежнему — там кнопка «⋯» раздела.
+   У строк тикеров и заголовков колонок её нет: корзина стала оверлеем у
+   правого края (см. .ticker-remove), поэтому «Изм.%» прижата к правому
+   краю строки, как в TradingView, и заголовки с строками соосны */
+.section-header.wl-row-grid {
+  grid-template-columns: var(--wl-grid-cols) 24px;
 }
 
 /* --- Заголовки колонок --- */
@@ -601,6 +608,8 @@ body {
 .ticker-item {
   padding: 5px 8px; cursor: pointer; font-size: 12px; transition: background 0.15s;
   border-bottom: 1px solid var(--border); min-height: 34px;
+  /* точка отсчёта для оверлея корзины (.ticker-remove) */
+  position: relative;
 }
 .ticker-item:hover { background: var(--surface-2); }
 /* Активная строка: подложка + inset-полоса слева — БЕЗ border-left/padding-костыля,
@@ -755,16 +764,42 @@ body {
   100% { color: var(--text); }
 }
 /* Кнопка удаления строки → контекстное меню «⋯»: деструктивные действия
-   (удалить/переименовать заметку) больше не выполняются одним кликом по «×» */
+   (удалить/переименовать заметку) больше не выполняются одним кликом по «×»
+   Корзина — как в TradingView: скрытый оверлей у ПРАВОГО КРАЯ строки,
+   поверх колонки «Изм.%» (позиция абсолютная — сетку не раздвигает);
+   появляется при наведении на строку, исчезает, когда курсор ушёл.
+   Непрозрачная плашка цвета фона строки закрывает бейдж «Изм.%» под собой */
 .ticker-remove {
-  color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1; opacity: 0;
-  transition: opacity 0.15s; display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; margin: -2px 0; border-radius: 4px; user-select: none;
+  color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
+  transition: opacity 0.15s, visibility 0.15s;
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 24px; height: 24px; border-radius: 4px; user-select: none;
+  position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
+  background: var(--surface-2); z-index: 2;
+  opacity: 0; visibility: hidden; pointer-events: none;
 }
-.ticker-item:hover .ticker-remove { opacity: 1; }
-.ticker-remove:hover { color: var(--danger); background: color-mix(in srgb, var(--danger) 12%, transparent); }
+.ticker-item:hover .ticker-remove,
+.ticker-item:focus-visible .ticker-remove {
+  opacity: 1; visibility: visible; pointer-events: auto;
+}
+/* Ховер самой корзины: остаётся серой, но чуть насыщенней — иконка темнее
+   и плашка на тон сильнее (та же пара, что у «⋯»/«свернуть» раздела),
+   разница с обычным состоянием видна, красный не используется */
+.ticker-remove:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
 /* Иконка корзины внутри кнопки удаления */
 .ticker-remove svg { width: 15px; height: 15px; display: block; }
+/* Тач: hover нет — оверлей навсегда скрыт бы и оставил удаление недоступным.
+   Возвращаем корзину в поток отдельной колонкой (прежняя раскладка), видимой */
+@media (hover: none) {
+  .ticker-item.wl-row-grid { grid-template-columns: var(--wl-grid-cols) 24px; }
+  .ticker-remove {
+    position: static; transform: none; background: none;
+    opacity: 1; visibility: visible; pointer-events: auto;
+  }
+}
 
 /* Кнопка «⋯» контекстного меню раздела (переименовать/свернуть/удалить) */
 .section-menu-btn {

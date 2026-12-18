@@ -826,33 +826,38 @@ window.MORE_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" f
 // запасной путь).
 window.rowMenuItems = function(sym) {
   const baseTicker = sym.split(':').length > 1 ? sym.split(':')[1] : sym;
+  // Читаемое название USIDX для подписей меню ('^GSPC' -> 'SPX') — URL не
+  // меняется: TradingView открывается по tvSymbol, smart-lab по Yahoo-тикету
+  const disp = typeof window.getUsidxDisplay === 'function'
+    ? window.getUsidxDisplay(baseTicker) : null;
+  const rowTicker = disp ? disp.label : baseTicker;
   const items = [];
   // Для NYSE/NASDAQ (US:) и USIDX (индексы/форекс/фьючерсы Yahoo) ссылка
   // на TradingView (smart-lab знает только бумаги Мосбиржи); TradingView
   // резолвит голый US-тикер в нужную биржу, USIDX требует полного кода TV
   // ('^GSPC' -> 'SP:SPX' из памяти, см. rememberUsidxTvSymbol в api.js).
   if (sym.startsWith('US:')) {
-    items.push({ label: `Открыть ${baseTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/symbols/${baseTicker}/`, '_blank', 'noopener') });
+    items.push({ label: `Открыть ${rowTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/symbols/${baseTicker}/`, '_blank', 'noopener') });
   } else if (sym.startsWith('USIDX:')) {
     const tv = (typeof window.usidxTvSymbolOf === 'function'
       && window.usidxTvSymbolOf(sym)) || null;
     if (tv) {
       // URL TradingView использует тире вместо двоеточия (/symbols/SP-SPX/)
       const tvUrl = tv.replace(':', '-');
-      items.push({ label: `Открыть ${baseTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/symbols/${encodeURIComponent(tvUrl)}/`, '_blank', 'noopener') });
+      items.push({ label: `Открыть ${rowTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/symbols/${encodeURIComponent(tvUrl)}/`, '_blank', 'noopener') });
     } else {
       // Кода TV ещё нет (не доехали подсказки/свечи) — ссылки не даём:
       // smart-lab по '^GSPC' всё равно пуст
-      items.push({ label: `Открыть ${baseTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/chart/`, '_blank', 'noopener') });
+      items.push({ label: `Открыть ${rowTicker} на TradingView`, action: () => window.open(`https://www.tradingview.com/chart/`, '_blank', 'noopener') });
     }
   } else {
-    items.push({ label: `Открыть ${baseTicker} на Smart-Lab`, action: () => window.open(`https://smart-lab.ru/forum/${baseTicker}/`, '_blank', 'noopener') });
+    items.push({ label: `Открыть ${rowTicker} на Smart-Lab`, action: () => window.open(`https://smart-lab.ru/forum/${baseTicker}/`, '_blank', 'noopener') });
   }
   // Отчетность ведётся только по бумагам Мосбиржи (крипта, акции США и
   // индексы/форекс/фьючерсы Yahoo в раздел не попадают — см.
   // canonical_symbol в report_metrics_service).
   if (!sym.startsWith('BINANCE:') && !sym.startsWith('US:') && !sym.startsWith('USIDX:')) {
-    items.push({ label: `Перейти в отчетность ${baseTicker}`, action: () => openReportsForTicker(sym) });
+    items.push({ label: `Перейти в отчетность ${rowTicker}`, action: () => openReportsForTicker(sym) });
   }
   items.push(
     { label: 'Перейти в заметки', action: () => {
@@ -891,7 +896,9 @@ window.removeTickerFromList = async function(sym) {
   render();
   await removeTickerFromDb(listId, sym); // удаляем из БД
   const baseTicker = sym.split(':').pop() || sym;
-  showToast(`Удалён ${baseTicker}`, 'info', window.UNDO_TOAST_DURATION, {
+  const disp = typeof window.getUsidxDisplay === 'function'
+    ? window.getUsidxDisplay(baseTicker) : null;
+  showToast(`Удалён ${disp ? disp.label : baseTicker}`, 'info', window.UNDO_TOAST_DURATION, {
     label: 'Отменить',
     onClick: async () => {
       const list = appState.lists[listId];
@@ -922,6 +929,11 @@ window.buildRowElement = function(sym) {
   const safeId = sym.replace(/[^a-zA-Z0-9]/g, '_');
   const parts = sym.split(':');
   const baseTicker = parts.length > 1 ? parts[1] : sym;
+  // Читаемое название USIDX ('^GSPC' -> 'SPX', 'GC=F' -> 'GC1!') — только
+  // подпись строки и тултип; href/данные остаются на Yahoo-тикере
+  const disp = typeof window.getUsidxDisplay === 'function'
+    ? window.getUsidxDisplay(baseTicker) : null;
+  const rowTicker = disp ? disp.label : baseTicker;
   const smartLabUrl = `https://smart-lab.ru/forum/${baseTicker}/`;
 
   div.innerHTML = `
@@ -933,12 +945,12 @@ window.buildRowElement = function(sym) {
     </div>
     <div class="ticker-logo-container"></div>
     <div class="ticker-info">
-      <a href="${smartLabUrl}" target="_blank" rel="noopener noreferrer" class="ticker-symbol-link" title="Открыть ${escapeHtml(baseTicker)} на Smart-Lab" onclick="event.stopPropagation();">${escapeHtml(baseTicker)}</a>
+      <a href="${smartLabUrl}" target="_blank" rel="noopener noreferrer" class="ticker-symbol-link" title="${disp ? `${escapeHtml(disp.name)} · ${escapeHtml(baseTicker)}` : `Открыть ${escapeHtml(baseTicker)} на Smart-Lab`}" onclick="event.stopPropagation();">${escapeHtml(rowTicker)}</a>
     </div>
     <div class="ticker-price" id="price-${safeId}"><div class="skeleton skeleton-price"></div></div>
     <div class="ticker-change" id="change-val-${safeId}"><div class="skeleton skeleton-change"></div></div>
     <div class="ticker-change-percent" id="change-pct-${safeId}"><div class="skeleton skeleton-change-pct"></div></div>
-    <span class="ticker-remove" data-symbol="${escapeHtml(sym)}" title="Удалить из списка" aria-label="Удалить ${escapeHtml(baseTicker)} из списка">${TRASH_SVG}</span>`;
+    <span class="ticker-remove" data-symbol="${escapeHtml(sym)}" title="Удалить из списка" aria-label="Удалить ${escapeHtml(rowTicker)} из списка">${TRASH_SVG}</span>`;
 
   // Выбор тикера — общий путь для клика и Enter/Space (P11). Раньше логика
   // жила только в click-обработчике: с клавиатуры строка не выбиралась вовсе.
