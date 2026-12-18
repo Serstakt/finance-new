@@ -440,9 +440,6 @@ body {
 .list-option[draggable="true"]:active { cursor: grabbing; }
 .list-option.dragging { opacity: 0.45; }
 
-#auto-refresh-indicator { color: var(--muted); font-size: 10px; font-weight: 400; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
-#auto-refresh-indicator .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); animation: pulse 2s infinite; }
-
 /* ==========================================================================
    7. 📊 СЕТКА СТРОК WATCHLIST (ОБЩИЕ КОЛОНКИ ДЛЯ ЗАГОЛОВКОВ И СТРОК)
    Единый grid для заголовков колонок, строк тикеров и заголовков разделов:
@@ -459,8 +456,11 @@ body {
 #watchlist {
   /* Цена/Изм./Изм.% — с запасом под самые широкие значения списка «Индексы»
      (замер: цена 66px «27 359,02», изм. 69px «+1 106,34», изм.% 67px «-14,55%»):
-     раньше «Изм.» переполняло свою колонку и значения липли друг к другу */
-  --wl-grid-cols: 20px 22px minmax(0, 1fr) 78px 74px 74px;
+     раньше «Изм.» переполняло свою колонку и значения липли друг к другу.
+     Эти три ширины перезаписываются инлайн-переменными при ресайзе колонок
+     (initWlColumnResize в main.js, выбор — в localStorage); «Тикер» остаётся
+     гибкой (1fr) и поглощает разницу, поэтому ничего не обрезается */
+  --wl-grid-cols: 20px 22px minmax(0, 1fr) var(--wl-col-price, 78px) var(--wl-col-change, 74px) var(--wl-col-change-pct, 74px);
   --wl-grid-gap: 6px;
 }
 .wl-row-grid {
@@ -510,6 +510,28 @@ body {
 .col-price, .col-change, .col-change-pct { justify-self: end; }
 /* выравнивание данных под заголовками: правый край цены/изменений = правый край заголовка */
 .ticker-price, .ticker-change, .ticker-change-percent { justify-self: end; }
+
+/* --- Ресайз колонок шапки (как в TradingView) ---
+   Разделители между колонками перетаскиваются: ширина переносится между
+   соседними колонками (initWlColumnResize в main.js). Ячейка заголовка
+   растягивается на всю grid-колонку, чтобы разделитель стоял ровно на её
+   границе, а не сразу после текста подписи (у строк выравнивание не меняется) */
+.column-headers .column-header { position: relative; justify-self: stretch; display: flex; }
+.column-headers .col-ticker { justify-content: flex-start; }
+.column-headers .col-price, .column-headers .col-change, .column-headers .col-change-pct { justify-content: flex-end; }
+/* Ручка-разделитель: невидимая зона захвата 12px (центр — на границе колонок:
+   у ячейки margin -6px вправо, поэтому right: 0 / width: 12px дают середину
+   ровно на стыке треков). Видимое подчёркивание — при наведении и в перетаскивании */
+.wl-col-resizer {
+  position: absolute; top: -4px; bottom: -4px; right: 0; width: 12px;
+  cursor: col-resize; z-index: 5;
+}
+.wl-col-resizer::after {
+  content: ''; position: absolute; top: 0; bottom: 0; left: 50%;
+  width: 2px; transform: translateX(-50%); border-radius: 1px;
+  background: transparent; transition: background 0.15s;
+}
+.wl-col-resizer:hover::after, .wl-col-resizer.dragging::after { background: var(--accent); }
 
 /* ==========================================================================
    8. ➕ ФОРМА ДОБАВЛЕНИЯ ТИКЕРА
@@ -1965,21 +1987,9 @@ dialog.modal-overlay::backdrop {
 .toggle-watchlist-btn.danger:hover { background: color-mix(in srgb, var(--danger) 10%, transparent); color: var(--danger); }
 .toggle-watchlist-btn.danger:active { background: color-mix(in srgb, var(--danger) 20%, transparent); }
 
-/* Кнопка «Обновить» в шапке панели (рядом с индикатором автообновления) —
-   тот же облик, что у остальных toggle-кнопок header'а */
-#manual-refresh-btn svg { width: 14px; height: 14px; display: block; }
-/* Индикатор автообновления кликабел: клик = ручное обновление цен */
-#auto-refresh-indicator { cursor: pointer; padding: 2px 4px; margin: -2px -4px; border-radius: 4px; transition: background 0.15s, color 0.15s; }
-#auto-refresh-indicator:hover { background: var(--surface-2); color: var(--text); }
-#auto-refresh-indicator:active { background: var(--surface-3); }
-
 /* ==========================================================================
    16. ✨ АНИМАЦИИ
    ========================================================================== */
-@keyframes pulse {
-  0%, 100% { opacity: 1; }
-  50% { opacity: 0.3; }
-}
 @keyframes ring {
   0%, 100% { transform: rotate(0); }
   10%, 30%, 50% { transform: rotate(10deg); }
