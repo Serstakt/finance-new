@@ -176,7 +176,8 @@ async def _ensure_candles(symbol_full: str, ticker: str, source: str,
             ticker, interval=24, from_date=from_date)
     elif source == "us":
         result = await us_service.fetch_us_candles(
-            ticker, interval=24, from_date=from_date)
+            ticker, interval=24, from_date=from_date,
+            prev_begin=candle_store_service.get_last_begin(symbol_full, 24))
     else:
         result = await moex_service.fetch_moex_candles(
             ticker, interval=24, from_date=from_date)

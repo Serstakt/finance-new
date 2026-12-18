@@ -160,6 +160,16 @@ def migrate_columns() -> None:
             wl_cols = {row[1] for row in con.execute("PRAGMA table_info(watchlists)")}
             if wl_cols and "active_symbol" not in wl_cols:
                 con.execute("ALTER TABLE watchlists ADD COLUMN active_symbol VARCHAR")
+            if wl_cols and "position" not in wl_cols:
+                # Порядок списков в селекторе (drag&drop пунктов дропдауна).
+                # Бэкфилл по текущему порядку строк (rowid = порядок создания),
+                # чтобы существующие БД получили стабильные плотные позиции
+                con.execute("ALTER TABLE watchlists ADD COLUMN position INTEGER")
+                con.execute(
+                    "UPDATE watchlists SET position = ("
+                    "  SELECT COUNT(*) FROM watchlists AS w2"
+                    "  WHERE w2.rowid <= watchlists.rowid)"
+                )
             con.commit()
         finally:
             con.close()
@@ -179,11 +189,49 @@ def get_name(list_id: str) -> str | None:
         return row.name if row else None
 
 
+def _ordered_lists(db):
+    """Строки watchlists в порядке отображения: position, затем created_at/id.
+
+    Порядок ключей dict сохраняется при JSON-сериализации, поэтому фронтенд
+    строит appState.lists (и дропдаун селектора) ровно в этом порядке.
+    """
+    return (
+        db.query(Watchlist)
+        .order_by(Watchlist.position.asc().nullslast(),
+                  Watchlist.created_at.asc(), Watchlist.id.asc())
+        .all()
+    )
+
+
 def get_all_names() -> dict[str, str]:
-    """Возвращает все названия списков {id: name} из БД."""
+    """Возвращает все названия списков {id: name} из БД в порядке селектора."""
     with get_session() as db:
-        rows = db.query(Watchlist).all()
+        rows = _ordered_lists(db)
         return {r.id: r.name for r in rows}
+
+
+def set_lists_order(order_ids: list[str]) -> dict:
+    """Сохраняет порядок СПИСКОВ из drag&drop в дропдауне селектора.
+
+    order_ids — id списков (watchlists.id) в новом порядке. Упомянутые
+    получают плотные позиции 0..N-1; не упомянутые (созданные позже на
+    другом устройстве и т.п.) досылаются в конец, сохраняя свой прежний
+    относительный порядок. Не путать с set_order() — та сортирует тикеры
+    внутри одного списка.
+    """
+    order_ids = [str(i) for i in (order_ids or [])]
+    with get_session() as db:
+        known = {r.id for r in db.query(Watchlist.id).all()}
+        ordered = [i for i in order_ids if i in known]
+        rest = [
+            r.id for r in _ordered_lists(db)
+            if r.id not in set(ordered)
+        ]
+        for pos, list_id in enumerate(ordered + rest):
+            db.query(Watchlist).filter(Watchlist.id == list_id) \
+                .update({"position": pos})
+        db.commit()
+        return {"status": "ok", "order": ordered + rest}
 
 
 def get_ticker_counts() -> dict[str, int]:

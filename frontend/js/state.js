@@ -489,6 +489,23 @@ window.loadListNamesFromDb = async function() {
     // берётся отсюда (см. populateListSelector).
     const counts = data.ticker_counts || {};
     let changed = false;
+    // Порядок списков — источник истины БД (watchlists.position, порядок
+    // после drag&drop в дропдауне): переставляем ключи appState.lists
+    // соответственно. Избранные (fav_*) и неизвестные БД списки остаются
+    // после обычных в прежнем относительном порядке.
+    const dbOrder = Object.keys(names).filter(id => !id.startsWith('fav_'));
+    if (dbOrder.length) {
+      const reordered = {};
+      for (const id of dbOrder) {
+        if (appState.lists[id]) reordered[id] = appState.lists[id];
+      }
+      for (const [id, l] of Object.entries(appState.lists)) {
+        if (!(id in reordered)) reordered[id] = l;
+      }
+      const prevOrder = Object.keys(appState.lists).join('|');
+      appState.lists = reordered;
+      if (Object.keys(reordered).join('|') !== prevOrder) changed = true;
+    }
     for (const [id, name] of Object.entries(names)) {
       if (id.startsWith('fav_')) continue;
       if (!appState.lists[id]) {
@@ -1138,7 +1155,12 @@ window.populateListSelector = function() {
     const esc = escapeHtml(name);
     if (inMenu) {
       const selected = id === appState.activeListId;
-      return `<div class="list-option${selected ? ' selected' : ''}" role="option" aria-selected="${selected}" data-list-id="${escapeHtml(id)}" title="${esc}">${iconHtml}<span class="list-option-name">${esc}</span></div>`;
+      // Перетаскивание пунктов меняет порядок списков в дропдауне и
+      // сохраняется в БД (watchlists.position, POST /api/watchlists/reorder).
+      // Избранные списки (fav_*) виртуальны — строк в watchlists нет, они
+      // закреплены после обычных и не перетаскиваются.
+      const draggable = hex ? 'false' : 'true';
+      return `<div class="list-option${selected ? ' selected' : ''}" role="option" aria-selected="${selected}" data-list-id="${escapeHtml(id)}"${hex ? ' data-fav="1"' : ''} draggable="${draggable}" title="${esc}">${iconHtml}<span class="list-option-name">${esc}</span></div>`;
     }
     return `${iconHtml}<span class="list-option-name">${esc}</span><span class="list-selector-caret">▾</span>`;
   };
@@ -1151,8 +1173,11 @@ window.populateListSelector = function() {
   toggle.innerHTML = renderEntry(appState.activeListId,
     active || { name: String(appState.activeListId), tickers: [] }, false);
   menu.innerHTML = htmlMenu;
-  menu.classList.remove('open');
-  toggle.setAttribute('aria-expanded', 'false');
+  // Перерисовка не закрывает меню само по себе: перетаскивание пунктов
+  // (drag&drop порядка) проходит при открытом дропдауне, и после сохранения
+  // порядка меню должно остаться открытым. Явное закрытие — closeListSelector
+  // по выбору пункта/клику вне/Escape.
+  toggle.setAttribute('aria-expanded', String(menu.classList.contains('open')));
 };
 
 window.closeListSelector = function() {
@@ -1160,4 +1185,31 @@ window.closeListSelector = function() {
   if (!wrap) return;
   wrap.querySelector('#list-selector-menu')?.classList.remove('open');
   wrap.querySelector('#list-selector-toggle')?.setAttribute('aria-expanded', 'false');
+};
+
+// Сохранение порядка списков после drag&drop в дропдауне (см. initListSelector
+// в main.js): порядок применяется к appState.lists оптимистично и уходит в БД
+// (watchlists.position через POST /api/watchlists/reorder). Избранные списки
+// (fav_*) виртуальны — в order они не входят и остаются после обычных.
+window.saveListOrder = function(order) {
+  if (!Array.isArray(order) || order.length < 2) return;
+  const reordered = {};
+  for (const id of order) {
+    if (appState.lists[id]) reordered[id] = appState.lists[id];
+  }
+  for (const [id, list] of Object.entries(appState.lists)) {
+    if (!(id in reordered)) reordered[id] = list;
+  }
+  appState.lists = reordered;
+  populateListSelector();
+  window.fetchWithTimeout(`${API_BASE}/api/watchlists/reorder`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ order })
+  }, 15000).then(res => {
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  }).catch(e => {
+    // Порядок остался локально; при следующей загрузке перечитается из БД.
+    console.warn('Порядок списков не сохранён в БД:', e);
+  });
 };

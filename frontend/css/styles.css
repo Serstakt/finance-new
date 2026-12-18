@@ -507,7 +507,9 @@ body {
    обрезались overflow-x: hidden — «кнопка прячется за скролбаром».
    Вместе с укрупнением строк (см. блок .ticker-item) панель стала шире */
 #watchlist {
-  width: 400px; min-width: 300px; max-width: 560px; background: var(--surface);
+  /* 440px (было 400): шире под укрупнённые колонки цен/изменений, чтобы
+     колонка «Тикер» при этом не сжималась (длинные «^STOXX50E» и т.п.) */
+  width: 440px; min-width: 300px; max-width: 560px; background: var(--surface);
   border-left: 1px solid var(--border); display: flex; flex-direction: column; height: 100%;
   order: 3;
 }
@@ -569,6 +571,12 @@ body {
 .list-option:hover { background: var(--surface-2); }
 .list-option.selected { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 600; }
 .list-option .list-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Drag&drop порядка списков: реальный список можно перетащить (курсор grab,
+   fav-списки не перетаскиваются — cursor остаётся pointer); перетаскиваемый
+   пункт притеняется, при навесе над целью он просто переставляется в DOM */
+.list-option[draggable="true"] { cursor: grab; }
+.list-option[draggable="true"]:active { cursor: grabbing; }
+.list-option.dragging { opacity: 0.45; }
 
 #auto-refresh-indicator { color: var(--muted); font-size: 10px; font-weight: 400; display: flex; align-items: center; gap: 4px; white-space: nowrap; }
 #auto-refresh-indicator .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--success); animation: pulse 2s infinite; }
@@ -587,7 +595,10 @@ body {
    контейнера, и правый край (корзина) обрезался. Текст тикера при сжатии
    режется многоточием (.ticker-symbol-link) */
 #watchlist {
-  --wl-grid-cols: 20px 22px minmax(0, 1fr) 68px 62px 66px 24px;
+  /* Цена/Изм./Изм.% — с запасом под самые широкие значения списка «Индексы»
+     (замер: цена 66px «27 359,02», изм. 69px «+1 106,34», изм.% 67px «-14,55%»):
+     раньше «Изм.» переполняло свою колонку и значения липли друг к другу */
+  --wl-grid-cols: 20px 22px minmax(0, 1fr) 78px 74px 74px 24px;
   --wl-grid-gap: 6px;
 }
 .wl-row-grid {
@@ -800,6 +811,28 @@ body {
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
+}
+
+/* === Форекс-пары: логотип из двух флагов, как в TradingView —
+   флаг базовой валюты занимает весь круг (.ticker-logo-fx-base, размеры
+   задаёт .ticker-logo-container img), флаг валюты котировки — меньший круг
+   в правом нижнем углу. */
+.ticker-logo-container,
+.symbol-search-item .ss-logo {
+  /* точка отсчёта для флага котировки (см. .ticker-logo-fx-quote) */
+  position: relative;
+}
+.ticker-logo-container .ticker-logo-fx-quote,
+.symbol-search-item .ss-logo .ticker-logo-fx-quote {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  width: 62%;
+  height: 62%;
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  box-sizing: border-box;
+  background: var(--surface-2);
 }
 
 .ticker-logo-container img {
