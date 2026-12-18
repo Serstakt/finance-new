@@ -403,12 +403,14 @@ body {
 #list-controls { display: flex; align-items: center; gap: 6px; flex: 1; }
 
 /* Кастомный селектор списков (в <select>/<option> нельзя отрисовать SVG-флажок
-   bookmark своего цвета — см. populateListSelector в state.js) */
+   bookmark своего цвета — см. populateListSelector в state.js).
+   Кнопка не растягивается на всю шапку: ширина по содержимому —
+   флажок + название списка + каретка */
 #list-selector {
-  flex: 1; position: relative; min-width: 0;
+  flex: 0 1 auto; position: relative; min-width: 0;
 }
 #list-selector-toggle {
-  width: 100%; display: flex; align-items: center; gap: 6px;
+  display: flex; align-items: center; gap: 6px;
   background: var(--surface-2); color: var(--text); border: 1px solid var(--surface-3);
   padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; cursor: pointer;
 }
@@ -420,19 +422,51 @@ body {
 /* Флажок-закладка (lucide bookmark) — та же иконка, что у избранных тикеров */
 .list-flag { display: inline-flex; flex: none; line-height: 1; }
 .list-flag svg { width: 14px; height: 14px; display: block; fill: currentColor; stroke: currentColor; }
+/* Меню селектора — поповер в стиле TradingView: радиус 4px, мягкая
+   слоистая тень, пункты со скруглением и ховером подложкой */
 .list-selector-menu {
   display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 100;
-  background: var(--surface); border: 1px solid var(--surface-3); border-radius: 4px;
-  max-height: 260px; overflow-y: auto; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  min-width: 220px; /* кнопка узкая (по названию списка) — меню не уже действий внизу */
+  background: var(--surface); border: 1px solid var(--surface-2); border-radius: 4px;
+  /* Без max-height/overflow: меню раскрывается на всю длину содержимого,
+     все списки и действия видны сразу, без внутреннего скролла */
+  padding: 6px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
 }
 .list-selector-menu.open { display: block; }
 .list-option {
-  display: flex; align-items: center; gap: 6px; padding: 7px 10px;
-  font-size: 13px; color: var(--text); cursor: pointer;
+  display: flex; align-items: center; gap: 8px; padding: 5px 12px;
+  font-size: 13px; color: var(--text); cursor: pointer; border-radius: 4px;
+  /* #watchlist-header наследует 600 — в меню TV-стиля все пункты обычные */
+  font-weight: 400;
 }
 .list-option:hover { background: var(--surface-2); }
-.list-option.selected { background: color-mix(in srgb, var(--accent) 13%, transparent); color: var(--accent); font-weight: 600; }
+/* Выбранный список — как пункт меню в TradingView: строка не заливается,
+   справа синяя галочка (маска, как у дропдаунов шапки графика) */
+.list-option.selected { color: var(--text); }
+.list-option.selected::after {
+  content: ''; flex: none; width: 14px; height: 14px; margin-left: auto;
+  background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
 .list-option .list-option-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* Разделитель и строки-действия внизу меню (как footer-строки в меню
+   TradingView): «Добавить секцию» и управление списками. Не пункты
+   списка — не перетаскиваются и не выбираются */
+.list-selector-sep {
+  height: 1px; background: var(--surface-2); margin: 4px 2px;
+}
+.list-action {
+  display: flex; align-items: center; gap: 8px; width: 100%;
+  padding: 5px 12px; border: none; border-radius: 4px;
+  background: transparent; color: var(--text); font-size: 13px;
+  font-weight: 400; cursor: pointer; text-align: left;
+}
+.list-action:hover { background: var(--surface-2); }
+.list-action svg { width: 16px; height: 16px; flex: none; display: block; }
+/* Деструктивное действие — красным, как корзина в шапке была danger */
+.list-action-danger { color: var(--danger); }
 /* Drag&drop порядка списков: реальный список можно перетащить (курсор grab,
    fav-списки не перетаскиваются — cursor остаётся pointer); перетаскиваемый
    пункт притеняется, при навесе над целью он просто переставляется в DOM */
@@ -3099,6 +3133,8 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-2);
 }
 
+/* Контейнер меню — тот же поповер TV, что и у типа графика:
+   радиус 4px, мягкая слоистая тень, прокрутка на длинных списках */
 .tc-ind-menu {
   display: none;
   position: absolute;
@@ -3108,25 +3144,34 @@ dialog.modal-overlay::backdrop {
   min-width: 210px;
   max-height: 70vh;
   overflow-y: auto;
-  padding: 4px;
+  padding: 6px;
   background: var(--surface);
-  border: 1px solid var(--surface-3);
-  border-radius: 8px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--surface-2);
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
 }
 
 .tc-ind-menu.open {
   display: block;
 }
 
-/* Заголовок группы — не кликабелен (как optgroup в прежнем select) */
+/* Заголовок группы — не кликабелен (как optgroup в прежнем select);
+   у второй и следующих групп — тонкий разделитель сверху, как между
+   секциями меню в TradingView */
 .tc-ind-menu-title {
-  padding: 6px 10px 4px;
+  padding: 6px 12px 4px;
   color: var(--muted);
   font-size: 11px;
   white-space: nowrap;
 }
 
+.tc-ind-menu-title:not(:first-child) {
+  margin-top: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--surface-2);
+}
+
+/* Пункт — высота ~28px, скругление 4px, ховер подложкой */
 .tc-ind-item {
   display: flex;
   align-items: center;
@@ -3134,11 +3179,11 @@ dialog.modal-overlay::backdrop {
   width: 100%;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
-  padding: 7px 10px;
+  padding: 5px 12px;
   text-align: left;
   white-space: nowrap;
 }
@@ -3147,11 +3192,21 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-2);
 }
 
-/* Включённый индикатор — фирменный синий, как выбранные пункты прочих
-   дропдаунов и активный инструмент разметки */
+/* Включённый индикатор — как выбранный пункт меню в TradingView:
+   строка не заливается, справа синяя галочка */
 .tc-ind-item.active {
+  color: var(--text);
+}
+
+.tc-ind-item.active::after {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
   background: var(--accent);
-  color: #fff;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
 
 /* Сегмент таймфреймов 1ч/1д/1н/1М — стиль панели разметки: прозрачные
@@ -3214,6 +3269,8 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-2);
 }
 
+/* Контейнер меню — как поповер TradingView: небольшой радиус 4px,
+   едва заметная кромка и мягкая слоистая тень */
 .tc-type-menu {
   display: none;
   position: absolute;
@@ -3221,17 +3278,19 @@ dialog.modal-overlay::backdrop {
   left: 0;
   z-index: 60;
   min-width: 180px;
-  padding: 4px;
+  padding: 6px;
   background: var(--surface);
-  border: 1px solid var(--surface-3);
-  border-radius: 8px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--surface-2);
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
 }
 
 .tc-type-menu.open {
   display: block;
 }
 
+/* Пункт меню — высота ~28px, скругление 4px, ховер подложкой
+   (как строки меню в TradingView) */
 .tc-type-item {
   display: flex;
   align-items: center;
@@ -3239,11 +3298,11 @@ dialog.modal-overlay::backdrop {
   width: 100%;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
-  padding: 7px 10px;
+  padding: 5px 12px;
   text-align: left;
 }
 
@@ -3264,10 +3323,21 @@ dialog.modal-overlay::backdrop {
   display: block;
 }
 
-/* Выбранный пункт — фирменный синий, как активный инструмент в TV */
+/* Выбранный пункт — как в TradingView: строка не заливается, справа
+   появляется синяя галочка (маска красится через background) */
 .tc-type-item.active {
+  color: var(--text);
+}
+
+.tc-type-item.active::after {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
   background: var(--accent);
-  color: #fff;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
 
 /* Настройки шкалы цены — кнопка-шестерёнка с дропдауном у правого края
@@ -3308,6 +3378,7 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-3);
 }
 
+/* Контейнер меню шкалы — тот же поповер TV: радиус 4px, мягкая тень */
 .tc-scale-menu {
   display: none;
   position: absolute;
@@ -3315,29 +3386,30 @@ dialog.modal-overlay::backdrop {
   right: 0;
   z-index: 60;
   min-width: 190px;
-  padding: 4px;
+  padding: 6px;
   background: var(--surface);
-  border: 1px solid var(--surface-3);
-  border-radius: 8px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--surface-2);
+  border-radius: 4px;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
 }
 
 .tc-scale-menu.open {
   display: block;
 }
 
-/* Пункты меню шкалы: активный режим — фирменный синий, как в дропдауне
-   типа графика */
+/* Пункты меню шкалы: активный режим — как в TradingView, строка без
+   заливки, справа синяя галочка */
 .tc-scale-item {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: 4px;
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
-  padding: 7px 10px;
+  padding: 5px 12px;
   text-align: left;
   white-space: nowrap;
 }
@@ -3347,8 +3419,18 @@ dialog.modal-overlay::backdrop {
 }
 
 .tc-scale-item.active {
+  color: var(--text);
+}
+
+.tc-scale-item.active::after {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
   background: var(--accent);
-  color: #fff;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
 }
 
 /* Диалог настроек (заметка/периоды индикатора): подпись поля,
