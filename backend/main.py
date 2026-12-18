@@ -504,8 +504,15 @@ _backfill_tasks: set[asyncio.Task] = set()
 
 
 async def _fetch_candles_from_source(ticker: str, source: str, interval: int,
-                                     from_date: str | None, till_date: str | None) -> dict:
-    """Запрос свечей у источника (MOEX ISS, Binance или Yahoo) без накопления в БД."""
+                                     from_date: str | None, till_date: str | None,
+                                     prev_begin: str | None = None) -> dict:
+    """Запрос свечей у источника (MOEX ISS, Binance или Yahoo) без накопления в БД.
+
+    prev_begin — begin последней свечи из хранилища: Yahoo штампует
+    формирующийся бар моментом котировки, и для стабилизации begin
+    (_normalize_forming_bar в us_service) нужен штамп предыдущего бара,
+    когда ответ пришёл без него (дозапрос одного дня).
+    """
     if source == "binance":
         return await crypto_service.fetch_binance_candles(
             ticker, interval=interval, from_date=from_date, till_date=till_date,
@@ -516,6 +523,7 @@ async def _fetch_candles_from_source(ticker: str, source: str, interval: int,
         return await us_service.fetch_us_candles(
             ticker, interval=interval, from_date=from_date, till_date=till_date,
             prefix="US" if source == "us" else "USIDX",
+            prev_begin=prev_begin,
         )
     return await moex_service.fetch_moex_candles(
         ticker, interval=interval, from_date=from_date, till_date=till_date
@@ -557,7 +565,8 @@ async def _backfill_other_intervals(symbol_full: str, requested_interval: int) -
         try:
             last = candle_store_service.get_last_begin(symbol_full, tf)
             from_date = last[:10] if last else None
-            result = await _fetch_candles_from_source(ticker, source, tf, from_date, None)
+            result = await _fetch_candles_from_source(ticker, source, tf, from_date, None,
+                                                      prev_begin=last)
             candles = result.get("candles") or []
             if not result.get("error") and candles:
                 saved = candle_store_service.save_candles(symbol_full, tf, candles)
@@ -620,8 +629,9 @@ async def get_candles(symbol: str,
     # дозагружал при скролле влево (loadMore KLineChart).
     if slice_mode:
         try:
-            result = await _fetch_candles_from_source(ticker, source, interval,
-                                                      from_date, till_date)
+            result = await _fetch_candles_from_source(
+                ticker, source, interval, from_date, till_date,
+                prev_begin=candle_store_service.get_last_begin(symbol_full, interval))
             if result.get("error"):
                 return result
             fresh = result.get("candles") or []
@@ -653,7 +663,8 @@ async def get_candles(symbol: str,
         fetch_from = from_date or (last[:10] if last else None)
 
         result = await _fetch_candles_from_source(ticker, source, interval,
-                                                  fetch_from, till_date)
+                                                  fetch_from, till_date,
+                                                  prev_begin=last)
         fresh = result.get("candles") or []
 
         if not result.get("error") and fresh:
@@ -849,12 +860,23 @@ async def get_watchlists():
     ticker_counts нужен фронтенду для счётчика в селекторе списков: полный
     состав (symbols) подтягивается только для активного списка, поэтому для
     остальных списков счётчик тикеров приходит отдельно (SECTION-заголовки
-    не считаются).
+    не считаются). Списки идут в порядке селектора (watchlists.position —
+    порядок после drag&drop пунктов дропдауна).
     """
     return {
         "lists": watchlist_service.get_all_names(),
         "ticker_counts": watchlist_service.get_ticker_counts(),
     }
+
+
+@app.post("/api/watchlists/reorder")
+async def reorder_watchlists(payload: schemas.WatchlistReorder):
+    """Сохраняет порядок списков после drag&drop в дропдауне селектора.
+
+    Порядок хранится в БД (watchlists.position) — переживает смену
+    браузера/устройства, как названия и составы списков.
+    """
+    return watchlist_service.set_lists_order(payload.order)
 
 
 @app.get("/api/watchlists/symbols")

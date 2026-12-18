@@ -68,6 +68,9 @@ class Watchlist(Base):
     id = Column(String, primary_key=True)
     name = Column(String, nullable=False, default="Основной")
     active_symbol = Column(String, nullable=True)
+    # Порядок списков в селекторе дропдауна watchlist (drag&drop пунктов).
+    # Плотные 0..N-1; списки без позиции (NULL/равные) идут по created_at/id
+    position = Column(Integer, nullable=True, default=None)
     created_at = Column(DateTime, default=datetime.utcnow)
 
 

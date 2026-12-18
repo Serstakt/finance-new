@@ -194,6 +194,17 @@ class WatchlistRepair(BaseModel):
     names: Dict[str, str]
 
 
+class WatchlistReorder(BaseModel):
+    """Новый порядок списков после drag&drop в дропдауне селектора.
+
+    order — id списков (watchlists.id) в новом порядке отображения.
+    Избранные списки (fav_*) виртуальны — строк в таблице нет, их id
+    бэкенд пропускает: закреплённые флажками списки всегда остаются после
+    обычных, их взаимный порядок определяется порядком флажков.
+    """
+    order: List[str]
+
+
 # === ИЗБРАННЫЕ НОВОСТИ (вкладка «Новости» раздела WATCHLIST) ===
 
 class NewsFavoriteToggle(BaseModel):

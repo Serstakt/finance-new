@@ -101,11 +101,12 @@ check(svc.get_last_begin("MOEX:__UNKNOWN__", 24) is None,
       "get_last_begin неизвестного тикера — None")
 
 # --- 6. Инкрементальный флоу фоновой докачки ---------------------------------
-# Заглушка источника: фиксирует from, отдает свежие свечи для запрошенного ТФ.
+# Заглушка источника: фиксирует from и prev_begin, отдает свежие свечи для
+# запрошенного ТФ.
 calls = []
 
-async def fake_fetch(ticker, is_binance, interval, from_date, till_date):
-    calls.append({"interval": interval, "from": from_date})
+async def fake_fetch(ticker, is_binance, interval, from_date, till_date, prev_begin=None):
+    calls.append({"interval": interval, "from": from_date, "prev_begin": prev_begin})
     return {"symbol": f"MOEX:{ticker}", "interval": interval,
             "candles": [candle(4, 112)]}
 
@@ -121,6 +122,11 @@ check(sorted(by_interval) == [7, 31, 60], f"Докачка запущена дл
 check(by_interval.get(60) == "2026-01-01", "Часовой ТФ докачивается инкрементом от последней свечи")
 check(by_interval.get(7) is None and by_interval.get(31) is None,
       "Некопившиеся ТФ (7/31) запрашивают полную историю (from=None)")
+# prev_begin (last_begin хранилища) уходит в источник: нужен us_service для
+# стабилизации begin формирующегося бара Yahoo
+prev_by_interval = {c["interval"]: c["prev_begin"] for c in calls}
+check(prev_by_interval.get(60) is not None and prev_by_interval.get(7) is None,
+      f"prev_begin передаётся для накопленного ТФ и None для пустого: {prev_by_interval.get(60)}")
 
 counts = svc.stored_candle_counts(TEST_SYMBOL)
 check(counts.get(7) == 1 and counts.get(31) == 1,

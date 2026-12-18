@@ -62,15 +62,26 @@ async def fetch_moex_candles(
     """
     ticker = ticker.upper().strip()
     token = get_moex_token()
+    is_index = ticker in ('IMOEX', 'RTSI', 'RGBI', 'IRUS')
 
     def base_url(use_apim: bool) -> str:
-        host = "apim.moex.com" if use_apim else "iss.moex.com"
-        board = "tqbr" if use_apim else "TQBR"
-        url = (
-            f"https://{host}/iss/engines/stock/markets/shares/"
-            f"boards/{board}/securities/{ticker}/candles.json"
-            f"?interval={interval}"
-        )
+        if is_index:
+            # Индексы живут в рынке index, а не в доске акций TQBR — иначе
+            # ISS отвечает пустыми свечами («No candles data» на графике).
+            # apim-токен на индексный рынок не распространяется — анонимный ISS
+            url = (
+                f"https://iss.moex.com/iss/engines/stock/markets/index/"
+                f"securities/{ticker}/candles.json"
+                f"?interval={interval}"
+            )
+        else:
+            host = "apim.moex.com" if use_apim else "iss.moex.com"
+            board = "tqbr" if use_apim else "TQBR"
+            url = (
+                f"https://{host}/iss/engines/stock/markets/shares/"
+                f"boards/{board}/securities/{ticker}/candles.json"
+                f"?interval={interval}"
+            )
         if from_date:
             url += f"&from={from_date}"
         if till_date:
@@ -151,7 +162,9 @@ async def fetch_moex_candles(
     return {
         "symbol": f"MOEX:{ticker}",
         "interval": interval,
-        "source": "apim" if use_apim else "iss",
+        # индексы всегда анонимный ISS (apim-токен на рынок index не ходит) —
+        # от метки зависит период поллинга фронта (moexApim 15 с / moex 60 с)
+        "source": "apim" if (use_apim and not is_index) else "iss",
         "candles": result,
     }
 
@@ -160,9 +173,11 @@ async def fetch_moex_price(ticker: str) -> dict:
     ticker = ticker.upper().strip()
     token = get_moex_token()
 
-    # 1. Индексы (IMOEX, RTSI, RGBI, IRUS)
+    # 1. Индексы (IMOEX, RTSI, RGBI, IRUS) — свой snapshot у каждого: прежде
+    # URL был захардкожен на IMOEX (с мусорными query-параметрами) — RTSI,
+    # RGBI и IRUS в списке показывали цену индекса Мосбиржи
     if ticker in ['IMOEX', 'RTSI', 'RGBI', 'IRUS']:
-        url = f"https://iss.moex.com/iss/engines/stock/markets/index/securities/IMOEX.json?spm=a2ty_o01.29997173.0.0.144e55fbQlTBXd&file=RTSI.json{ticker}.json"
+        url = f"https://iss.moex.com/iss/engines/stock/markets/index/securities/{ticker}.json"
     # 2. Валюты (BYNRUB, CNYRUB, USD000UTSTOM и любые с RUB)
     elif 'RUB' in ticker or ticker in ['USD000UTSTOM', 'EUR_RUB__TOM']:
         url = f"https://iss.moex.com/iss/engines/currency/markets/currencies/boards/CETS/securities/{ticker}.json"
@@ -206,8 +221,11 @@ async def fetch_moex_price(ticker: str) -> dict:
         except ValueError:
             return None
 
-    # Для индексов иногда используется LASTVALUE, для акций LAST
-    price = get_col('LAST') or get_col('LASTVALUE') or get_col('VALTODAY')
+    # Текущая цена: у акций/валют — LAST, у индексов LAST нет — текущее
+    # значение индекса в CURRENTVALUE (LASTVALUE там опорное значение,
+    # от которого считаются LASTCHANGE/LASTCHANGEPRC); VALTODAY — оборот,
+    # последний фолбэк для экзотики без обеих колонок
+    price = get_col('CURRENTVALUE') or get_col('LAST') or get_col('LASTVALUE') or get_col('VALTODAY')
     change_percent = get_col('LASTTOPREVPRICE') or get_col('LASTCHANGEPRC')
     change_value = get_col('CHANGE') or get_col('LASTCHANGE')
     # Капитализация есть только у акций (в marketdata доски TQBR); у индексов

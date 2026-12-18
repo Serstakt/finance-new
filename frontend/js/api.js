@@ -134,10 +134,112 @@ window.cacheLogosFromData = function(symbol, data) {
   if (data && data.logo) rememberCryptoLogo(symbol, data.logo);
 };
 
+// === ЛОГОТИПЫ КАК В TRADINGVIEW (s3-symbol-logo.tradingview.com) ===
+// У индексов, фьючерсов и валютных пар нет «сайта эмитента» в смысле
+// компании-тикера: favicon оператора (S&P Global, CME, центробанки) вводил
+// в заблуждение и не совпадал с TradingView, с которым сверяется
+// пользователь. Отдаём те же символ-логотипы, что показывает TradingView:
+// id сверены с logoid на страницах символов tradingview.com. Формат id —
+// '<путь>/<имя>' без расширения (.svg добавляется при подстановке).
+window.TV_LOGO_BASE = 'https://s3-symbol-logo.tradingview.com/';
+
+window.getTvLogoId = function(ticker) {
+  const TV_INDEX_LOGOS = {
+    // Индексы США
+    '^GSPC': 'indices/s-and-p-500',
+    '^DJI': 'indices/dow-30',
+    '^DJT': 'indices/dow-jones-transporation-average-index', // опечатка TV — их id
+    '^IXIC': 'indices/nasdaq-composite',
+    '^NDX': 'indices/nasdaq-100',
+    '^OMX': 'indices/omxs-30',
+    '^VIX': 'indices/volatility-s-and-p-500',
+    '^VIX3M': 'indices/volatility-s-and-p-500',
+    '^VIX9D': 'indices/volatility-s-and-p-500',
+    '^OEX': 'indices/s-and-p-100-index',
+    // Доходности Treasuries — TV показывает флаг США
+    '^TNX': 'country/US', '^FVX': 'country/US', '^TYX': 'country/US', '^IRX': 'country/US',
+    '^NYA': 'indices/nyce-composite',
+    '^XAX': 'indices/nyce-composite',
+    '^NYFANG': 'indices/nyce-composite',
+    // Мировые индексы
+    '^GDAXI': 'indices/dax',
+    '^STOXX50E': 'indices/euro-stoxx-50',
+    '^FTSE': 'indices/uk-100',
+    '^RUT': 'indices/russell-2000',
+    '^FCHI': 'indices/cac-40',
+    '^AEX': 'indices/aex-index',
+    '^IBEX': 'indices/ibex-35',
+    '^SSMI': 'indices/swiss-market-index',
+    '^ATX': 'indices/austrian-traded-index-in-eur',
+    '^N225': 'indices/nikkei-225',
+    '^HSI': 'indices/hang-seng',
+    '^KS11': 'indices/korea-composite-index',
+    '^TWII': 'indices/taiex',
+    '^AXJO': 'indices/asx-200',
+    '^NZ50': 'country/NZ',
+    '^GSPTSE': 'indices/s-and-p-tsx-composite-index',
+    '^BVSP': 'indices/ibovespa',
+    '^MERV': 'indices/merval-index',
+    '^TA125.TA': 'indices/ta-125',
+    '^BSESN': 'indices/bse-sensex',
+    '^JKSE': 'indices/jakarta-composite-index',
+    '^KLSE': 'indices/ftse-bursa-malaysia',
+    '^STI': 'indices/straits-times-index',
+    '000001.SS': 'indices/sse-composite',
+    '399001.SZ': 'indices/szse-component-index',
+    // Долларовый индекс ICE
+    'DX-Y.NYB': 'indices/u-s-dollar-index',
+    // Индексы Мосбиржи — TV показывает флаг России
+    'IMOEX': 'country/RU', 'RTSI': 'country/RU', 'RGBI': 'country/RU', 'IRUS': 'country/RU',
+    // ETF — логотип провайдера (как у TLT на TV)
+    'TLT': 'ishares',
+    // Фьючерсы — логотип базового актива (как на страницах TV)
+    'ES=F': 'indices/s-and-p-500', 'NQ=F': 'indices/nasdaq-100',
+    'YM=F': 'indices/dow-30', 'RTY=F': 'indices/russell-2000', 'NKD=F': 'indices/nikkei-225',
+    'GC=F': 'metal/gold', 'SI=F': 'metal/silver', 'HG=F': 'metal/copper',
+    'PL=F': 'metal/platinum', 'PA=F': 'metal/palladium',
+    'CL=F': 'crude-oil', 'BZ=F': 'crude-oil', 'NG=F': 'natural-gas',
+    'RB=F': 'gasoline', 'HO=F': 'diesel',
+    'ZC=F': 'commodity/corn', 'ZW=F': 'commodity/wheat', 'ZS=F': 'commodity/soybean',
+    'ZM=F': 'commodity/soybean-meal', 'ZL=F': 'commodity/soybean-oil',
+    // Казначейские ноты/облигации и ставка по фондам — флаг США
+    'ZN=F': 'country/US', 'ZB=F': 'country/US', 'ZF=F': 'country/US',
+    'ZT=F': 'country/US', 'ZQ=F': 'country/US',
+    'LE=F': 'cattle', 'GF=F': 'cattle', 'HE=F': 'hog',
+    'KC=F': 'commodity/coffee', 'SB=F': 'commodity/sugar',
+    'CT=F': 'commodity/cotton', 'CC=F': 'cocoa', 'OJ=F': 'orange-juice',
+  };
+  return TV_INDEX_LOGOS[String(ticker || '').toUpperCase()] || null;
+};
+
+// Валютная пара Yahoo ('=X') -> пара флагов TradingView (logoid + logoid2):
+// базовая валюта — во весь круг, валюта котировки — меньшим кругом.
+// 'RUB=X' — Yahoo-легаси: это пара USD/RUB (три буквы до '=X' — котировка).
+window.getFxFlags = function(ticker) {
+  const CUR2FLAG = {
+    USD: 'US', EUR: 'EU', GBP: 'GB', JPY: 'JP', CHF: 'CH', CAD: 'CA',
+    AUD: 'AU', NZD: 'NZ', CNY: 'CN', KRW: 'KR', INR: 'IN', BRL: 'BR',
+    MXN: 'MX', TRY: 'TR', KZT: 'KZ', UAH: 'UA', AED: 'AE', RUB: 'RU',
+    SGD: 'SG', HKD: 'HK', SEK: 'SE', NOK: 'NO', CZK: 'CZ', ZAR: 'ZA', ILS: 'IL',
+  };
+  const t = String(ticker || '').toUpperCase();
+  if (!t.endsWith('=X')) return null;
+  let base, quote;
+  if (t === 'RUB=X') { base = 'USD'; quote = 'RUB'; }
+  else {
+    const m = /^([A-Z]{3})([A-Z]{3})=X$/.exec(t);
+    if (!m) return null;
+    base = m[1]; quote = m[2];
+  }
+  if (!CUR2FLAG[base] || !CUR2FLAG[quote]) return null;
+  return { base: CUR2FLAG[base], quote: CUR2FLAG[quote] };
+};
+
 // HTML логотипа для строки тикера/портфеля.
-// Приоритет: официальный логотип крипты (CoinGecko CDN) -> favicon сайта эмитента
-// (Google s2; для USIDX — оператор индекса/биржа/центробанк, см. getCompanyDomain)
-// -> логотип US-тикера по тикеру (FMP) -> буква-заглушка.
+// Приоритет: официальный логотип крипты (CoinGecko CDN) -> логотипы TradingView
+// (индексы/фьючерсы/валютные пары — см. getTvLogoId/getFxFlags) -> favicon сайта
+// эмитента (Google s2; для USIDX — оператор индекса/биржа/центробанк, см.
+// getCompanyDomain) -> логотип US-тикера по тикеру (FMP) -> буква-заглушка.
 window.buildLogoHtml = function(fullSymbol, baseTicker, data) {
   // Двухбуквенная заглушка (напр. «СБ» для SBER): однобуквенные fallback'и
   // выглядели шумно и повторялись у разных эмитентов. Маркеры Yahoo-символов
@@ -157,6 +259,23 @@ window.buildLogoHtml = function(fullSymbol, baseTicker, data) {
   if (isCrypto) {
     if (data && data.logo) { window.rememberCryptoLogo(fullSymbol, data.logo); url = data.logo; }
     else url = window.cryptoLogoCache[fullSymbol] || window.cryptoLogoCache[`BINANCE:${baseTicker}`] || null;
+  }
+  // Валютная пара: два флага как в TradingView (базовая валюта — во весь круг,
+  // котировка — меньшим кругом в правом нижнем углу, см. CSS .ticker-logo-fx-quote)
+  const fx = getFxFlags(baseTicker);
+  if (!isCrypto && fx) {
+    const baseUrl = `${TV_LOGO_BASE}country/${fx.base}.svg`;
+    const quoteUrl = `${TV_LOGO_BASE}country/${fx.quote}.svg`;
+    return `<img src="${baseUrl}" class="ticker-logo ticker-logo-fx-base" alt="${fx.base}" loading="lazy" ` +
+      `onerror="this.style.display='none'; this.parentElement.querySelector('.ticker-logo-fallback').style.display='flex';" />` +
+      `<img src="${quoteUrl}" class="ticker-logo ticker-logo-fx-quote" alt="${fx.quote}" loading="lazy" ` +
+      `onerror="this.style.display='none';" />` +
+      `<div class="ticker-logo-fallback" style="display: none;">${fallbackLetter}</div>`;
+  }
+  if (!url) {
+    // Индексы/фьючерсы: те же символ-логотипы, что на TradingView
+    const tvId = getTvLogoId(baseTicker);
+    if (tvId) url = `${TV_LOGO_BASE}${tvId}.svg`;
   }
   if (!url) {
     const domain = window.getCompanyDomain(baseTicker);

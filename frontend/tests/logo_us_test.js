@@ -80,5 +80,32 @@ html = build('BINANCE:ETHUSDT', 'ETHUSDT', null);
 assert(html.includes('google.com/s2/favicons?domain=ethereum.org'),
   'Крипта без данных — favicon из словаря, как раньше');
 
+// --- 8. Индексы/фьючерсы: символ-логотип TradingView приоритетнее favicon -----
+// USIDX:^GSPC — favicon spglobal.com из словаря больше не должен использоваться:
+// логотип тот же, что на tradingview.com (S&P 500).
+html = build('USIDX:^GSPC', '^GSPC', null);
+assert(html.includes('s3-symbol-logo.tradingview.com/indices/s-and-p-500.svg'),
+  `USIDX:^GSPC — логотип TradingView вместо favicon оператора: ${html}`);
+html = build('USIDX:ZW=F', 'ZW=F', null);
+assert(html.includes('s3-symbol-logo.tradingview.com/commodity/wheat.svg'),
+  'USIDX:ZW=F — логотип базового актива (пшеница), как на TradingView');
+html = build('MOEX:IMOEX', 'IMOEX', null);
+assert(html.includes('s3-symbol-logo.tradingview.com/country/RU.svg'),
+  'MOEX:IMOEX — флаг России, как на TradingView');
+
+// --- 9. Валютная пара: два флага TV (базовая валюта + котировка) ---------------
+html = build('USIDX:RUB=X', 'RUB=X', null);
+assert(html.includes('country/US.svg') && html.includes('country/RU.svg')
+  && html.includes('ticker-logo-fx-quote'),
+  `USIDX:RUB=X (USD/RUB) — два флага TV: ${html}`);
+html = build('USIDX:EURUSD=X', 'EURUSD=X', null);
+assert(html.includes('country/EU.svg') && html.includes('country/US.svg'),
+  'USIDX:EURUSD=X — EUR базовый, USD котировка');
+
+// --- 10. Обычные акции не задеты: TV-карта их не перехватывает -----------------
+html = build('US:AAPL', 'AAPL', null);
+assert(!html.includes('s3-symbol-logo.tradingview.com'),
+  'US:AAPL — без TradingView-логотипа (favicon, как раньше)');
+
 console.log(failures === 0 ? '\nALL TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

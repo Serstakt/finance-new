@@ -852,6 +852,46 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
     else populateListSelector();
   });
 
+  // === Drag&drop пунктов дропдауна: порядок списков сохраняется в БД ===
+  // (watchlists.position через saveListOrder в state.js). Живое превью —
+  // перетаскиваемый пункт вставляется до/после цели по вертикали курсора;
+  // избранные списки (fav_*, data-fav) не перетаскиваются и остаются после
+  // обычных: при перерисовке они возвращаются в конец.
+  let draggedId = null;
+  menu.addEventListener('dragstart', (e) => {
+    const opt = e.target.closest('.list-option');
+    if (!opt || opt.dataset.fav) { e.preventDefault(); return; }
+    draggedId = opt.dataset.listId;
+    opt.classList.add('dragging');
+    e.dataTransfer.effectAllowed = 'move';
+    try { e.dataTransfer.setData('text/plain', draggedId); } catch (err) { /* IE-заглушки */ }
+  });
+  menu.addEventListener('dragover', (e) => {
+    if (!draggedId) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = 'move';
+    const opt = e.target.closest('.list-option');
+    if (!opt || opt.dataset.fav || opt.dataset.listId === draggedId) return;
+    const dragging = menu.querySelector('.list-option.dragging');
+    if (!dragging || dragging === opt) return;
+    const rect = opt.getBoundingClientRect();
+    const before = e.clientY < rect.top + rect.height / 2;
+    opt.insertAdjacentElement(before ? 'beforebegin' : 'afterend', dragging);
+  });
+  const finishListDrag = (e) => {
+    if (!draggedId) return;
+    e.preventDefault();
+    draggedId = null;
+    menu.querySelectorAll('.list-option.dragging')
+      .forEach(el => el.classList.remove('dragging'));
+    const order = [...menu.querySelectorAll('.list-option')]
+      .map(el => el.dataset.listId)
+      .filter(id => id && !id.startsWith('fav_'));
+    if (typeof window.saveListOrder === 'function') window.saveListOrder(order);
+  };
+  menu.addEventListener('drop', finishListDrag);
+  menu.addEventListener('dragend', finishListDrag);
+
   // закрытие по клику вне и по Escape
   document.addEventListener('click', () => window.closeListSelector());
   document.addEventListener('keydown', (e) => {

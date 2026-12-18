@@ -275,6 +275,106 @@ def _ts_to_iso(ts: int, bar_seconds: int) -> tuple[str, str]:
     return start.strftime(fmt) + "Z", end.strftime(fmt) + "Z"
 
 
+def _begin_to_epoch(begin_str: Optional[str]) -> Optional[int]:
+    """'YYYY-MM-DD HH:MM:SSZ' -> эпоха UTC (сек); None на мусор/пустоту."""
+    if not begin_str:
+        return None
+    try:
+        dt = datetime.strptime(str(begin_str)[:19], "%Y-%m-%d %H:%M:%S")
+        return int(dt.replace(tzinfo=timezone.utc).timestamp())
+    except ValueError:
+        return None
+
+
+def _normalize_forming_bar(bars: list[dict], epochs: list[int], interval: int,
+                           prev_begin: Optional[str], bar_seconds: int) -> None:
+    """Стабилизирует begin последнего (формирующегося) бара Yahoo.
+
+    Yahoo штампует формирующийся бар моментом последней котировки
+    ('2026-12-17 16:04:24Z' среди баров с сеткой ':00:00/:30:00'), и штамп
+    «ползёт» с каждым тиком цены. Хранилище upsert-ит по (тикер, ТФ, begin):
+    у каждого опроса момент свой — в candle_bars встают новые свечи-дубли,
+    хвост графика зарастает «кривыми свечами» (плоские свечи на часовке,
+    десятки копий дневного/недельного бара).
+
+    Разбираем только ПОСЛЕДНИЙ бар ответа:
+    * 60 (час): псевдобар — плоский срез последней цены (O=H=L=C) вне сетки
+      часов; живой час в ответе есть отдельным выровненным баром — псевдобар
+      выбрасываем;
+    * 24/7/31: псевдобар несёт реальные OHLCV текущего дня/недели/месяца,
+      выбрасывать нельзя. begin заменяем стабильным слотом: дата псевдобара
+      (для недели — понедельник, для месяца — первое число) со временем
+      суток предыдущего бара. Завершившись, бар приходит от Yahoo с этим же
+      штампом сессии — upsert обновит ту же строку, а не добавит копию.
+    Предыдущий штамп берём из ответа, а когда в нём один бар (инкрементальный
+    дозапрос одного дня) — из prev_begin (last_begin хранилища). Если prev_begin —
+    уже этот же формирующийся бар (тот же день/неделя/месяц), его begin не
+    меняется: upsert обновит существующую строку без дублей.
+    """
+    if not bars:
+        return
+    last_epoch = epochs[-1]
+    prev_epoch = epochs[-2] if len(epochs) >= 2 else _begin_to_epoch(prev_begin)
+    if prev_epoch is None or last_epoch <= prev_epoch:
+        return
+    last = bars[-1]
+    day_delta = (last_epoch - prev_epoch) % 86400
+
+    if interval == 60:
+        off_grid = (last_epoch - prev_epoch) % 3600 != 0
+        if off_grid and last["open"] == last["high"] == last["low"] == last["close"]:
+            bars.pop()
+        return
+
+    cur_dt = datetime.fromtimestamp(last_epoch, tz=timezone.utc)
+    prev_dt = datetime.fromtimestamp(prev_epoch, tz=timezone.utc)
+
+    def _anchor(dt):
+        """Начало периода штампа: день / понедельник недели / 1-е число месяца."""
+        if interval == 24:
+            return dt.date()
+        if interval == 7:
+            return dt.date() - timedelta(days=dt.weekday())
+        return dt.date().replace(day=1)
+
+    if interval == 24:
+        # ±1 час в остатке суток — законный сдвиг сессии через DST (13:30/14:30),
+        # не псевдобар
+        off_grid = day_delta not in (0, 3600, 86300)
+    elif interval == 7:
+        week = 7 * 86400
+        off_grid = (last_epoch - prev_epoch) % week not in (0, 3600, week - 3600)
+    else:  # 31 — сетка календарная (штампы Yahoo — 1-е число, 04:00/05:00 UTC)
+        tod = (cur_dt.hour, cur_dt.minute, cur_dt.second)
+        prev_tod = (prev_dt.hour, prev_dt.minute, prev_dt.second)
+        tod_ok = (abs(tod[0] - prev_tod[0]) in (0, 1)
+                  and (tod[1], tod[2]) == (prev_tod[1], prev_tod[2]))
+        off_grid = not (cur_dt.day == prev_dt.day == 1 and tod_ok)
+    if not off_grid:
+        return
+
+    # Одиночный дозапрос (в ответе один бар), а хранилище уже держит бар этого
+    # же периода — это и есть формирующийся бар: обновляем его родной begin,
+    # иначе слот от prev породил бы дубль существующей строки
+    if len(epochs) < 2 and prev_begin and _anchor(prev_dt) == _anchor(cur_dt):
+        last["begin"] = prev_dt.strftime("%Y-%m-%d %H:%M:%S") + "Z"
+        return
+
+    slot_dt = datetime.combine(_anchor(cur_dt), prev_dt.time(), tzinfo=timezone.utc)
+    begin, end = _ts_to_iso(int(slot_dt.timestamp()), bar_seconds)
+    twin = next((b for b in bars[:-1] if b["begin"] == begin), None)
+    if twin is None:
+        last["begin"], last["end"] = begin, end
+        return
+    # В ответе уже есть бар этого слота — вливаем срез цены в него
+    twin["close"] = last["close"]
+    if last["high"] is not None:
+        twin["high"] = max(twin["high"], last["high"]) if twin["high"] is not None else last["high"]
+    if last["low"] is not None:
+        twin["low"] = min(twin["low"], last["low"]) if twin["low"] is not None else last["low"]
+    bars.pop()
+
+
 def _date_to_epoch(date_str: str, end_of_day: bool = False) -> int:
     """'YYYY-MM-DD' -> эпоха UTC (сек). end_of_day=True — конец суток."""
     d = datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=timezone.utc)
@@ -289,6 +389,7 @@ async def fetch_us_candles(
     from_date: Optional[str] = None,
     till_date: Optional[str] = None,
     prefix: str = "US",
+    prev_begin: Optional[str] = None,
 ) -> dict:
     """Свечи OHLCV NYSE/NASDAQ — вся доступная Yahoo история.
 
@@ -340,7 +441,7 @@ async def fetch_us_candles(
     # месяц — округление (30 дней), на графиках не влияет.
     bar_seconds = {60: 3600, 24: 86400, 7: 7 * 86400, 31: 30 * 86400}[interval]
 
-    result = []
+    result, epochs = [], []
     for i, ts in enumerate(ts_list):
         if ts is None or i >= len(closes) or closes[i] is None:
             continue
@@ -355,6 +456,9 @@ async def fetch_us_candles(
             "begin": begin,
             "end": end,
         })
+        epochs.append(int(ts))
+
+    _normalize_forming_bar(result, epochs, interval, prev_begin, bar_seconds)
 
     if not result:
         return {"symbol": f"{prefix}:{ticker}", "error": "No candles data", "candles": []}
