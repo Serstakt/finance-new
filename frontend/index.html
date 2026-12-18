@@ -175,17 +175,17 @@
         <div id="watchlist">
             <div id="watchlist-header">
                 <div id="list-controls">
-                    <!-- Кастомный селектор списков: в <option> нельзя вставить
+                    <!-- Кастомный селектор списков: в <select>/<option> нельзя вставить
                          SVG, а у избранных списков (fav_*) перед названием
                          показываем флажок bookmark (lucide) своего цвета —
-                         та же иконка, что у тикеров в списке. -->
+                         та же иконка, что у тикеров в списке. Кнопки управления
+                         списками (+/✎/×) и «Добавить секцию» переехали в меню
+                         селектора (state.js: populateListSelector, клики —
+                         main.js: initListSelector), как в TradingView. -->
                     <div id="list-selector" title="Выбрать список">
                         <button id="list-selector-toggle" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
                         <div id="list-selector-menu" class="list-selector-menu" role="listbox"></div>
                     </div>
-                    <button id="add-list-btn" class="toggle-watchlist-btn" title="Создать новый список">+</button>
-                    <button id="rename-list-btn" class="toggle-watchlist-btn" title="Переименовать список">✎</button>
-                    <button id="delete-list-btn" class="toggle-watchlist-btn danger" title="Удалить текущий список">×</button>
                 </div>
                 <div style="display: flex; align-items: center;">
                     <!-- P10: дайджест обновления цен для скринридеров (визуально
@@ -200,9 +200,10 @@
             <div id="add-form">
                 <input id="add-input" placeholder="SBER, Сбербанк, BTCUSDT" title="Тикер или название: подсказки с типом актива появляются по мере ввода (↑/↓ — выбор, Enter — добавить). Биржа определяется автоматически." />
                 <button id="add-btn" type="button" title="Добавить тикер">+</button>
-                <button id="add-section-btn" type="button" title="Добавить раздел">
-                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path><line x1="12" y1="11" x2="12" y2="17"></line><line x1="9" y1="14" x2="15" y2="14"></line></svg>
-                </button>
+                <!-- «Добавить секцию» переехала в дропдаун выбора списка
+                     (state.js: populateListSelector строит .list-action,
+                     клик ведёт main.js: initListSelector) — рядом с выбором
+                     списка, в который добавится секция -->
             </div>
             <div class="column-headers wl-row-grid">
                 <!-- Пустые ячейки над служебными колонками (флажок/логотип/меню) —

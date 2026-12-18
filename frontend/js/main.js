@@ -415,7 +415,7 @@ window.addTicker = async function() {
 };
 
 window.addSection = async function() {
-  const name = prompt('Введите название раздела:', 'Новый раздел');
+  const name = prompt('Введите название секции:', 'Новая секция');
   if (!name || !name.trim()) return;
   const listId = appState.activeListId;
   const currentList = getCurrentList();
@@ -428,7 +428,7 @@ window.addSection = async function() {
   // Страховка: после любых изменений состава перечитываем название из БД.
   // Если там всё же оказалась заглушка — syncListWithDb/repair её починят.
   await syncListWithDb(listId);
-  log(`Добавлен раздел: "${name.trim()}"`, 'success');
+  log(`Добавлена секция: "${name.trim()}"`, 'success');
 };
 
 window.refreshAllPrices = function() {
@@ -1019,12 +1019,31 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
 
   toggle.addEventListener('click', (e) => {
     e.stopPropagation();
+    // Открывая селектор списков, гасим дропдауны шапки графика
+    // (watchlist_chart.js: tcHideAllMenus): их триггеры тоже глушат
+    // всплытие, и общий «клик мимо — закрыть» на них не действует
+    if (typeof window.tcHideAllMenus === 'function') window.tcHideAllMenus();
     const open = !menu.classList.contains('open');
     menu.classList.toggle('open', open);
     toggle.setAttribute('aria-expanded', String(open));
   });
 
   menu.addEventListener('click', (e) => {
+    // Строки-действия внизу меню (state.js: populateListSelector строит их
+    // с data-action): «Добавить секцию» — секция уходит в список, выбранный
+    // в дропдауне (активный); создать/переименовать/удалить — те же
+    // функции, что были на кнопках шапки. Меню закрываем перед действием
+    const row = e.target.closest('.list-action');
+    if (row) {
+      e.stopPropagation();
+      window.closeListSelector();
+      const kind = row.dataset.action;
+      if (kind === 'add-section' && typeof window.addSection === 'function') window.addSection();
+      else if (kind === 'add-list' && typeof window.addNewList === 'function') window.addNewList();
+      else if (kind === 'rename-list' && typeof window.renameList === 'function') window.renameList();
+      else if (kind === 'delete-list' && typeof window.deleteCurrentList === 'function') window.deleteCurrentList();
+      return;
+    }
     const opt = e.target.closest('.list-option');
     if (!opt) return;
     e.stopPropagation();
@@ -1081,11 +1100,9 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
   });
 })();
 
-document.getElementById('add-list-btn').addEventListener('click', addNewList);
-document.getElementById('rename-list-btn').addEventListener('click', renameList);
-document.getElementById('delete-list-btn').addEventListener('click', deleteCurrentList);
 document.getElementById('add-btn').addEventListener('click', addTicker);
-document.getElementById('add-section-btn').addEventListener('click', addSection);
+// Кнопки управления списками (+/✎/× и «Добавить секцию») переехали в
+// дропдаун выбора списка — клики ведёт initListSelector (.list-action)
 document.getElementById('add-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTicker(); } });
 
 // Debug ресайз

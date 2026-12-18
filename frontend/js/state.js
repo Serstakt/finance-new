@@ -1169,6 +1169,26 @@ window.populateListSelector = function() {
   for (const [id, list] of Object.entries(appState.lists)) {
     htmlMenu += renderEntry(id, list, true);
   }
+  // Действия внизу меню (как footer-строки в меню TradingView): «Добавить
+  // секцию» (термин TradingView, раньше «Добавить раздел») добавляет секцию
+  // в список, выбранный в дропдауне (активный); ниже — управление самими
+  // списками (переехали из шапки watchlist: + / ✎ / ×). Клики ведёт
+  // initListSelector в main.js (data-action); пункты не .list-option —
+  // drag&drop порядка и выбор списка их не трогают
+  htmlMenu += '<div class="list-selector-sep"></div>'
+    + '<button type="button" class="list-action" data-action="add-section" title="Добавить секцию в выбранный список">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/><path d="M12 10v6"/><path d="M9 13h6"/></svg>'
+    + '<span>Добавить секцию</span></button>'
+    + '<div class="list-selector-sep"></div>'
+    + '<button type="button" class="list-action" data-action="add-list" title="Создать новый список">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>'
+    + '<span>Создать новый список</span></button>'
+    + '<button type="button" class="list-action" data-action="rename-list" title="Переименовать выбранный список">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>'
+    + '<span>Переименовать список</span></button>'
+    + '<button type="button" class="list-action list-action-danger" data-action="delete-list" title="Удалить текущий список">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>'
+    + '<span>Удалить текущий список</span></button>';
   const active = appState.lists[appState.activeListId];
   toggle.innerHTML = renderEntry(appState.activeListId,
     active || { name: String(appState.activeListId), tickers: [] }, false);

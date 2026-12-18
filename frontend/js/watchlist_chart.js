@@ -357,13 +357,17 @@
       item.appendChild(label);
       menu.appendChild(item);
     }
-    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика,
-    // если открыто (его document-обработчик не увидит этот клик —
-    // stopPropagation ниже). stopPropagation нужен, чтобы общий
+    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика
+    // и соседние дропдауны, если открыты (их document-обработчик не увидит
+    // этот клик — stopPropagation ниже). stopPropagation нужен, чтобы общий
     // «клик мимо — закрыть» тут же не погасил только что открытое меню
     toggle.addEventListener('click', (e) => {
       if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
       if (ctxMenuOpen) hideCtxMenu();
+      hideScaleMenu();
+      hideIndicatorMenu();
+      hideDrawSettingsMenus();
+      hideListSelectorMenu();
       if (menu.classList.contains('open')) {
         hideTypeMenu();
         return;
@@ -410,12 +414,16 @@
     const menu = document.getElementById('tc-scale-menu');
     if (!root || !toggle || !menu || root.dataset.scaleDropdownBound) return;
     root.dataset.scaleDropdownBound = '1';
-    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика,
-    // если открыто; stopPropagation не даёт общему «клик мимо — закрыть»
-    // тут же погасить только что открытое меню
+    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика
+    // и соседние дропдауны; stopPropagation не даёт общему
+    // «клик мимо — закрыть» тут же погасить только что открытое меню
     toggle.addEventListener('click', (e) => {
       if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
       if (ctxMenuOpen) hideCtxMenu();
+      hideTypeMenu();
+      hideIndicatorMenu();
+      hideDrawSettingsMenus();
+      hideListSelectorMenu();
       if (menu.classList.contains('open')) {
         hideScaleMenu();
         return;
@@ -490,12 +498,16 @@
         menu.appendChild(item);
       }
     }
-    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика,
-    // если открыто; stopPropagation не даёт общему «клик мимо — закрыть»
-    // тут же погасить только что открытое меню
+    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика
+    // и соседние дропдауны; stopPropagation не даёт общему
+    // «клик мимо — закрыть» тут же погасить только что открытое меню
     toggle.addEventListener('click', (e) => {
       if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
       if (ctxMenuOpen) hideCtxMenu();
+      hideTypeMenu();
+      hideScaleMenu();
+      hideDrawSettingsMenus();
+      hideListSelectorMenu();
       if (menu.classList.contains('open')) {
         hideIndicatorMenu();
         return;
@@ -4171,6 +4183,24 @@
     return !!(menu && menu.classList.contains('open'));
   });
 
+  // Гасит все дропдауны графика разом. Экспорт для селектора списков
+  // watchlist (initListSelector в main.js): его триггер тоже глушит
+  // всплытие (stopPropagation), поэтому общий «клик мимо — закрыть» на
+  // шапку не действует — он закрывает её сам через этот хелпер
+  window.tcHideAllMenus = () => {
+    hideTypeMenu();
+    hideScaleMenu();
+    hideIndicatorMenu();
+    hideDrawSettingsMenus();
+  };
+
+  // Селектор списков (state.js: closeListSelector) гасится при открытии
+  // дропдаунов графика по той же причине: его document-обработчик не увидит
+  // клик по триггерам шапки (у всех stopPropagation)
+  const hideListSelectorMenu = () => {
+    if (typeof window.closeListSelector === 'function') window.closeListSelector();
+  };
+
   // Иконки-триггеры толщины/стиля: горизонтальная линия-образец текущего
   // значения (как в TV: ширина — толщиной линии, стиль — её штрихом).
   // У толщины рядом с линией стоит ЧИСЛО — иначе на дефолтных 1px
@@ -4323,6 +4353,7 @@
         hideTypeMenu();
         hideScaleMenu();
         hideIndicatorMenu();
+        hideListSelectorMenu();
         const wasOpen = menu.classList.contains('open');
         hideDrawSettingsMenus();
         if (wasOpen) return;
