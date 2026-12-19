@@ -187,23 +187,24 @@
                         <div id="list-selector-menu" class="list-selector-menu" role="listbox"></div>
                     </div>
                 </div>
-                <div style="display: flex; align-items: center;">
+                <!-- Поле добавления тикера — в одной строке с селектором
+                     списка: одна строка шапки вместо двух. На узкой панели
+                     (ресайзер) форма переносится под селектор (flex-wrap). -->
+                <div id="add-form">
                     <!-- P10: дайджест обновления цен для скринридеров (визуально
                          скрыт): тики подсветкой — только визуальный сигнал, без
                          role="status" SR-пользователь не узнаёт об обновлении.
                          Текст пишет refreshPricesLive (js/main.js). -->
                     <span id="price-update-status" class="visually-hidden" role="status" aria-live="polite"></span>
-                    <!-- Кнопки «Скрыть панель» больше нет: панель скрывается сама,
-                         когда её тянут ресайзером уже порога (см. main.js) -->
+                    <!-- Отдельной кнопки «+» рядом с полем нет: Enter в поле
+                         вызывает тот же addTicker() (см. main.js), подсказка —
+                         в title поля -->
+                    <input id="add-input" placeholder="SBER, Сбербанк, BTCUSDT" title="Тикер или название: подсказки с типом актива появляются по мере ввода (↑/↓ — выбор, Enter — добавить). Биржа определяется автоматически." />
+                    <!-- «Добавить секцию» переехала в дропдаун выбора списка
+                         (state.js: populateListSelector строит .list-action,
+                         клик ведёт main.js: initListSelector) — рядом с выбором
+                         списка, в который добавится секция -->
                 </div>
-            </div>
-            <div id="add-form">
-                <input id="add-input" placeholder="SBER, Сбербанк, BTCUSDT" title="Тикер или название: подсказки с типом актива появляются по мере ввода (↑/↓ — выбор, Enter — добавить). Биржа определяется автоматически." />
-                <button id="add-btn" type="button" title="Добавить тикер">+</button>
-                <!-- «Добавить секцию» переехала в дропдаун выбора списка
-                     (state.js: populateListSelector строит .list-action,
-                     клик ведёт main.js: initListSelector) — рядом с выбором
-                     списка, в который добавится секция -->
             </div>
             <div class="column-headers wl-row-grid">
                 <!-- Пустые ячейки над служебными колонками (флажок/логотип/меню) —
@@ -666,9 +667,9 @@
                             <button class="tab-btn" data-tab="news-fav" id="news-fav-tab-btn" role="tab" aria-selected="false" style="display: none;" onclick="switchBottomTab('news-fav')"><span class="favorite-flag favorite-filled tab-fav-flag" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m19 21-7-4-7 4V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z"/></svg></span> Избранные</button>
                             <button class="tab-btn" data-tab="notes" role="tab" aria-selected="false" onclick="switchBottomTab('notes')"><span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M12.5 3.5a2.1 2.1 0 0 1 3 3L6 16l-4 1 1-4Z"/></svg></span> Заметки</button>
                         </div>
-                        <div class="tab-actions">
-                            <button id="news-refresh-btn" onclick="refreshNews()"><span class="btn-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></span>Обновить</button>
-                        </div>
+                        <!-- Кнопки-действия в шапке левой колонки не нужны: лента
+                             новостей обновляется сама, ручное обновление осталось
+                             в командной палитре («Обновить новости», N) -->
                     </div>
 
                     <div id="news-list" class="tab-pane">
@@ -829,10 +830,6 @@
                                  Теперь видна всегда (колонка алертов не
                                  переключается). -->
                             <button id="add-alert-btn" onclick="openAddAlertForActiveSymbol()" title="Добавить ценовое уведомление для выбранного тикера">+ Добавить</button>
-                            <!-- На вкладке «Индекс страха» вместо кнопки — время
-                                 последнего обновления датчика (заполняет
-                                 renderFearIndexTab, js/fear-index.js). -->
-                            <span id="fear-updated" class="tab-meta" style="display:none;"></span>
                         </div>
                     </div>
                     <div id="alerts-list" class="tab-pane">

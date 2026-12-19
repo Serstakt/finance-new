@@ -1111,9 +1111,9 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
   });
 })();
 
-document.getElementById('add-btn').addEventListener('click', addTicker);
 // Кнопки управления списками (+/✎/× и «Добавить секцию») переехали в
 // дропдаун выбора списка — клики ведёт initListSelector (.list-action)
+// Отдельной кнопки «+» у поля добавления нет: Enter в поле зовёт addTicker()
 document.getElementById('add-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTicker(); } });
 
 // Debug ресайз

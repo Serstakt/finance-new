@@ -222,9 +222,17 @@
   // (фолбэк — тёмные литералы: тесты/рендер вне браузера). Смена темы
   // пере-применяет chartStyles() через setStyles (частичное слияние).
   function chartChrome() {
+    // Шрифт canvas-текста (подписи осей, метки max/min, теги кроссхейра)
+    // = шрифт терминала (--font-main через body), как в futoi.js:
+    // дефолт библиотеки «Helvetica Neue» на Windows откатывается на
+    // системный serif и выбивается из стиля проекта. Фолбэк — рендер
+    // вне браузера
+    const font = (typeof document !== 'undefined' && document.body)
+      ? getComputedStyle(document.body).fontFamily
+      : "Inter, -apple-system, 'Segoe UI', sans-serif";
     return (window.getTheme && window.getTheme() === 'light')
-      ? { grid: '#e8ecf3', up: '#089981', down: '#f23645', tickText: '#6a6d78', tickLine: '#e0e3eb', crosshairTag: '#434651', snapshotBg: '#ffffff' }
-      : { grid: '#1e222d', up: '#26a69a', down: '#ef5350', tickText: '#787b86', tickLine: '#2a2e39', crosshairTag: '#434651', snapshotBg: '#131722' };
+      ? { grid: '#e8ecf3', up: '#089981', down: '#f23645', tickText: '#6a6d78', tickLine: '#e0e3eb', crosshairTag: '#434651', snapshotBg: '#ffffff', font }
+      : { grid: '#1e222d', up: '#26a69a', down: '#ef5350', tickText: '#787b86', tickLine: '#2a2e39', crosshairTag: '#434651', snapshotBg: '#131722', font };
   }
 
   // Стили, передаваемые klinecharts.init. Вынесены в фабрику, чтобы
@@ -244,9 +252,15 @@
           upBorderColor: ch.up, downBorderColor: ch.down,
           upWickColor: ch.up, downWickColor: ch.down,
         },
-        // Пунктир текущей цены виден, встроенный тег на шкале выключен:
-        // своё поле «цена + отсчёт» рисует syncAxisPriceTag поверх холста
-        priceMark: { last: { show: true, line: { show: true }, tag: { show: false } } },
+        // Шрифт меток max/min — терминальный (ch.font): дефолт библиотеки
+        // выбивается из стиля проекта (см. chartChrome)
+        priceMark: {
+          high: { textFamily: ch.font },
+          low: { textFamily: ch.font },
+          // Пунктир текущей цены виден, встроенный тег на шкале выключен:
+          // своё поле «цена + отсчёт» рисует syncAxisPriceTag поверх холста
+          last: { show: true, line: { show: true }, tag: { show: false } },
+        },
         // Встроенную строку OHLC гасим: в 9.6 standard-tooltip рисуется
         // безусловно, подавить его можно только парой showType 'rect' +
         // showRule 'none' (isDrawTooltip = false). Вместо него — своя
@@ -264,11 +278,12 @@
       // Границы осей без линии: у библиотеки axisLine по умолчанию
       // светло-серый (#DDDDDD) — на тёмном фоне читался как белая
       // полоса вдоль осей даты и цены. В TradingView рамки осей нет.
-      xAxis: { axisLine: { show: false }, tickText: { color: ch.tickText }, tickLine: { color: ch.tickLine } },
-      yAxis: { axisLine: { show: false }, tickText: { color: ch.tickText }, tickLine: { color: ch.tickLine } },
+      // family — терминальный шрифт подписей осей (см. chartChrome)
+      xAxis: { axisLine: { show: false }, tickText: { color: ch.tickText, family: ch.font }, tickLine: { color: ch.tickLine } },
+      yAxis: { axisLine: { show: false }, tickText: { color: ch.tickText, family: ch.font }, tickLine: { color: ch.tickLine } },
       crosshair: {
-        horizontal: { text: { backgroundColor: ch.crosshairTag } },
-        vertical: { text: { backgroundColor: ch.crosshairTag } },
+        horizontal: { text: { backgroundColor: ch.crosshairTag, family: ch.font } },
+        vertical: { text: { backgroundColor: ch.crosshairTag, family: ch.font } },
       },
     };
   }
@@ -2746,8 +2761,8 @@
         }
       } catch (e) { /* internals недоступны — плашка не уступает */ }
     }
-    // Центрируем плашку (~34px) на цене, у краёв панели прижимаем внутрь
-    const half = 17;
+    // Центрируем плашку (~36px) на цене, у краёв панели прижимаем внутрь
+    const half = 18;
     let center = px;
     let gap = 0; // зазор, на который плашка отступила от метки кроссхейра
     if (crosshairY != null) {

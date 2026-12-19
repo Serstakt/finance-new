@@ -2468,27 +2468,27 @@ const candle = (day, close, month = 11) => ({
   els['watchlist-kline'].getBoundingClientRect = () => ({ left: 0, top: 0 });
   els['tc-chart-stage'].clientWidth = 900;
   els['tc-chart-stage'].clientHeight = 400;
-  // цена 200 → y 200 (ось-двойник отдаёт пиксель = цене), плашка y 183…217
+  // цена 200 → y 200 (ось-двойник отдаёт пиксель = цене), плашка y 182…218
   fetchQueue = [{ symbol: 'MOEX:GAZP', interval: 24, name: 'Газпром',
     candles: [candle(19, 200), candle(20, 200)] }];
   await sandbox.window.wlChartLoad('GAZP');
   await flush();
   const tagEl = els['tc-axis-price-tag'];
-  assert(tagEl.style.top === '183px' && tagEl.style.visibility === '',
-    'плашка цены: центрирована на последней цене (200 − 17), видима');
+  assert(tagEl.style.top === '182px' && tagEl.style.visibility === '',
+    'плашка цены: центрирована на последней цене (200 − 18), видима');
   // Курсор над областью свечей у цены (метка кроссхейра на y 205 пересекает
-  // плашку): отступает вверх — центр не ближе 28 px (17 + 11) к метке
+  // плашку): отступает вверх — центр не ближе 29 px (18 + 11) к метке
   els['watchlist-kline']._listeners.pointermove({ clientX: 400, clientY: 205 });
-  assert(tagEl.style.top === '160px',
+  assert(tagEl.style.top === '158px',
     'плашка цены: уступила метке кроссхейра — отступила на минимальный зазор');
   // Курсор ушёл с холста: кроссхейр скрыт, плашка вернулась на свою цену
   els['watchlist-kline']._listeners.pointerleave();
-  assert(tagEl.style.top === '183px' && tagEl.style.visibility === '',
+  assert(tagEl.style.top === '182px' && tagEl.style.visibility === '',
     'плашка цены: после ухода курсора вернулась на свою цену');
   // Курсор над осью цены (правее главной области): на оси панели метки
   // кроссхейра нет — плашка не двигается
   els['watchlist-kline']._listeners.pointermove({ clientX: 850, clientY: 205 });
-  assert(tagEl.style.top === '183px',
+  assert(tagEl.style.top === '182px',
     'плашка цены: курсор над осью — метки кроссхейра нет, плашка на месте');
   els['watchlist-kline']._listeners.pointerleave();
   // У верхнего края панели обе метки не помещаются: цена y 12, курсор y 30 —
@@ -2518,8 +2518,8 @@ const candle = (day, close, month = 11) => ({
   const lastBar = applied[applied.length - 1];
   assert(lastBar.close === 205.5 && lastBar.high === 205.5 && lastBar.low === 5,
     'цена строки: последняя свеча подтянута к цене — пунктир last-price на её уровне, high/low расширены');
-  assert(tagEl.style.top === '189px',
-    'цена строки: плашка цены переехала на цену из списка (205.5 − 17)');
+  assert(tagEl.style.top === '188px',
+    'цена строки: плашка цены переехала на цену из списка (205.5 − 18)');
 
   // Тикер ушёл из списка (карта заменяется целиком): привязки нет — свеча
   // возвращается к close источника на ближайшем тике поллинга
