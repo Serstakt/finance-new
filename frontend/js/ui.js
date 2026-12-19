@@ -729,11 +729,19 @@ window.switchBottomTab = function(tab) {
   }
 };
 
-// Переключение вкладок ПРАВОЙ колонки нижней панели («Алерты»; позже здесь
-// появится «Отчётность»). Колонка всегда видима — функция только подводит
-// активность кнопок/панелей (например, из openAlertsListModal).
+// Переключение вкладок ПРАВОЙ колонки нижней панели («Алерты», «Индекс
+// страха»; позже здесь появится «Отчётность»). Колонка всегда видима —
+// функция только подводит активность кнопок/панелей (например, из
+// openAlertsListModal).
 window.switchRightTab = function(tab) {
-  if (tab !== 'alerts') tab = 'alerts'; // пока колонка содержит одну вкладку
+  if (tab !== 'alerts' && tab !== 'fear') tab = 'alerts';
+  // «Индекс страха» существует только на списках крипты и акций США: на
+  // остальных (RUS, Индексы, …) молча возвращаемся на «Алерты»
+  if (tab === 'fear' && typeof fearIndexAvailable === 'function' && !fearIndexAvailable()) tab = 'alerts';
+  // Запоминаем вкладку на сессию (как bottomTab у левой колонки): после F5
+  // открывается последняя активная, а не сбрасывается на «Алерты»
+  // (восстановление — navigateTo('watchlist') в main.js).
+  try { sessionStorage.setItem('rightTab', tab); } catch (e) {}
   document.querySelectorAll('.bottom-tabs-right .tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
     btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
@@ -741,7 +749,19 @@ window.switchRightTab = function(tab) {
   });
   const alertsList = document.getElementById('alerts-list');
   if (alertsList) alertsList.style.display = tab === 'alerts' ? 'block' : 'none';
+  const fearPanel = document.getElementById('fear-index-panel');
+  if (fearPanel) fearPanel.style.display = tab === 'fear' ? 'block' : 'none';
+  // В tab-actions: на алертах — кнопка «+ Добавить», на индексе — время
+  // обновления датчика (заполняет renderFearIndexTab).
+  const addAlertBtn = document.getElementById('add-alert-btn');
+  if (addAlertBtn) addAlertBtn.style.display = tab === 'alerts' ? '' : 'none';
+  const fearMeta = document.getElementById('fear-updated');
+  if (fearMeta) fearMeta.style.display = tab === 'fear' ? '' : 'none';
   const cur = getCurrentList();
+  if (tab === 'fear') {
+    if (typeof renderFearIndexTab === 'function') renderFearIndexTab();
+    return;
+  }
   renderAlertsTab(cur ? cur.activeSymbol : '');
 };
 
@@ -752,7 +772,7 @@ window.switchRightTab = function(tab) {
 // (Новости/Избранные/Заметки) и правая (Алерты).
 (function initTablistKeyboard() {
   if (typeof document.querySelectorAll !== 'function') return;
-  const ACTIVATE = { news: 'switchBottomTab', 'news-fav': 'switchBottomTab', notes: 'switchBottomTab', alerts: 'switchRightTab' };
+  const ACTIVATE = { news: 'switchBottomTab', 'news-fav': 'switchBottomTab', notes: 'switchBottomTab', alerts: 'switchRightTab', fear: 'switchRightTab' };
   document.querySelectorAll('.tabs-group[role="tablist"]').forEach(group => {
     if (group.dataset.tablistWired === '1') return;
     group.dataset.tablistWired = '1';

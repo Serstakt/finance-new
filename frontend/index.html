@@ -799,12 +799,24 @@
                      активному символу; кнопка «+ Добавить» в шапке колонки
                      открывает модалку создания алерта. Колонка всегда видима
                      — переключать вкладки, чтобы увидеть алерты, не нужно.
-                     Вкладка одна; позже рядом можно добавить «Отчётность»
-                     (краткая отчетность по тикеру). -->
+                     Рядом — вкладка «Индекс страха»: полукруглый датчик
+                     Fear & Greed, привязанный к активному СПИСКУ тикеров
+                     (CRYPTO → альтернатив.ме крипто, USA → CNN для акций);
+                     рендер — js/fear-index.js. Позже можно добавить
+                     «Отчётность» (краткая отчетность по тикеру). -->
                 <div class="bottom-col bottom-col-right">
                     <div class="bottom-tabs bottom-tabs-right">
                         <div class="tabs-group" role="tablist" aria-label="Алерты">
                             <button class="tab-btn active" data-tab="alerts" role="tab" aria-selected="true" onclick="switchRightTab('alerts')"><span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H4s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span> Алерты</button>
+                            <!-- «Индекс страха»: один датчик на три рынка — данные
+                                 выбираются по тикерам активного списка (BINANCE: —
+                                 крипто-индекс Alternative.me, US: — CNN рынка США,
+                                 список RUS — собственный индекс Мосбиржи через
+                                 прокси /api/fear-greed/*). На списках без
+                                 подходящего рынка (Индексы, Красный…) кнопка
+                                 скрывается целиком — updateFearTabVisibility
+                                 (js/fear-index.js). -->
+                            <button class="tab-btn" data-tab="fear" role="tab" aria-selected="false" onclick="switchRightTab('fear')"><span class="tab-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/></svg></span> Индекс страха</button>
                             <!-- Задел под будущую вкладку «Отчётность» (краткая
                                  отчетность по тикеру): добавить кнопку
                                  data-tab="reports" с switchRightTab('reports')
@@ -817,6 +829,10 @@
                                  Теперь видна всегда (колонка алертов не
                                  переключается). -->
                             <button id="add-alert-btn" onclick="openAddAlertForActiveSymbol()" title="Добавить ценовое уведомление для выбранного тикера">+ Добавить</button>
+                            <!-- На вкладке «Индекс страха» вместо кнопки — время
+                                 последнего обновления датчика (заполняет
+                                 renderFearIndexTab, js/fear-index.js). -->
+                            <span id="fear-updated" class="tab-meta" style="display:none;"></span>
                         </div>
                     </div>
                     <div id="alerts-list" class="tab-pane">
@@ -827,6 +843,13 @@
                             <span class="alert-icon alert-empty-icon" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M13.73 21a2 2 0 0 1-3.46 0"/><path d="M18.63 13A17.89 17.89 0 0 1 18 8"/><path d="M6.26 6.26A5.86 5.86 0 0 0 6 8c0 7-3 9-3 9h14"/><path d="M18 8a6 6 0 0 0-9.33-5"/><line x1="1" y1="1" x2="23" y2="23"/></svg></span>
                             <div class="alert-empty-title">Выберите тикер для просмотра алертов</div>
                         </div>
+                    </div>
+                    <div id="fear-index-panel" class="tab-pane" style="display:none;">
+                        <!-- Виджет «Индекс страха и жадности»: один полукруглый
+                             датчик, рынок которого привязан к активному списку
+                             тикеров. Контент целиком перерисовывает
+                             renderFearIndexTab (js/fear-index.js) при открытии
+                             вкладки и при смене списка. -->
                     </div>
                 </div>
             </div>
@@ -1391,6 +1414,9 @@
 <script defer src="js/theme.js"></script>
 <script defer src="js/state.js"></script>
 <script defer src="js/api.js"></script>
+<!-- Виджет «Индекс страха»: зависят от API_BASE/fetchWithTimeout (api.js)
+     и getCurrentList (state.js); renderFearIndexTab вызывают ui.js и state.js -->
+<script defer src="js/fear-index.js"></script>
 <script defer src="js/market_status.js"></script>
 <!-- Поиск символов с автодополнением (выпадающие подсказки /api/search/symbols).
      Подключён ДО main.js/watchlist_chart.js намеренно: наши Enter/Escape-
