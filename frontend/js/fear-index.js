@@ -163,15 +163,6 @@
     </div>`;
   }
 
-  // Подпись в шапке колонки (на месте кнопки «+ Добавить», см. index.html)
-  function updateMeta(market, list) {
-    const meta = document.getElementById('fear-updated');
-    if (!meta) return;
-    const hit = cache[market];
-    const time = hit ? new Date(hit.at).toTimeString().slice(0, 5) : '—';
-    meta.textContent = `Список: ${(list && list.name) || '—'} · обновлено ${time}`;
-  }
-
   // Защита от гонок: пока летит запрос, вкладку могли переключить или сменить
   // список — устаревший ответ не должен перерисовать панель.
   let renderSeq = 0;
@@ -182,12 +173,11 @@
     const market = listMarket(typeof getCurrentList === 'function' ? getCurrentList() : null);
     if (!market) return; // рынок списка не поддержан — вкладка скрыта (updateFearTabVisibility)
 
-    // Есть кэш — рисуем сразу (даже устаревший: источники обноваются раз в
+    // Есть кэш — рисуем сразу (даже устаревший: источники обновляются раз в
     // сутки, «Загружаю…» при каждом открытии вкладки только мигал бы), затем
     // fetchData в фоне обновит данные, если TTL истёк.
     if (cache[market]) {
       pane.innerHTML = renderWidget(market, cache[market].data);
-      updateMeta(market, typeof getCurrentList === 'function' ? getCurrentList() : null);
     } else {
       pane.innerHTML = renderLoading();
     }
@@ -209,7 +199,6 @@
     const listNow = typeof getCurrentList === 'function' ? getCurrentList() : null;
     if (listMarket(listNow) !== market) return window.renderFearIndexTab();
     pane.innerHTML = renderWidget(market, data);
-    updateMeta(market, listNow);
   };
 
   // Для switchList/syncListWithDb (state.js) и navigateTo (main.js): кнопка

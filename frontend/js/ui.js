@@ -713,8 +713,6 @@ window.switchBottomTab = function(tab) {
     btn.setAttribute('aria-selected', String(btn.dataset.tab === tab));
     btn.tabIndex = btn.dataset.tab === tab ? 0 : -1;
   });
-  const nwBtn = document.getElementById('news-refresh-btn');
-  if (nwBtn) nwBtn.style.display = tab === 'news' ? '' : 'none';
 
   if (tab === 'notes') {
     initNotesEditor(); // вешаем автосохранение при первом открытии вкладки
@@ -751,12 +749,10 @@ window.switchRightTab = function(tab) {
   if (alertsList) alertsList.style.display = tab === 'alerts' ? 'block' : 'none';
   const fearPanel = document.getElementById('fear-index-panel');
   if (fearPanel) fearPanel.style.display = tab === 'fear' ? 'block' : 'none';
-  // В tab-actions: на алертах — кнопка «+ Добавить», на индексе — время
-  // обновления датчика (заполняет renderFearIndexTab).
+  // В tab-actions: на алертах — кнопка «+ Добавить»; на индексе страха
+  // шапка пустая (подпись «Список: … · обновлено …» убрана за ненадобностью)
   const addAlertBtn = document.getElementById('add-alert-btn');
   if (addAlertBtn) addAlertBtn.style.display = tab === 'alerts' ? '' : 'none';
-  const fearMeta = document.getElementById('fear-updated');
-  if (fearMeta) fearMeta.style.display = tab === 'fear' ? '' : 'none';
   const cur = getCurrentList();
   if (tab === 'fear') {
     if (typeof renderFearIndexTab === 'function') renderFearIndexTab();

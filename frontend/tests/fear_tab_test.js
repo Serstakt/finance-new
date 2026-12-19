@@ -65,7 +65,6 @@ const rightTabBtns = [alertsBtn, fearBtn];
 el('div', 'alerts-list');
 el('div', 'fear-index-panel');
 el('button', 'add-alert-btn');
-el('span', 'fear-updated');
 
 const miniDocument = {
   getElementById: (id) => nodesById[id] || null,
@@ -155,12 +154,10 @@ const paneHtml = () => nodesById['fear-index-panel'].innerHTML;
   assert(nodesById['alerts-list'].style.display === 'none', 'Панель алертов скрыта');
   assert(nodesById['fear-index-panel'].style.display === 'block', 'Панель индекса показана');
   assert(nodesById['add-alert-btn'].style.display === 'none', 'Кнопка «+ Добавить» скрыта на вкладке индекса');
-  assert(nodesById['fear-updated'].style.display === '', 'Подпись «обновлено» показана на вкладке индекса');
   assert(fetchCalls.some(u => u.endsWith('/api/fear-greed/crypto')), 'Криптосписок запросил /api/fear-greed/crypto');
   assert(paneHtml().includes('Alternative.me'), 'Датчик показывает источник Alternative.me');
   assert(paneHtml().includes('>12<'), 'Значение крипто-индекса 12 отрисовано');
   assert(paneHtml().includes('Крайний страх'), 'Подпись «Крайний страх» отрисована');
-  assert(nodesById['fear-updated'].textContent.includes('Список: CRYPTO'), 'В шапке подпись с именем активного списка');
   assert(sandbox.__sessionStore.rightTab === 'fear', 'Активная вкладка сохранена в sessionStorage (rightTab)');
   assert(fearBtn.style.display !== 'none', 'На криптосписке кнопка вкладки видна');
 
@@ -180,7 +177,6 @@ const paneHtml = () => nodesById['fear-index-panel'].innerHTML;
   assert(paneHtml().includes('CNN'), 'Тот же датчик переключился на CNN (акции США)');
   assert(paneHtml().includes('40.4'), 'Значение CNN-индекса 40.4 отрисовано');
   assert(paneHtml().includes('Страх'), 'Подпись «Страх» отрисована');
-  assert(nodesById['fear-updated'].textContent.includes('Список: USA'), 'Подпись шапки сменилась на USA');
   assert(fearBtn.style.display !== 'none', 'На списке акций США кнопка вкладки видна');
 
   // ---------- Сценарий 3b: список RUS (MOEX:…) → собственный индекс Мосбиржи ----------
@@ -193,7 +189,6 @@ const paneHtml = () => nodesById['fear-index-panel'].innerHTML;
   assert(paneHtml().includes('Акции Мосбиржи') && paneHtml().includes('собственный индекс'),
     'Датчик подписан «Акции Мосбиржи · собственный индекс»');
   assert(paneHtml().includes('36.3'), 'Значение MOEX-индекса 36.3 отрисовано');
-  assert(nodesById['fear-updated'].textContent.includes('Список: RUS'), 'Подпись шапки сменилась на RUS');
 
   // ---------- Сценарий 3c: MOEX-список не RUS («Красный») — вкладка скрывается ----------
   sandbox.appState.activeListId = 'krasny';
@@ -239,7 +234,6 @@ const paneHtml = () => nodesById['fear-index-panel'].innerHTML;
   assert(nodesById['alerts-list'].style.display === 'block', 'Панель алертов показана');
   assert(nodesById['fear-index-panel'].style.display === 'none', 'Панель индекса скрыта');
   assert(nodesById['add-alert-btn'].style.display === '', 'Кнопка «+ Добавить» вернулась на вкладке алертов');
-  assert(nodesById['fear-updated'].style.display === 'none', 'Подпись «обновлено» скрыта на алертах');
   assert(sandbox.__sessionStore.rightTab === 'alerts', 'Возврат на «Алерты» тоже фиксируется в sessionStorage');
 
   // ---------- Сценарий 6: источник недоступен и кэша нет — состояние ошибки ----------
@@ -257,7 +251,9 @@ const paneHtml = () => nodesById['fear-index-panel'].innerHTML;
   const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
   assert(html.includes('data-tab="fear"') && html.includes("switchRightTab('fear')"), 'index.html: кнопка вкладки «Индекс страха»');
   assert(html.includes('id="fear-index-panel"'), 'index.html: панель #fear-index-panel');
-  assert(html.includes('id="fear-updated"'), 'index.html: подпись времени обновления в tab-actions');
+  // Подпись «Список: … · обновлено …» в шапке вкладки убрана (элемент
+  // #fear-updated удалён из разметки и из switchRightTab/updateMeta)
+  assert(!html.includes('id="fear-updated"'), 'index.html: подпись «обновлено» в tab-actions удалена');
   assert(html.includes('js/fear-index.js'), 'index.html: скрипт js/fear-index.js подключён');
   const ui = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui.js'), 'utf8');
   assert(/alerts:\s*'switchRightTab',\s*fear:\s*'switchRightTab'/.test(ui), 'ui.js: вкладка fear в клавиатурной карте ACTIVATE');
