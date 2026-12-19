@@ -126,6 +126,17 @@ window.navigateTo = function(pageName) {
 
   if (pageName === 'watchlist') {
     render();
+    // Правая колонка нижней панели: видимость вкладки «Индекс страха» зависит
+    // от активного списка (крипта/акции США — видна, остальные — скрыта),
+    // затем возвращаем последнюю активную вкладку — «Индекс страха» переживает
+    // F5 (ключ rightTab пишет switchRightTab, sessionStorage, как
+    // bottomTab/activePage). Разметка по умолчанию уже на «Алертах»,
+    // поэтому переключаем только сохранённую не-alerts.
+    if (typeof window.updateFearTabVisibility === 'function') window.updateFearTabVisibility();
+    const savedRightTab = sessionStorage.getItem('rightTab');
+    if (savedRightTab && savedRightTab !== 'alerts' && typeof switchRightTab === 'function') {
+      switchRightTab(savedRightTab);
+    }
     // Сохранённые ширины колонок могли не влезать, а нормализовать их при
     // старте было нельзя: пока раздел скрыт (display:none), сетка не резолвит
     // треки (см. wlFitColWidths). Теперь раздел видим — сверяем с фактом

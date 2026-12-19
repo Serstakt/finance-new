@@ -23,6 +23,7 @@ from .services import futoi_service
 from .services import reports_service
 from .services import report_metrics_service
 from .services import market_status_service
+from .services import fear_greed_service
 from .models import schemas
 
 # Путь к фронтенду
@@ -242,6 +243,49 @@ async def get_market_status():
         return await market_status_service.get_market_status()
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# ИНДЕКС СТРАХА И ЖАДНОСТИ (вкладка «Индекс страха» правой колонки нижней
+# панели «Графика», рядом с «Алерты»)
+#
+# Крипто — Alternative.me (без ключа); акции США — неофициальный JSON CNN,
+# который отдаётся только с браузерными заголовками и без CORS, поэтому
+# фронт берёт оба индекса через эти прокси. Ответы кэшируются на 10 минут
+# (см. services/fear_greed_service.py).
+# =============================================================================
+
+@app.get("/api/fear-greed/crypto")
+async def get_fear_greed_crypto():
+    """Индекс страха и жадности крипторынка (Alternative.me) + история 30 дней."""
+    try:
+        return await fear_greed_service.get_crypto_index()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/fear-greed/stocks")
+async def get_fear_greed_stocks():
+    """Индекс страха и жадности рынка США (неофициальный CNN) + история."""
+    try:
+        return await fear_greed_service.get_stocks_index()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
+
+@app.get("/api/fear-greed/moex")
+async def get_fear_greed_moex():
+    """Собственный индекс страха и жадности Мосбиржи + история 30 дней.
+
+    Принцип — как у CNN: моментум IMOEX к MA125, ширина рынка (доля акций
+    вселенной выше MA50), волатильность IMOEX и RGBI-vs-IMOEX за 20 дней,
+    поровну, каждая компонента нормализована в 0–100. Сырьё — дневные
+    свечи ISS через moex_service (см. services/fear_greed_service.py).
+    """
+    try:
+        return await fear_greed_service.get_moex_index()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=str(e))
 
 
 # =============================================================================

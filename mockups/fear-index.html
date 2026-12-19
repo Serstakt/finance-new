@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="ru" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Макет — вкладка «Индекс страха» (График → CRYPTO)</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* ==== Токены темы — скопированы из frontend/css/styles.css ==== */
+:root {
+  color-scheme: dark;
+  --bg: #131722; --bg-deep: #0e1118;
+  --surface: #1e222d; --surface-2: #2a2e39; --surface-3: #363a45; --surface-deep: #1a1e29;
+  --hover: #232836; --border: #2a2e39;
+  --text: #d1d4dc; --text-2: #b2b5be; --text-strong: #e6e8ee;
+  --muted: #787b86; --muted-2: #5f6471;
+  --accent: #2962ff; --accent-hover: #1e53e5;
+  --success: #26a69a; --danger: #ef5350; --warn: #ffca28;
+  --font-main: 'Inter', -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+:root[data-theme='light'] {
+  color-scheme: light;
+  --bg: #ffffff; --bg-deep: #f7f9fd;
+  --surface: #f0f3fa; --surface-2: #e0e3eb; --surface-3: #cfd3dd; --surface-deep: #e8ecf3;
+  --hover: #e9edf4; --border: #e0e3eb;
+  --text: #131722; --text-2: #434651; --text-strong: #131722;
+  --muted: #6a6d78; --muted-2: #9598a1;
+  --accent: #2962ff; --accent-hover: #1e53e5;
+  --success: #089981; --danger: #f23645; --warn: #e08e00;
+}
+
+/* ==== Шкала индекса (конвенция alternative.me / CNN) ==== */
+:root {
+  --f-extreme-fear: #ef5350;
+  --f-fear: #f7931b;
+  --f-neutral: #ffca28;
+  --f-greed: #8bc34a;
+  --f-extreme-greed: #26a69a;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg-deep); color: var(--text);
+  font-family: var(--font-main); font-size: 14px; line-height: 1.45;
+  padding: 28px 20px 60px;
+}
+.wrap { max-width: 960px; margin: 0 auto; }
+
+/* ==== Заголовок макета ==== */
+.page-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 6px; }
+.page-head h1 { font-size: 20px; font-weight: 700; color: var(--text-strong); margin: 0 0 6px; }
+.page-head p { margin: 0; color: var(--muted); font-size: 13px; max-width: 640px; }
+.theme-toggle {
+  background: var(--surface-2); border: 1px solid var(--surface-3); color: var(--text);
+  padding: 8px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; font-weight: 600;
+  font-family: var(--font-main); white-space: nowrap;
+}
+.theme-toggle:hover { background: var(--surface-3); }
+
+/* ==== Секция варианта ==== */
+.variant { margin-top: 34px; }
+.variant-title { font-size: 15px; font-weight: 700; color: var(--text-strong); margin-bottom: 2px; }
+.variant-sub { font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+.variant-sub b { color: var(--text-2); }
+
+/* ==== Реплика правой колонки нижней панели «Графика» (.bottom-col-right) ==== */
+.panel-replica {
+  display: flex; flex-direction: column;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 10px;
+  overflow: hidden; height: 420px;
+}
+/* Шапка с вкладками — как .bottom-tabs / .tab-btn (styles.css:1234-1260) */
+.panel-tabs {
+  display: flex; justify-content: space-between; align-items: center; gap: 12px;
+  padding: 8px 16px; border-bottom: 1px solid var(--border); flex-shrink: 0;
+}
+.tabs-group { display: flex; gap: 4px; }
+.tab-btn {
+  background: transparent; border: 1px solid transparent; border-bottom: none;
+  color: var(--muted); padding: 8px 14px; border-radius: 6px 6px 0 0;
+  cursor: pointer; font-size: 13px; font-weight: 600; font-family: var(--font-main);
+  transition: all .2s; display: inline-flex; align-items: center;
+}
+.tab-btn:hover { color: var(--text); background: var(--surface-2); }
+.tab-btn.active { color: var(--accent); background: var(--surface-2); border-color: var(--surface-3); }
+.tab-icon { display: inline-flex; align-items: center; vertical-align: -2px; margin-right: 4px; }
+.tab-icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; }
+.tab-meta { font-size: 11.5px; color: var(--muted-2); }
+.tab-pane { flex: 1; overflow-y: auto; min-height: 0; }
+
+/* ==== Виджет: общее ==== */
+.fg-widget { padding: 14px 16px; display: flex; flex-direction: column; gap: 12px; height: 100%; }
+.fg-cards { display: flex; gap: 12px; flex: 1; min-height: 0; }
+.fg-card {
+  flex: 1; min-width: 0; background: var(--surface); border: 1px solid var(--border);
+  border-radius: 10px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px;
+}
+.fg-card-head { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.fg-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.fg-src { font-weight: 600; }
+.fg-src .en { color: var(--muted-2); font-weight: 500; }
+.fg-big { font-size: 34px; font-weight: 800; line-height: 1; letter-spacing: -0.5px; font-variant-numeric: tabular-nums; }
+.fg-big small { font-size: 14px; font-weight: 600; color: var(--muted-2); margin-left: 3px; }
+.fg-chip {
+  display: inline-flex; align-self: flex-start; align-items: center;
+  font-size: 11px; font-weight: 700; letter-spacing: .3px; text-transform: uppercase;
+  padding: 3px 9px; border-radius: 20px;
+}
+.fg-deltas { display: flex; gap: 14px; flex-wrap: wrap; margin-top: auto; padding-top: 6px; border-top: 1px solid var(--border); }
+.fg-delta { font-size: 11.5px; color: var(--muted); }
+.fg-delta b { font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.fg-delta .up { color: var(--success); font-weight: 700; }
+.fg-delta .down { color: var(--danger); font-weight: 700; }
+.fg-spark { margin-top: 2px; }
+.fg-spark svg { width: 100%; height: 44px; display: block; }
+.fg-note { font-size: 10.5px; color: var(--muted-2); text-align: right; }
+
+/* ==== Гейдж (полукруг) ==== */
+.gauge-box { display: flex; flex-direction: column; align-items: center; gap: 2px; flex: 1; justify-content: center; }
+.gauge-box svg { width: 100%; max-width: 230px; display: block; }
+.gauge-scale { display: flex; justify-content: space-between; width: 100%; max-width: 230px; font-size: 10px; color: var(--muted-2); margin-top: -6px; }
+.gauge-name { font-size: 12px; font-weight: 600; color: var(--text-2); margin-top: 4px; }
+.gauge-val { font-size: 30px; font-weight: 800; line-height: 1.05; font-variant-numeric: tabular-nums; }
+.gauge-val small { font-size: 12px; color: var(--muted-2); font-weight: 600; }
+/* Крупный одиночный датчик (вариант E) */
+.gauge-lg svg, .gauge-lg .gauge-scale { max-width: 300px; }
+.gauge-lg .gauge-scale { margin-top: 2px; }
+.gauge-lg .gauge-val { font-size: 36px; }
+.gauge-lg .fg-chip { align-self: center; }
+
+/* ==== Вариант C: горизонтальная шкала ==== */
+.fg-row { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+.fg-row-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; }
+.fg-bar { position: relative; height: 12px; border-radius: 6px; }
+.fg-bar .marker {
+  position: absolute; top: -5px; width: 2px; height: 22px; background: var(--text-strong);
+  border-radius: 1px; transform: translateX(-1px); box-shadow: 0 0 0 2px var(--surface);
+}
+.fg-bar-labels { display: flex; justify-content: space-between; font-size: 10.5px; color: var(--muted-2); margin-top: 6px; }
+.fg-zone-label { position: absolute; top: -24px; transform: translateX(-50%); font-size: 11px; font-weight: 700; white-space: nowrap; }
+
+/* ==== Вариант D: переключатель ==== */
+.seg { display: inline-flex; background: var(--surface-2); border: 1px solid var(--surface-3); border-radius: 8px; padding: 3px; gap: 2px; align-self: center; }
+.seg button {
+  background: transparent; border: none; color: var(--muted); font-family: var(--font-main);
+  font-size: 12.5px; font-weight: 600; padding: 6px 16px; border-radius: 6px; cursor: pointer;
+}
+.seg button.on { background: var(--accent); color: #fff; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="page-head">
+    <div>
+      <h1>Вкладка «Индекс страха» — варианты виджета</h1>
+      <p>Правая колонка нижней панели страницы «График», рядом с вкладкой «Алерты».
+         Данные реальные на 19.12.2026: крипто — <b>Alternative.me</b> (без ключа, CORS открыт),
+         акции США — неофициальный <b>CNN Fear &amp; Greed</b> (нужен прокси на бэкенде).</p>
+    </div>
+    <button class="theme-toggle" id="theme-toggle">☀ Светлая тема</button>
+  </div>
+
+  <!-- ============ ВАРИАНТ A: два датчика-гейджа ============ -->
+  <section class="variant">
+    <div class="variant-title">Вариант A — два датчика-гейджа</div>
+    <div class="variant-sub">Как на alternative.me / CNN. Обе метрики видны сразу, без кликов.</div>
+    <div class="panel-replica">
+      <div class="panel-tabs">
+        <div class="tabs-group" role="tablist">
+          <button class="tab-btn" role="tab"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Алерты</button>
+          <button class="tab-btn active" role="tab" aria-selected="true"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 9-9"/><path d="M12 12l4.5-4.5"/><circle cx="12" cy="12" r="1"/></svg></span>Индекс страха</button>
+        </div>
+        <span class="tab-meta">обновлено 08:00 UTC</span>
+      </div>
+      <div class="tab-pane"><div class="fg-widget">
+        <div class="fg-cards">
+          <div class="fg-card"><div class="gauge-box" id="gauge-crypto"></div></div>
+          <div class="fg-card"><div class="gauge-box" id="gauge-stocks"></div></div>
+        </div>
+        <div class="fg-note">Alternative.me (крипто) · CNN, рынок США</div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ============ ВАРИАНТ B: компактные карточки ============ -->
+  <section class="variant">
+    <div class="variant-title">Вариант B — компактные карточки с числом и спарклайном <b style="color:var(--accent)">← рекомендую</b></div>
+    <div class="variant-sub">Меньше места, больше фактов: число, статус, динамика за день/неделю/месяц, график за 30 дней. Легко переиспользовать как мини-виджет на «Главной».</div>
+    <div class="panel-replica" style="height:470px">
+      <div class="panel-tabs">
+        <div class="tabs-group" role="tablist">
+          <button class="tab-btn" role="tab"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Алерты</button>
+          <button class="tab-btn active" role="tab" aria-selected="true"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 9-9"/><path d="M12 12l4.5-4.5"/><circle cx="12" cy="12" r="1"/></svg></span>Индекс страха</button>
+        </div>
+        <span class="tab-meta">обновлено 08:00 UTC</span>
+      </div>
+      <div class="tab-pane"><div class="fg-widget">
+        <div class="fg-cards" style="flex-direction:column">
+          <div class="fg-card" id="card-crypto"></div>
+          <div class="fg-card" id="card-stocks"></div>
+        </div>
+        <div class="fg-note">Alternative.me (крипто) · CNN, рынок США</div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ============ ВАРИАНТ C: горизонтальная шкала (стиль CNN) ============ -->
+  <section class="variant">
+    <div class="variant-title">Вариант C — горизонтальная шкала с маркером</div>
+    <div class="variant-sub">Стиль самого виджета CNN. Самый компактный по высоте — видно контекст шкалы целиком.</div>
+    <div class="panel-replica" style="height:320px">
+      <div class="panel-tabs">
+        <div class="tabs-group" role="tablist">
+          <button class="tab-btn" role="tab"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Алерты</button>
+          <button class="tab-btn active" role="tab" aria-selected="true"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 9-9"/><path d="M12 12l4.5-4.5"/><circle cx="12" cy="12" r="1"/></svg></span>Индекс страха</button>
+        </div>
+        <span class="tab-meta">обновлено 08:00 UTC</span>
+      </div>
+      <div class="tab-pane"><div class="fg-widget">
+        <div class="fg-row" id="row-crypto"></div>
+        <div class="fg-row" id="row-stocks"></div>
+        <div class="fg-note">Alternative.me (крипто) · CNN, рынок США</div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ============ ВАРИАНТ D: одна карточка с переключателем ============ -->
+  <section class="variant">
+    <div class="variant-title">Вариант D — одна карточка с переключателем рынка <i style="font-style:normal">(интерактивно — нажмите)</i></div>
+    <div class="variant-sub">Минимальная площадь. По умолчанию — «Крипто» (вкладка открыта из списка CRYPTO), переключение на акции США по клику.</div>
+    <div class="panel-replica" style="height:420px">
+      <div class="panel-tabs">
+        <div class="tabs-group" role="tablist">
+          <button class="tab-btn" role="tab"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Алерты</button>
+          <button class="tab-btn active" role="tab" aria-selected="true"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 9-9"/><path d="M12 12l4.5-4.5"/><circle cx="12" cy="12" r="1"/></svg></span>Индекс страха</button>
+        </div>
+        <span class="tab-meta">обновлено 08:00 UTC</span>
+      </div>
+      <div class="tab-pane"><div class="fg-widget">
+        <div class="seg" id="seg-d">
+          <button class="on" data-mkt="crypto">Крипто</button>
+          <button data-mkt="stocks">Акции США</button>
+        </div>
+        <div class="fg-card" id="card-d" style="flex:1"></div>
+        <div class="fg-note" id="note-d">Alternative.me, 19.12.2026</div>
+      </div></div>
+    </div>
+  </section>
+
+  <!-- ============ ВАРИАНТ E: датчик привязан к активному списку ============ -->
+  <section class="variant">
+    <div class="variant-title">Вариант E — датчик привязан к активному списку <b style="color:var(--accent)">← ваш вариант</b> <i style="font-style:normal">(переключатель — симуляция смены списка)</i></div>
+    <div class="variant-sub">Только датчик, без правого графика. Открыт список CRYPTO → датчик крипторынка (Alternative.me);
+       открыт список USA → тот же датчик для акций США (CNN). Тип рынка — по тикерам списка: <b>BINANCE:…</b> — крипта, остальные — акции/индексы.</div>
+    <div class="panel-replica" style="height:480px">
+      <div class="panel-tabs">
+        <div class="tabs-group" role="tablist">
+          <button class="tab-btn" role="tab"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"/><path d="M10.3 21a1.94 1.94 0 0 0 3.4 0"/></svg></span>Алерты</button>
+          <button class="tab-btn active" role="tab" aria-selected="true"><span class="tab-icon"><svg viewBox="0 0 24 24"><path d="M12 21a9 9 0 1 1 9-9"/><path d="M12 12l4.5-4.5"/><circle cx="12" cy="12" r="1"/></svg></span>Индекс страха</button>
+        </div>
+        <span class="tab-meta" id="meta-e">Список: CRYPTO · обновлено 08:00 UTC</span>
+      </div>
+      <div class="tab-pane"><div class="fg-widget">
+        <div class="seg" id="seg-e">
+          <button class="on" data-mkt="crypto">Список: CRYPTO</button>
+          <button data-mkt="stocks">Список: USA</button>
+        </div>
+        <div class="fg-card" style="flex-direction:row; align-items:center; justify-content:center;">
+          <div class="gauge-box gauge-lg" id="gauge-e"></div>
+        </div>
+        <div class="fg-note" id="note-e">Alternative.me, 19.12.2026</div>
+      </div></div>
+    </div>
+  </section>
+</div>
+
+<script>
+'use strict';
+/* ==== Реальные данные, 19.12.2026 ==== */
+var FG = {
+  crypto: {
+    name: 'Крипто', src: 'Alternative.me', dot: '#f7931a',
+    value: 12, cls: 'Крайний страх', color: '#ef5350',
+    hist: [12,12,11,11,11,13,11,12,10,11,19,12,12,13,6,9,8,6,7,5,5,5,7,7,6,5,6,8,10,12],
+    deltas: [['Вчера',10],['Неделя',5],['Месяц',12]]
+  },
+  stocks: {
+    name: 'Акции США', src: 'CNN', dot: '#2962ff',
+    value: 40.4, cls: 'Страх', color: '#f7931b',
+    hist: [15.9,18.6,14.9,11,20.9,21.3,29.5,30,32.5,43.2,41.9,33.7,31.3,29.3,27.9,24.5,27.8,25.8,24,28.2,37.4,40.4,40.4],
+    deltas: [['Вчера',32.0],['Неделя',27.8],['Месяц',29.9],['Год',42.4]]
+  }
+};
+var ZONES = [[24,'Крайний страх','#ef5350'],[44,'Страх','#f7931b'],[55,'Нейтрально','#ffca28'],[75,'Жадность','#8bc34a'],[100,'Крайняя жадность','#26a69a']];
+function zoneColor(v){ if(v<=24)return ZONES[0]; if(v<=44)return ZONES[1]; if(v<=55)return ZONES[2]; if(v<=75)return ZONES[3]; return ZONES[4]; }
+function zoneColorOnly(v){ return zoneColor(v)[2]; }
+function fmt(v){ return (v===Math.round(v))? String(v) : v.toFixed(1); }
+
+/* ==== Гейдж ==== */
+function renderGauge(el, d) {
+  var W=200, H=128, cx=100, cy=104, R=80;
+  var angle = 180 * d.value/100 - 90; /* -90..+90 от вертикали */
+  var svg =
+  '<svg viewBox="0 0 '+W+' '+H+'" role="img" aria-label="Индекс '+d.value+' из 100">' +
+  '<defs><linearGradient id="g-'+el.id+'" x1="0" y1="0" x2="1" y2="0">' +
+  '<stop offset="0%" stop-color="#ef5350"/><stop offset="25%" stop-color="#f7931b"/><stop offset="50%" stop-color="#ffca28"/><stop offset="75%" stop-color="#8bc34a"/><stop offset="100%" stop-color="#26a69a"/>' +
+  '</linearGradient></defs>' +
+  '<path d="M '+(cx-R)+' '+cy+' A '+R+' '+R+' 0 0 1 '+(cx+R)+' '+cy+'" fill="none" stroke="url(#g-'+el.id+')" stroke-width="13" stroke-linecap="round"/>' +
+  '<g transform="rotate('+angle+' '+cx+' '+cy+')">' +
+    '<line x1="'+cx+'" y1="'+cy+'" x2="'+cx+'" y2="'+(cy-R+16)+'" stroke="#e6e8ee" stroke-width="3" stroke-linecap="round"/>' +
+    '<circle cx="'+cx+'" cy="'+cy+'" r="5.5" fill="#e6e8ee"/>' +
+  '</g>' +
+  '</svg>';
+  el.innerHTML = svg +
+    '<div class="gauge-val" style="color:'+zoneColorOnly(d.value)+'">'+fmt(d.value)+'<small>/100</small></div>' +
+    '<div class="fg-chip" style="color:'+zoneColorOnly(d.value)+';background:'+zoneColorOnly(d.value)+'22">'+d.cls+'</div>' +
+    '<div class="gauge-name">'+d.name+' · <span style="color:var(--muted);font-weight:500">'+d.src+'</span></div>' +
+    '<div class="gauge-scale"><span>0</span><span>25</span><span>50</span><span>75</span><span>100</span></div>';
+}
+
+/* ==== Спарклайн ==== */
+function sparkline(d, w, h) {
+  var min=Math.min.apply(null,d.hist), max=Math.max.apply(null,d.hist), pad=4;
+  var range=(max-min)||1;
+  var pts = d.hist.map(function(v,i){
+    var x = pad + i*(w-2*pad)/(d.hist.length-1);
+    var y = h-pad - (v-min)*(h-2*pad)/range;
+    return x.toFixed(1)+','+y.toFixed(1);
+  }).join(' ');
+  var c = zoneColorOnly(d.hist[d.hist.length-1]);
+  return '<svg viewBox="0 0 '+w+' '+h+'" preserveAspectRatio="none">' +
+    '<polyline points="'+pts+'" fill="none" stroke="'+c+'" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>' +
+    '<circle cx="'+(w-pad)+'" cy="'+(h-pad-(d.hist[d.hist.length-1]-min)*(h-2*pad)/range)+'" r="2.4" fill="'+c+'"/></svg>';
+}
+
+/* ==== Компактная карточка (вариант B) ==== */
+function renderCard(el, d, withSpark) {
+  var col = zoneColorOnly(d.value);
+  var deltas = d.deltas.map(function(p){
+    var diff = d.value - p[1];
+    var abs = Math.abs(diff);
+    var change = abs < 0.05
+      ? '<span style="color:var(--muted-2)">—</span>'
+      : '<span class="'+(diff>0?'up':'down')+'">'+(diff>0?'▲':'▼')+' '+abs.toFixed(1).replace('.0','')+'</span>';
+    return '<span class="fg-delta">'+p[0]+' <b>'+fmt(p[1])+'</b> '+change+'</span>';
+  }).join('');
+  el.innerHTML =
+    '<div class="fg-card-head"><span class="fg-dot" style="background:'+d.dot+'"></span>' +
+      '<span class="fg-src">'+d.name+' <span class="en">· '+d.src+'</span></span></div>' +
+    '<div style="display:flex;align-items:center;gap:10px;">' +
+      '<div class="fg-big" style="color:'+col+'">'+fmt(d.value)+'</div>' +
+      '<div class="fg-chip" style="color:'+col+';background:'+col+'22">'+d.cls+'</div>' +
+    '</div>' +
+    (withSpark ? '<div class="fg-spark">'+sparkline(d,300,44)+'</div>' : '') +
+    '<div class="fg-deltas">'+deltas+'</div>';
+}
+
+/* ==== Горизонтальная шкала (вариант C) ==== */
+function renderRow(el, d) {
+  var col = zoneColorOnly(d.value);
+  var mid = d.hist[Math.max(0,d.hist.length-8)];
+  el.innerHTML =
+    '<div class="fg-row-top">' +
+      '<span class="fg-card-head" style="margin:0"><span class="fg-dot" style="background:'+d.dot+'"></span><span class="fg-src">'+d.name+' <span class="en">· '+d.src+'</span></span></span>' +
+      '<span><b style="font-size:22px;font-weight:800;color:'+col+'">'+fmt(d.value)+'</b> <span class="fg-chip" style="color:'+col+';background:'+col+'22;margin-left:6px">'+d.cls+'</span></span>' +
+    '</div>' +
+    '<div class="fg-bar" style="background:linear-gradient(90deg,#ef5350 0%,#f7931b 30%,#ffca28 50%,#8bc34a 72%,#26a69a 100%)">' +
+      '<span class="marker" style="left:'+d.value+'%"></span>' +
+    '</div>' +
+    '<div class="fg-bar-labels"><span>0 · крайний страх</span><span>50 · нейтрально</span><span>100 · крайняя жадность</span></div>';
+}
+
+/* ==== Вариант D: переключатель ==== */
+var dMarket = 'crypto';
+function renderD() {
+  var d = FG[dMarket];
+  renderCard(document.getElementById('card-d'), d, true);
+  document.getElementById('note-d').textContent = d.src + ', 19.12.2026';
+  document.querySelectorAll('#seg-d button').forEach(function(b){
+    b.classList.toggle('on', b.dataset.mkt===dMarket);
+  });
+}
+document.getElementById('seg-d').addEventListener('click', function(e){
+  var b = e.target.closest('button'); if(!b) return;
+  dMarket = b.dataset.mkt; renderD();
+});
+
+/* ==== Вариант E: датчик привязан к активному списку ==== */
+var eMarket = 'crypto';
+function renderE() {
+  var d = FG[eMarket];
+  renderGauge(document.getElementById('gauge-e'), d);
+  document.getElementById('note-e').textContent = d.src + ', 19.12.2026';
+  document.getElementById('meta-e').textContent =
+    'Список: ' + (eMarket==='crypto' ? 'CRYPTO' : 'USA') + ' · обновлено 08:00 UTC';
+  document.querySelectorAll('#seg-e button').forEach(function(b){
+    b.classList.toggle('on', b.dataset.mkt===eMarket);
+  });
+}
+document.getElementById('seg-e').addEventListener('click', function(e){
+  var b = e.target.closest('button'); if(!b) return;
+  eMarket = b.dataset.mkt; renderE();
+});
+
+/* ==== Рендер ==== */
+renderGauge(document.getElementById('gauge-crypto'), FG.crypto);
+renderGauge(document.getElementById('gauge-stocks'), FG.stocks);
+renderCard(document.getElementById('card-crypto'), FG.crypto, true);
+renderCard(document.getElementById('card-stocks'), FG.stocks, true);
+renderRow(document.getElementById('row-crypto'), FG.crypto);
+renderRow(document.getElementById('row-stocks'), FG.stocks);
+renderD();
+renderE();
+
+/* ==== Тема ==== */
+document.getElementById('theme-toggle').addEventListener('click', function(){
+  var r = document.documentElement;
+  var light = r.getAttribute('data-theme') === 'light';
+  r.setAttribute('data-theme', light ? 'dark' : 'light');
+  this.textContent = light ? '☀ Светлая тема' : '🌙 Тёмная тема';
+});
+</script>
+</body>
+</html>

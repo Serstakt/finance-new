@@ -469,6 +469,12 @@ window.syncListWithDb = async function(listId) {
 
     if (listId === appState.activeListId && typeof render === 'function') render();
     if (typeof populateListSelector === 'function') populateListSelector();
+    // Состав списка подтянулся (tickers могли быть пусты на момент switchList,
+    // рынок определялся по эвристике имени) — пересчитываем видимость вкладки
+    // «Индекс страха» и перерисовываем датчик по фактическим тикерам.
+    if (listId === appState.activeListId && typeof window.updateFearTabVisibility === 'function') {
+      window.updateFearTabVisibility();
+    }
     if (typeof log === 'function') log(`Список "${list.name}" загружен из БД (${list.tickers.length} эл.)`, 'info');
   } catch (e) {
     window.noteDbFailure('Не удалось загрузить watchlist из БД: ' + e.message);
@@ -1100,6 +1106,10 @@ window.switchList = function(listId) {
   if (typeof window.resetSortState === 'function') window.resetSortState();
   else { currentSort = { field: null, direction: 'asc' }; if (typeof resetSortHeaders === 'function') resetSortHeaders(); }
   if (typeof render === 'function') render();
+  // Вкладка «Индекс страха» привязана к активному списку (js/fear-index.js):
+  // видна на списках крипты/акций США, на остальных скрывается; если вкладка
+  // была открыта — датчик перерисовывается или колонка возвращается на «Алерты».
+  if (typeof window.updateFearTabVisibility === 'function') window.updateFearTabVisibility();
   // тикеры обычных списков живут в БД — подтягиваем актуальный состав
   if (typeof syncListWithDb === 'function') syncListWithDb(listId);
 };
