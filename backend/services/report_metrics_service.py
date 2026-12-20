@@ -4360,7 +4360,12 @@ def _document_stats() -> tuple[dict[str, dict], int]:
 
 
 def list_companies() -> dict:
-    """Бумаги watchlist (без crypto) + компании, по которым уже есть отчёты."""
+    """Бумаги watchlist (без crypto и USIDX) + компании с отчётами.
+
+    Бумаги США ('US:TICKER') попадают в раздел с Yahoo-отчётностью
+    (us_financials_service.fetch_us_financials): PDF-загрузки для них
+    не ведутся, счётчики документов всегда нулевые.
+    """
     stats, orphans = _document_stats()
     companies: list[dict] = []
     seen: set[str] = set()
@@ -4376,6 +4381,24 @@ def list_companies() -> dict:
             .all()
         )
     for row in rows:
+        raw_symbol = str(row.symbol or "").strip().upper()
+        if raw_symbol.startswith("US:"):
+            # В дропдаун раздела — в порядке watchlist; сами данные
+            # по запросу тянет Yahoo (us_financials_service), поэтому
+            # документы/периоды здесь всегда пустые.
+            if raw_symbol in seen:
+                continue
+            seen.add(raw_symbol)
+            companies.append({
+                "ticker": raw_symbol,
+                "code": _bare_ticker(raw_symbol),
+                "exchange": "US",
+                "sector": "us",
+                "documents": 0,
+                "periods": 0,
+                "in_watchlist": True,
+            })
+            continue
         symbol = canonical_symbol(row.symbol)
         if not symbol or symbol in seen:
             continue

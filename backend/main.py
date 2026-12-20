@@ -11,6 +11,7 @@ from pathlib import Path
 from .services import moex_service, crypto_service, telegram_news_service
 from .services import us_service
 from .services import us_news_service
+from .services import us_financials_service
 from .services import portfolio_service
 from .services import watchlist_service
 from .services import news_favorites_service
@@ -520,6 +521,22 @@ async def delete_report(report_id: int):
     if not deleted:
         raise HTTPException(status_code=404, detail="Отчёт не найден")
     return {"ok": True}
+
+
+@app.get("/api/us-financials/{ticker}")
+async def get_us_financials(ticker: str):
+    """Отчётность USA-бумаги (ОПиУ/баланс/ДДС, год и квартал) из Yahoo Finance.
+
+    Отличается от /api/reports/company источником: вместо загруженных PDF —
+    fundamentals-timeseries Yahoo (us_financials_service, кэш внутри
+    сервиса). Тикер принимает 'AAPL' или 'US:AAPL' — префикс срезается
+    как в /api/news/us.
+    """
+    clean_ticker = ticker.replace("US:", "").upper().strip()
+    data = await us_financials_service.fetch_us_financials(clean_ticker)
+    if data.get("error"):
+        raise HTTPException(status_code=502, detail=data["error"])
+    return data
 
 
 # =============================================================================

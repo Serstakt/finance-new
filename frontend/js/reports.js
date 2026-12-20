@@ -22,6 +22,16 @@
 //   POST   /api/reports/rebuild-columns      -> пересобрать колонки периодов
 //          из сохранённых таблиц (тело {ticker}; пустой тикер — все бумаги)
 //
+// Бумаги США ('US:TICKER') — готовая отчётность Yahoo Finance (ОПиУ,
+// баланс, ДДС; год и квартал), GET /api/us-financials/{TICKER} -> бэкенд
+// us_financials_service. Для них PDF-загрузка недоступна: таблица —
+// строки-показатели Yahoo + табы вида отчётности (ОПиУ/Баланс/ДДС),
+// фильтры «Кварталы»/«Годы» общие с MOEX.
+//
+// Клик по строке показателя (и в MOEX-таблице, и в USA) разворачивает
+// диаграмму значений — инлайн-SVG barChartSvg; состояние: state.usChartKey
+// (USA) и state.chartMetricKey (MOEX).
+//
 // Рендер в духе остального vanilla-JS проекта (ср. js/futoi.js): без
 // фреймворков, разметка собирается строками, все тексты экранируются.
 
@@ -47,6 +57,15 @@
     { key: 'year', label: 'Годы' },
   ];
   const DEFAULT_FILTER = 'quarter';
+  // Виды отчётности USA-бумаг (Yahoo Finance): ключи совпадают с полями
+  // payload annual/quarterly (см. us_financials_service) и state.usStatement.
+  const US_STATEMENTS = [
+    { key: 'income', label: 'ОПиУ', title: 'Отчёт о прибылях и убытках' },
+    { key: 'balance', label: 'Баланс', title: 'Балансовый лист' },
+    { key: 'cashflow', label: 'ДДС', title: 'Отчёт о движении денежных средств' },
+  ];
+  // Символы валюты отчётности для заголовков (неизвестный код — как есть).
+  const US_CURRENCY_SYMBOLS = { USD: '$', EUR: '€', GBP: '£' };
 
   const state = {
     companies: [],
@@ -59,6 +78,12 @@
     companyError: '',
     filter: DEFAULT_FILTER,
     view: 'values',       // values | change
+    // Вид отчётности USA-бумаги (Yahoo): income | balance | cashflow.
+    usStatement: 'income',
+    // Раскрытая диаграмма USA-строки (ключ показателя, '' — свёрнуто).
+    usChartKey: '',
+    // Раскрытая диаграмма строки MOEX-таблицы (ключ показателя).
+    chartMetricKey: '',
     uploading: false,
     // Прогресс пачки загрузок {done, total} — подпись кнопки «Распознаём 2/4…».
     uploadProgress: null,
@@ -326,6 +351,9 @@
     state.companyError = '';
     state.filter = DEFAULT_FILTER;
     state.view = 'values';
+    state.usStatement = 'income';
+    state.usChartKey = '';
+    state.chartMetricKey = '';
     state.openDoc = null;
     state.selectedDocs = [];
     state.detail = null;
@@ -334,18 +362,36 @@
     state.market = { cap: null, updated: '' };
     renderMain();
     try {
-      const data = await requestJson(
-        `${API}/api/reports/company?ticker=${encodeURIComponent(ticker)}`, {}, 20000,
-      );
+      // Бумаги США — готовая отчётность Yahoo вместо загруженных PDF:
+      // тот же state.detail, другой эндпоинт и другой рендер (renderMain).
+      const isUs = ticker.startsWith('US:');
+      const data = isUs
+        ? await requestJson(
+            `${API}/api/us-financials/${encodeURIComponent(bareTicker(ticker))}`, {}, 25000,
+          )
+        : await requestJson(
+            `${API}/api/reports/company?ticker=${encodeURIComponent(ticker)}`, {}, 20000,
+          );
       if (sequence !== state.detailSeq) return;
-      state.detail = data;
-      // Кварталы — фильтр по умолчанию; если у бумаги кварталов нет
-      // (загружена только годовая отчётность), показываем годы, а не
-      // пустую таблицу.
-      const columns = Array.isArray(data.columns) ? data.columns : [];
-      state.filter = columns.some((column) => column.kind === 'quarter')
-        ? 'quarter' : 'year';
-      loadMarketCap();
+      if (isUs) {
+        state.detail = Object.assign({ kind: 'us' }, data);
+        // Кварталы — фильтр по умолчанию; если Yahoo по бумаге отдаёт
+        // только годовые периоды, показываем годы, а не пустую таблицу.
+        const quarterly = data.quarterly || {};
+        state.filter = US_STATEMENTS.some((item) => {
+          const part = quarterly[item.key];
+          return part && Array.isArray(part.periods) && part.periods.length;
+        }) ? 'quarter' : 'year';
+      } else {
+        state.detail = data;
+        // Кварталы — фильтр по умолчанию; если у бумаги кварталов нет
+        // (загружена только годовая отчётность), показываем годы, а не
+        // пустую таблицу.
+        const columns = Array.isArray(data.columns) ? data.columns : [];
+        state.filter = columns.some((column) => column.kind === 'quarter')
+          ? 'quarter' : 'year';
+        loadMarketCap();
+      }
     } catch (err) {
       if (sequence !== state.detailSeq) return;
       state.companyError = err.message;
@@ -428,6 +474,8 @@
       return 'Без компании';
     }
     const parts = [company.code || company.ticker];
+    // USA-бумаги помечаем биржей-источником: 'AAPL · US' рядом с 'SBER'.
+    if (company.exchange === 'US') parts.push('US');
     if (!company.in_watchlist) parts.push('вне watchlist');
     return parts.join(' · ');
   }
@@ -504,26 +552,49 @@
       const hint = metric.hint
         ? `<span class="reports-fin-hint" title="${escapeHtml(metric.hint)}">ⓘ</span>`
         : '';
+      // Значения строки для диаграммы собираются тем же проходом, что и
+      // ячейки: в режиме «Изм. %» это изменения к прошлому периоду, иначе —
+      // сами значения показателя.
+      const points = [];
       const cells = columns.map((column, index) => {
         if (changeMode) {
           const value = changeFor(metric.key, index, columns);
+          points.push({ label: column.label || '', v: value, text: formatChange(value) });
           const cls = value == null ? ' empty' : (value < 0 ? ' neg' : '');
           return `<td><span class="reports-fin-value${cls}">${formatChange(value)}</span></td>`;
         }
         const cell = cellForMetric(metric.key, column);
         if (!cell || cell.v == null) {
+          points.push({ label: column.label || '', v: null, text: '—' });
           return '<td><span class="reports-fin-value empty">—</span></td>';
         }
+        points.push({
+          label: column.label || '',
+          v: cell.v,
+          text: formatCell(cell.v, metric.unit, cell.u),
+        });
         const cls = cell.v < 0 ? ' neg' : '';
         return `<td><span class="reports-fin-value${cls}">${formatCell(cell.v, metric.unit, cell.u)}</span></td>`;
       }).join('');
+      // Клик по строке разворачивает диаграмму значений — как в USA-таблице
+      // (общие классы reports-chart-*, обработчик tr[data-chart-row]).
+      const active = state.chartMetricKey === metric.key;
+      const chartRow = active
+        ? `<tr class="reports-chart-row">
+             <td colspan="${columns.length + 1}">
+               <div class="reports-chart">${barChartSvg(points, metric.label)}</div>
+             </td>
+           </tr>`
+        : '';
       rows.push(`
-        <tr class="reports-fin-row${metric.core ? ' reports-fin-key' : ''}">
-          <td><span class="reports-fin-metric-label">${escapeHtml(metric.label)}</span>${
+        <tr class="reports-fin-row${metric.core ? ' reports-fin-key' : ''}${active ? ' reports-chart-row-active' : ''}"
+            data-chart-row="${escapeHtml(metric.key)}"
+            title="Нажмите, чтобы ${active ? 'скрыть' : 'показать'} диаграмму">
+          <td><span class="reports-chart-caret" aria-hidden="true">${active ? '▾' : '▸'}</span><span class="reports-fin-metric-label">${escapeHtml(metric.label)}</span>${
             unit ? `<span class="reports-fin-unit">${escapeHtml(unit)}</span>` : ''
           }${hint}</td>
           ${cells}
-        </tr>`);
+        </tr>${chartRow}`);
     });
     return rows.join('');
   }
@@ -629,6 +700,197 @@
           }"${changeDisabled}>Изм. %</button>
         </div>
       </div>`;
+  }
+
+  // --- Отчётность USA-бумаг (Yahoo Finance) ---------------------------------
+  // state.detail для US-тикетов: {kind: 'us', symbol, currency,
+  // annual: {income/balance/cashflow: {periods, rows}}, quarterly: {…}}.
+  // Периоды приходят от новых к старым (порядок Yahoo), значения строк —
+  // массивы, выровненные по periods (None = Yahoo не отдал статью).
+
+  function usCurrencySymbol(code) {
+    return US_CURRENCY_SYMBOLS[code] || (code || '');
+  }
+
+  // Блок annual/quarterly выбранного вида отчётности; пустой заглушки —
+  // чтобы рендер не падал на бумагах без данных.
+  function usKindData(detail, scale) {
+    const data = detail[scale || (state.filter === 'year' ? 'annual' : 'quarterly')];
+    return (data && data[state.usStatement]) || { periods: [], rows: [] };
+  }
+
+  // Фильтры периодов и табы вида отчётности — те же чипы, что у MOEX
+  // (.reports-filter): единая стилистика, обработчики в bindHandlers.
+  function usToolbarHtml(detail) {
+    const counts = {
+      quarter: usKindData(detail, 'quarterly').periods.length,
+      year: usKindData(detail, 'annual').periods.length,
+    };
+    const filters = FILTERS.map((item) => {
+      const active = state.filter === item.key ? ' active' : '';
+      const disabled = !counts[item.key] ? ' disabled' : '';
+      return `<button class="reports-filter${active}" type="button"
+              data-filter="${item.key}"${disabled}>${escapeHtml(item.label)} · ${counts[item.key]}</button>`;
+    }).join('');
+    const tabs = US_STATEMENTS.map((item) => {
+      const active = state.usStatement === item.key ? ' active' : '';
+      return `<button class="reports-filter${active}" type="button"
+              data-us-statement="${item.key}" title="${escapeHtml(item.title)}">${escapeHtml(item.label)}</button>`;
+    }).join('');
+    return `
+      <div class="reports-toolbar">
+        <div class="reports-filters" role="group" aria-label="Тип периода">${filters}</div>
+        <div class="reports-filters" role="group" aria-label="Вид отчётности">${tabs}</div>
+      </div>`;
+  }
+
+  // Деньги Yahoo приходят в валюте отчётности целиком — приводим к млрд
+  // (точность растёт для малых значений), EPS — доллары с копейками,
+  // акции — млрд шт.
+  function formatUsCell(value, kind) {
+    if (value == null || !Number.isFinite(value)) return '—';
+    if (kind === 'eps') return formatNumber(value, 2);
+    const abs = Math.abs(value / 1e9);
+    const digits = abs >= 100 ? 1 : abs >= 10 ? 2 : 3;
+    return formatNumber(value / 1e9, digits);
+  }
+
+  // Ядро диаграммы строки: инлайн-SVG без зависимостей (в духе heatmap;
+  // Chart.js в проекте лениво грузится только для портфеля). Столбцы
+  // значений по периодам от старых к новым (слева направо), отрицательные —
+  // красными вниз от нулевой линии, пустые периоды — «—».
+  // points: [{label — подпись периода, v — число|null, text — готовый текст
+  // значения над столбцом}].
+  function barChartSvg(points, ariaLabel) {
+    const W = 640;
+    const H = 210;
+    const padT = 30;
+    const padB = 34; // запас под подписи значений отрицательных столбцов
+    const plotH = H - padT - padB;
+    const n = points.length;
+    if (!n) return '';
+    const slot = (W - 16) / n; // по 8px отступа по краям
+    const barW = Math.min(72, slot * 0.52);
+
+    const nums = points
+      .map((point) => point.v)
+      .filter((v) => v != null && Number.isFinite(v));
+    if (!nums.length) return '';
+    let lo = Math.min(0, ...nums);
+    let hi = Math.max(0, ...nums);
+    if (hi === lo) hi = lo + 1; // все значения равны — плоские столбцы
+    const span = (hi - lo) * 1.15; // воздух, чтобы подпись максимума не резалась
+    const yOf = (v) => padT + (hi - v) / span * plotH;
+    const zeroY = yOf(0);
+
+    const bars = [];
+    const labels = [];
+    points.forEach((point, i) => {
+      const cx = 8 + slot * i + slot / 2;
+      const v = point.v;
+      if (v == null || !Number.isFinite(v)) {
+        labels.push(`<text x="${cx.toFixed(1)}" y="${zeroY.toFixed(1)}" dy="-6"
+            text-anchor="middle" class="reports-chart-dash">—</text>`);
+        return;
+      }
+      const x = cx - barW / 2;
+      const y = v >= 0 ? yOf(v) : zeroY;
+      const h = Math.max(2, Math.abs(yOf(v) - zeroY));
+      bars.push(`<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}"
+          height="${h.toFixed(1)}" rx="2" fill="var(${v >= 0 ? '--accent' : '--danger'})"></rect>`);
+      labels.push(`<text x="${cx.toFixed(1)}" y="${(v >= 0 ? y - 7 : y + h + 15).toFixed(1)}"
+          text-anchor="middle" class="reports-chart-value">${escapeHtml(point.text)}</text>`);
+      labels.push(`<text x="${cx.toFixed(1)}" y="${H - 7}" text-anchor="middle"
+          class="reports-chart-period">${escapeHtml(point.label)}</text>`);
+    });
+
+    return `
+      <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" role="img"
+           aria-label="Диаграмма: ${escapeHtml(ariaLabel)}">
+        <line x1="8" y1="${zeroY.toFixed(1)}" x2="${W - 8}" y2="${zeroY.toFixed(1)}"
+            stroke="var(--border)" stroke-width="1"${lo < 0 ? ' stroke-dasharray="4 3"' : ''}></line>
+        ${bars.join('')}
+        ${labels.join('')}
+      </svg>`;
+  }
+
+  // Диаграмма строки USA-отчётности (Yahoo).
+  function usChartSvg(row, periods) {
+    const points = periods.map((period, i) => ({
+      label: period.label,
+      v: row.values[i],
+      text: formatUsCell(row.values[i], row.kind),
+    }));
+    return barChartSvg(points, row.label);
+  }
+
+  function usTableHtml(detail) {
+    const data = usKindData(detail);
+    if (!data.periods.length) {
+      return `<div class="reports-empty-inline">
+        По <strong>${escapeHtml(detail.code || bareTicker(state.selected))}</strong>
+        Yahoo Finance не отдал данных за выбранный период.
+      </div>`;
+    }
+    const sym = usCurrencySymbol(detail.currency);
+    const head = `
+      <tr>
+        <th class="reports-fin-metric">Показатель</th>
+        ${data.periods.map((period) => `
+          <th title="${escapeHtml(period.end || '')}">${escapeHtml(period.label)}</th>`).join('')}
+      </tr>`;
+    const body = data.rows.map((row) => {
+      const active = state.usChartKey === row.key;
+      const cells = row.values.map((value) => `
+          <td class="reports-num${value != null && value < 0 ? ' reports-neg' : ''}">${formatUsCell(value, row.kind)}</td>`).join('');
+      // Клик по строке разворачивает диаграмму значений; строка с самой
+      // диаграммой атрибута data-us-row не имеет — клики в ней ничего
+      // не переключают.
+      const chartRow = active
+        ? `<tr class="reports-chart-row">
+             <td colspan="${data.periods.length + 1}">
+               <div class="reports-chart">${usChartSvg(row, data.periods)}</div>
+             </td>
+           </tr>`
+        : '';
+      return `
+      <tr data-us-row="${escapeHtml(row.key)}"${active ? ' class="reports-chart-row-active"' : ''}
+          title="Нажмите, чтобы ${active ? 'скрыть' : 'показать'} диаграмму">
+        <td class="reports-fin-metric">
+          <span class="reports-chart-caret" aria-hidden="true">${active ? '▾' : '▸'}</span>${escapeHtml(row.label)}
+        </td>${cells}
+      </tr>${chartRow}`;
+    }).join('');
+    return `
+      <div class="reports-us-note">
+        Суммы — млрд ${escapeHtml(sym)} · EPS — ${escapeHtml(sym)} · акции — млрд шт ·
+        клик по строке — диаграмма · данные Yahoo Finance
+      </div>
+      <div class="reports-fin-wrap">
+        <table class="reports-fin-table">
+          <thead>${head}</thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>`;
+  }
+
+  function usMainHtml(detail) {
+    const subtitle = [
+      'акции США',
+      `валюта отчётности: ${escapeHtml(detail.currency || 'USD')}`,
+    ].join(' · ');
+    return `
+      <div class="reports-company-head">
+        <div>
+          <div class="reports-company-title">
+            ${escapeHtml(detail.code || bareTicker(state.selected))}
+            <code>US</code>
+          </div>
+          <div class="reports-company-subtitle">${subtitle}</div>
+        </div>
+      </div>
+      ${usToolbarHtml(detail)}
+      ${usTableHtml(detail)}`;
   }
 
   // --- Документы компании ---------------------------------------------------
@@ -798,6 +1060,12 @@
     const detail = state.detail;
     if (!detail) {
       box.innerHTML = emptyMain('Нет данных', 'Выберите компанию в выпадающем списке.');
+      return;
+    }
+    // USA-бумаги: готовая Yahoo-отчётность — свой рендер без PDF-документов,
+    // строки «Фин. отчетность» и рублёвой капитализации Мосбиржи.
+    if (detail.kind === 'us') {
+      box.innerHTML = usMainHtml(detail);
       return;
     }
 
@@ -970,10 +1238,17 @@
     const button = byId('reports-add-column');
     const input = byId('reports-file-input');
     if (!button) return;
+    // Для USA-бумаг загрузка PDF не предусмотрена — отчётность приезжает
+    // из Yahoo Finance (GET /api/us-financials), кнопка неактивна.
+    const isUs = Boolean(state.selected) && state.selected.startsWith('US:');
     const allowed = Boolean(state.selected)
       && state.selected !== '__orphans__'
+      && !isUs
       && !state.uploading;
     button.disabled = !allowed;
+    button.title = isUs
+      ? 'Для акций США отчётность подтягивается из Yahoo Finance — загрузка PDF не требуется'
+      : 'Загрузить один или несколько PDF/ZIP/7z с отчётностью компании';
     // P9: прогресс — <progress> рядом с кнопкой, а не текст на ней. Фаза
     // распознавания одного файла (OCR) — индетерминат (доля внутри файла
     // неизвестна), между файлами пачки — детерминат done/total. Подпись
@@ -1337,6 +1612,38 @@
           }
           return;
         }
+        // Клик по строке показателя MOEX-таблицы — развернуть/свернуть
+        // диаграмму значений (та же механика, что в USA-таблице ниже).
+        // Проверка до data-filter: tr не содержит чипов, конфликтов нет.
+        const chartRow = event.target.closest('tr[data-chart-row]');
+        if (chartRow) {
+          const key = chartRow.getAttribute('data-chart-row');
+          state.chartMetricKey = state.chartMetricKey === key ? '' : key;
+          renderMain();
+          return;
+        }
+        // Клик по строке показателя USA-таблицы — развернуть/свернуть
+        // диаграмму значений. Проверка до data-filter: tr не содержит
+        // чипов, конфликтов нет.
+        const usRow = event.target.closest('tr[data-us-row]');
+        if (usRow) {
+          const key = usRow.getAttribute('data-us-row');
+          state.usChartKey = state.usChartKey === key ? '' : key;
+          renderMain();
+          return;
+        }
+        // Табы вида отчётности USA-бумаг (ОПиУ/Баланс/ДДС) — до проверки
+        // data-view, чипы используют те же классы, но другой data-атрибут.
+        const usStatement = event.target.closest('[data-us-statement]');
+        if (usStatement) {
+          const key = usStatement.getAttribute('data-us-statement');
+          if (key && key !== state.usStatement) {
+            state.usStatement = key;
+            state.usChartKey = ''; // у нового вида другие строки-показатели
+            renderMain();
+          }
+          return;
+        }
         const view = event.target.closest('[data-view]');
         if (view) {
           const key = view.getAttribute('data-view');
@@ -1506,6 +1813,7 @@
   };
   // Чистые функции форматирования — для фронтенд-тестов.
   window.reportsFormatCell = formatCell;
+  window.reportsFormatUsCell = formatUsCell;
   window.reportsFormatChange = formatChange;
   window.reportsChangeFor = changeFor;
   window.reportsCanChangeView = canChangeView;
