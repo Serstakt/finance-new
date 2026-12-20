@@ -210,16 +210,6 @@ body {
 .hm-period-btn.active,
 .hm-sort-btn.active { background: var(--accent); color: #ffffff; }
 
-.heatmap-legend {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 10px;
-  font-size: 11px;
-  color: var(--muted);
-}
-.heatmap-legend-bar { flex: 0 1 260px; height: 8px; border-radius: 4px; }
-
 /* Высота карты адаптивная и заметно больше прежних фиксированных 380px:
    ~130 тикеров (RUS + USA + крипта) на 380px превращались в мозаику, где
    тикер и % не читаются. clamp от vh: на 1080p карта ~760px, на маленьких

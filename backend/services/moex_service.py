@@ -63,6 +63,15 @@ async def fetch_moex_candles(
     ticker = ticker.upper().strip()
     token = get_moex_token()
     is_index = ticker in ('IMOEX', 'RTSI', 'RGBI', 'IRUS')
+    # Валютные пары (BYNRUB_TOM, CNYRUB_TOM, USD000UTSTOM, EUR_RUB__TOM —
+    # все с 'RUB' в коде) живут на валютном рынке SELT, доска CETS: прежде
+    # свечи запрашивались в акции TQBR и для валют всегда приходили пустые
+    # («No candles data» на графике и в «Неделе/Месяце» тепловой карты).
+    # Свечи отдаёт только имя рынка 'selt' — по 'currencies' ISS отвечает
+    # «Error while acquiring data». apim-токен (Algopack) на валютный рынок
+    # не распространяется — анонимный ISS, как для индексов.
+    is_currency = (not is_index
+                   and ('RUB' in ticker or ticker in ('USD000UTSTOM', 'EUR_RUB__TOM')))
 
     def base_url(use_apim: bool) -> str:
         if is_index:
@@ -72,6 +81,12 @@ async def fetch_moex_candles(
             url = (
                 f"https://iss.moex.com/iss/engines/stock/markets/index/"
                 f"securities/{ticker}/candles.json"
+                f"?interval={interval}"
+            )
+        elif is_currency:
+            url = (
+                f"https://iss.moex.com/iss/engines/currency/markets/selt/"
+                f"boards/CETS/securities/{ticker}/candles.json"
                 f"?interval={interval}"
             )
         else:
@@ -162,9 +177,9 @@ async def fetch_moex_candles(
     return {
         "symbol": f"MOEX:{ticker}",
         "interval": interval,
-        # индексы всегда анонимный ISS (apim-токен на рынок index не ходит) —
-        # от метки зависит период поллинга фронта (moexApim 15 с / moex 60 с)
-        "source": "apim" if (use_apim and not is_index) else "iss",
+        # индексы и валюты всегда анонимный ISS (apim-токен на их рынки не
+        # ходит) — от метки зависит период поллинга фронта (moexApim 15 с / moex 60 с)
+        "source": "apim" if (use_apim and not is_index and not is_currency) else "iss",
         "candles": result,
     }
 
@@ -178,9 +193,13 @@ async def fetch_moex_price(ticker: str) -> dict:
     # RGBI и IRUS в списке показывали цену индекса Мосбиржи
     if ticker in ['IMOEX', 'RTSI', 'RGBI', 'IRUS']:
         url = f"https://iss.moex.com/iss/engines/stock/markets/index/securities/{ticker}.json"
-    # 2. Валюты (BYNRUB, CNYRUB, USD000UTSTOM и любые с RUB)
+    # 2. Валюты (BYNRUB_TOM, CNYRUB_TOM, USD000UTSTOM и любые с RUB).
+    # Рынок 'selt' — единственное имя ISS, чей снапшот отдаёт данные и вне
+    # торгов (итоги последней сессии): по имени 'currencies' ответ пуст
+    # в выходные/до открытия — валидация «ценой» отвечала «Тикер не найден»
+    # на любую валютную пару, добавленную не в торговый день
     elif 'RUB' in ticker or ticker in ['USD000UTSTOM', 'EUR_RUB__TOM']:
-        url = f"https://iss.moex.com/iss/engines/currency/markets/currencies/boards/CETS/securities/{ticker}.json"
+        url = f"https://iss.moex.com/iss/engines/currency/markets/selt/boards/CETS/securities/{ticker}.json"
     # 3. Акции и облигации (по умолчанию)
     else:
         if token:
