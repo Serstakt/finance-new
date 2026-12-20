@@ -343,6 +343,8 @@ body {
   max-width: 260px;
 }
 .hm-tip-symbol { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
+/* Полное имя инструмента под тикером (USIDX: 'S&P 500 Index · ^GSPC') */
+.hm-tip-name { font-size: 11px; color: var(--muted); margin: -4px 0 6px; }
 .hm-tip-row { margin-bottom: 3px; }
 .hm-tip-note { margin-top: 6px; font-size: 11px; color: var(--muted); }
 
@@ -5279,6 +5281,23 @@ dialog.modal-overlay::backdrop {
   background: color-mix(in srgb, var(--warn) 24%, transparent);
 }
 
+/* --- бейдж «Рынки закрыты · цвет по последней сессии» — нейтральная плашка
+     рядом со stale-бейджем (heatmap.js, updateSessionBadge) --- */
+.heatmap-session-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 12px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+.heatmap-session-badge[hidden] { display: none; }
+
 /* --- P11: видимый фокус клавиатуры на строках/вкладках/заголовках разделов --- */
 .ticker-item:focus-visible,
 .section-header:focus-visible,
@@ -5385,6 +5404,15 @@ dialog.modal-overlay::backdrop {
   .hm-btn-label-short { display: inline; }
   .hm-period-btn, .hm-sort-btn { padding: 8px 10px; font-size: 12.5px; }
   .heatmap-controls { gap: 6px; }
+
+  /* Типографика плиток на телефоне: десктопные 15/13/12px в паре с
+     padding-bottom 18px не влезали в плитку ~55px высотой после мобильной
+     срезки зон (топ-6) — тикер вылезал за верхний край («SOLUSDT»).
+     Уменьшенные ярусы возвращают все три строки внутрь плитки. */
+  .hm-tile { padding: 2px 4px 14px; }
+  .hm-ticker { font-size: 12px; }
+  .hm-change { font-size: 11px; }
+  .hm-price { font-size: 10px; right: 4px; bottom: 2px; }
 
   /* --- Портфель: каркас ---------------------------------------------------- */
   /* #portfolio-page (раздел 5) задаёт padding селектором по id — он сильнее

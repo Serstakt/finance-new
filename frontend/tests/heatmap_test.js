@@ -2,12 +2,16 @@
 // Прогоняет РЕАЛЬНЫЕ api.js + heatmap.js через node:vm с самописной
 // DOM-эмуляцией и проверяет:
 //   * squarified treemap ЗОН: покрытие ≈ 100%, без пересечений, aspect ratio ограничен;
-//   * сетку плиток hmTileLayout: покрытие, порядок чтения во всех зонах одинаковый;
+//   * сетку плиток hmTileLayout: покрытие, порядок чтения во всех зонах одинаковый,
+//     остаток ряда РАСПРЕДЕЛЯЕТСЯ по рядам (без плиток-переростков);
 //   * classifyAssetType (зеркало классификации бэкенда);
-//   * цветовая шкала hmColor (нейтраль/знак/clamp/размах периода);
+//   * цветовую шкалу hmColor (нейтраль/знак/clamp/размах периода);
 //   * загрузку состава всех списков (дедуп тикеров) и источники данных
-//     по периодам: «день» → /api/prices/batch, «неделя» → /api/heatmap/changes;
-//   * рендер зон/плиток, пороги читаемости, пометку partial;
+//     по периодам: «день» → /api/prices/batch c фолбэком последней сессии
+//     (/api/heatmap/changes?period=day) + бейдж «Рынки закрыты»,
+//     «неделя» → /api/heatmap/changes?period=week;
+//   * рендер зон/плиток (лаконичные подписи USIDX и крипты), пороги
+//     читаемости, пометку partial;
 //   * клик-роутинг symbol → список (тот же путь, что клик по строке watchlist).
 const fs = require('fs');
 const path = require('path');
@@ -88,6 +92,7 @@ makeEl('heatmap-legend-bar', 'div');
 makeEl('heatmap-legend-min', 'span');
 makeEl('heatmap-legend-max', 'span');
 const tooltip = makeEl('heatmap-tooltip', 'div');
+const sessionBadge = makeEl('heatmap-session-badge', 'span');
 
 // Кнопки периода и сортировки — document.querySelectorAll(...) возвращает их
 const periodBtns = ['day', 'week', 'month'].map(p => {
@@ -163,20 +168,32 @@ vm.runInContext(`
 const urlLog = [];
 const responses = [
   { match: 'watchlists/symbols', body: { symbols_by_list: {
-    default: ['MOEX:GAZP', 'MOEX:SBER', 'MOEX:IMOEX'], // GAZP в списке ПЕРВЫЙ —
+    default: ['MOEX:GAZP', 'MOEX:SBER', 'MOEX:IMOEX', 'USIDX:^GSPC'], // GAZP в списке ПЕРВЫЙ —
     // важно для сортировки: порядок «по списку» [GAZP, SBER] отличим от «роста»
     crypto: ['BINANCE:BTCUSDT', 'MOEX:SBER'], // SBER в двух списках — проверка дедупа
   } } },
   { match: 'prices/batch', body: { prices: {
-    'MOEX:GAZP': { symbol: 'MOEX:GAZP', price: 120.4, changeDay: -3, changeValue: -3.7 },
+    // Live changeDay есть только у SBER — остальные тикеры «вне торгов»:
+    // их окраску «День» берёт из фолбэка последней сессии (period=day ниже)
+    'MOEX:GAZP': { symbol: 'MOEX:GAZP', price: 120.4, changeDay: null, changeValue: -3.7 },
     'MOEX:SBER': { symbol: 'MOEX:SBER', price: 254.5, changeDay: 1.5, changeValue: 3.8 },
-    'MOEX:IMOEX': { symbol: 'MOEX:IMOEX', price: 3200, changeDay: -0.6, changeValue: -19 },
-    'BINANCE:BTCUSDT': { symbol: 'BINANCE:BTCUSDT', price: 96000, changeDay: 0.2, changeValue: 190 },
+    'MOEX:IMOEX': { symbol: 'MOEX:IMOEX', price: 3200, changeDay: null, changeValue: -19 },
+    'USIDX:^GSPC': { symbol: 'USIDX:^GSPC', price: 6800, changeDay: null, changeValue: 27 },
+    'BINANCE:BTCUSDT': { symbol: 'BINANCE:BTCUSDT', price: 96000, changeDay: null, changeValue: 190 },
   } } },
-  { match: 'heatmap/changes', body: { changes: {
+  { match: 'period=day', body: { changes: {
+    // Свечной расчёт последней сессии — фолбэк для тикеров без changeDay
+    'MOEX:GAZP': { changePct: -5, partial: false },
+    'MOEX:SBER': { changePct: 2, partial: false },   // есть live — не используется
+    'MOEX:IMOEX': { changePct: -1, partial: false },
+    'USIDX:^GSPC': { changePct: 1.2, partial: false },
+    'BINANCE:BTCUSDT': { changePct: 0.5, partial: false },
+  } } },
+  { match: 'period=week', body: { changes: {
     'MOEX:GAZP': { changePct: -30, partial: false },
     'MOEX:SBER': { changePct: 5, partial: true },
     'MOEX:IMOEX': { changePct: -2, partial: false },
+    'USIDX:^GSPC': { changePct: 3, partial: false },
     'BINANCE:BTCUSDT': { changePct: -12.5, partial: false },
   } } },
 ];
@@ -261,6 +278,21 @@ const window = sandbox.window;
   const one = window.hmTileLayout(['X'], { x: 0, y: 0, w: 500, h: 100 });
   assert(one.length === 1 && Math.abs(one[0].w - 500) < 1e-6 && Math.abs(one[0].h - 100) < 1e-6,
     'сетка: одиночная плитка занимает всю зону');
+  // Остаток РАСПРЕДЕЛЯЕТСЯ по рядам: 6 плиток в 600×200 (4 колонки по старой
+  // формуле) -> два ряда по 3, плитки равные; раньше нижний ряд съёживался до
+  // двух плиток двойной ширины
+  const rem = window.hmTileLayout(['R0', 'R1', 'R2', 'R3', 'R4', 'R5'],
+    { x: 0, y: 0, w: 600, h: 200 });
+  const remRow = (k) => rem.find(r => r.key === k);
+  assert(rem.length === 6, 'сетка-остаток: все плитки размещены');
+  assert(Math.abs(remRow('R0').w - 200) < 1e-6 && Math.abs(remRow('R3').w - 200) < 1e-6,
+    `сетка-остаток: ряды выровнены (3+3), без переростков (ширины ${remRow('R0').w} / ${remRow('R3').w})`);
+  assert(Math.abs(remRow('R0').y - remRow('R1').y) < 1e-6
+         && remRow('R3').y > remRow('R0').y,
+    'сетка-остаток: чтение слева направо, ряды сверху вниз');
+  const remCoverage = rem.reduce((s, r) => s + r.w * r.h, 0);
+  assert(Math.abs(remCoverage - 600 * 200) / (600 * 200) < 1e-6,
+    'сетка-остаток: покрытие зоны 100% (без пустот)');
 }
 
 // ---------- 2. ТИП АКТИВА ----------
@@ -280,9 +312,10 @@ assert(window.classifyAssetType('MOEX:SBER') !== window.classifyAssetType('US:MS
 assert(window.hmColor(null, 'day') === '#454b59', 'цвет: нет данных — нейтральный серый');
 assert(window.hmColor(0, 'day') === 'rgb(62, 67, 79)', 'цвет: 0 — нейтральный базовый');
 const up = window.hmColor(2, 'day'), down = window.hmColor(-2, 'day');
-// Максимум шкалы смягчён (soften 0.15 к нейтрали базы): не чистые #26a69a/#ef5350
-assert(up.startsWith('rgb(42'), 'цвет: +lim — смягчённый зелёный rgb(42,151,143)');
-assert(down.startsWith('rgb(212'), 'цвет: -lim — смягчённый красный rgb(212,81,80)');
+// Максимум шкалы смягчён (soften 0.07 к нейтрали базы): не чистые #26a69a/#ef5350,
+// но насыщеннее прежнего 0.15 — слабые движения заметнее
+assert(up.startsWith('rgb(40'), 'цвет: +lim — смягчённый зелёный rgb(40,159,149)');
+assert(down.startsWith('rgb(227'), 'цвет: -lim — смягчённый красный rgb(227,82,80)');
 assert(window.hmColor(99, 'day') === window.hmColor(2, 'day'), 'цвет: clamp по размаху периода');
 assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: размах зависит от периода');
 
@@ -292,14 +325,14 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
   assert(urlLog.some(u => u.includes('/api/watchlists/symbols')), 'загрузка: GET /api/watchlists/symbols уходит');
   const syms = window.collectHeatmapSymbols ? await window.collectHeatmapSymbols() : [];
   // collectHeatmapSymbols возвращает массив {symbol, lists}; после loadHeatmap он уже собран
-  assert(syms.length === 4, `дедуп: SBER в двух списках не задваивается (4 уникальных, получено ${syms.length})`);
+  assert(syms.length === 5, `дедуп: SBER в двух списках не задваивается (5 уникальных, получено ${syms.length})`);
   const sber = syms.find(s => s.symbol === 'MOEX:SBER');
   assert(sber && sber.lists.length === 2, 'дедуп: SBER знает оба списка');
 
   // ---------- 5. РЕНДЕР: ЗОНЫ И ПЛИТКИ ----------
   // let: после сортировочных пересборок (6.5) ссылки обновляются на живые узлы
   let groups = area.children.filter(c => c._classes.has('hm-group'));
-  // Типы в тестовых данных: stock (GAZP+SBER), index (IMOEX), crypto (BTCUSDT)
+  // Типы в тестовых данных: stock (GAZP+SBER), index (IMOEX+^GSPC), crypto (BTCUSDT)
   assert(groups.length === 3, `рендер: три зоны по типам активов (получено ${groups.length})`);
   let allTiles = [];
   const areaProblems = [];
@@ -311,18 +344,61 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
     const box = inner.clientWidth * inner.clientHeight;
     if (Math.abs(sum - box) / box > 0.01) areaProblems.push(box);
   }
-  assert(allTiles.length === 4, `рендер: 4 плитки (получено ${allTiles.length})`);
+  assert(allTiles.length === 5, `рендер: 5 плиток (получено ${allTiles.length})`);
   assert(areaProblems.length === 0, 'рендер: плитки зоны покрывают её без пустот');
   const labels = groups.map(g => g.querySelector('.hm-group-label').textContent);
   assert(labels.some(l => l.startsWith('Крипта')), 'рендер: зона «Крипта» подписана');
   assert(labels.some(l => /Акции|Индексы/.test(l)), 'рендер: зоны акций/индексов подписаны');
 
-  // ---------- 6. ПЕРИОД «ДЕНЬ»: цены из /api/prices/batch ----------
+  // Подписи плиток — те же лаконичные названия, что в строках Watchlist
+  // (словарь USIDX_DISPLAY в api.js): код Yahoo '^GSPC' не показывается
+  const spxTile = allTiles.find(t => t.dataset.symbol === 'USIDX:^GSPC');
+  assert(!!spxTile && spxTile.querySelector('.hm-ticker').textContent === 'SPX',
+    `рендер: плитка USIDX:^GSPC подписана «SPX» (получено «${spxTile && spxTile.querySelector('.hm-ticker').textContent}»)`);
+  const imoexTile = allTiles.find(t => t.dataset.symbol === 'MOEX:IMOEX');
+  assert(!!imoexTile && imoexTile.querySelector('.hm-ticker').textContent === 'IMOEX',
+    `рендер: MOEX-индекс остаётся как есть (получено «${imoexTile && imoexTile.querySelector('.hm-ticker').textContent}»)`);
+  const sberTileLbl = allTiles.find(t => t.dataset.symbol === 'MOEX:SBER');
+  assert(!!sberTileLbl && sberTileLbl.querySelector('.hm-ticker').textContent === 'SBER',
+    'рендер: MOEX-акция остаётся как есть (SBER)');
+  const btcTileLbl = allTiles.find(t => t.dataset.symbol === 'BINANCE:BTCUSDT');
+  assert(!!btcTileLbl && btcTileLbl.querySelector('.hm-ticker').textContent === 'BTC',
+    `рендер: криптопара без суффикса USDT (получено «${btcTileLbl && btcTileLbl.querySelector('.hm-ticker').textContent}»)`);
+  // Минимальный вес зоны: на тестовых данных зоны крошечные (2/2/1 тикера) —
+  // все подняты до MIN_ZONE_WEIGHT, раскладка по-прежнему без пустот
+  assert(areaProblems.length === 0, 'рендер: минимальный вес зон не ломает покрытие');
+
+  // ---------- 6. ПЕРИОД «ДЕНЬ»: цены из /api/prices/batch + фолбэк сессии ----------
   assert(urlLog.some(u => u.includes('/api/prices/batch')), 'день: цены из /api/prices/batch');
-  assert(window.hmPeriodChangeOf('MOEX:SBER') === 1.5, 'день: changeDay = источник цвета');
+  assert(urlLog.some(u => u.includes('period=day')),
+    'день: фолбэк последней сессии — GET /api/heatmap/changes?period=day');
+  assert(window.hmPeriodChangeOf('MOEX:SBER') === 1.5,
+    'день: live changeDay приоритетнее фолбэка');
+  assert(window.hmPeriodChangeOf('MOEX:GAZP') === -5,
+    `день: без changeDay цвет от последней сессии (получено ${window.hmPeriodChangeOf('MOEX:GAZP')})`);
+  assert(window.hmPeriodChangeOf('BINANCE:BTCUSDT') === 0.5,
+    'день: крипта вне торгов — от последней сессии');
   let sberTile = allTiles.find(t => t.dataset.symbol === 'MOEX:SBER');
   assert(sberTile.style.background === window.hmColor(1.5, 'day'), 'день: плитка окрашена hmColor(changeDay)');
+  const gazpTile = allTiles.find(t => t.dataset.symbol === 'MOEX:GAZP');
+  assert(gazpTile.style.background === window.hmColor(-5, 'day'),
+    'день: плитка без changeDay окрашена значением сессии');
   assert(!sberTile._classes.has('hm-partial'), 'день: пометки partial нет');
+
+  // Бейдж «Рынки закрыты»: большинство тикеров в фолбэке — плашка видна
+  assert(!sessionBadge.hidden && sessionBadge.textContent.includes('Часть рынков закрыта'),
+    `день: бейдж «часть рынков закрыта» (hidden=${sessionBadge.hidden}, «${sessionBadge.textContent}»)`);
+  // ... а при live-торгах у большинства — скрыт (проверяется ниже на неделе)
+
+  // Тултип «Дня»: тикер на фолбэке помечен «по последней сессии», live — без пометки
+  window.showHeatmapTooltip('MOEX:GAZP', 100, 100);
+  assert((tooltip.innerHTML || '').includes('последнюю торговую сессию'),
+    'tooltip: плитка на фолбэке помечена «вне торгов»');
+  window.hideHeatmapTooltip();
+  window.showHeatmapTooltip('MOEX:SBER', 100, 100);
+  assert(!((tooltip.innerHTML || '').includes('последнюю торговую сессию')),
+    'tooltip: live-тикер без пометки «вне торгов»');
+  window.hideHeatmapTooltip();
 
   // Текущая цена на плитке (правый нижний угол, .hm-price)
   const sberPriceEl = sberTile.querySelector('.hm-price');
@@ -332,7 +408,7 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
   assert(!!btcPriceEl && btcPriceEl.textContent.includes('96'),
     'день: цена крипты на плитке BTCUSDT');
 
-  // ---------- 6.5 СОРТИРОВКА ПЛИТОК (внутри зоны «Акции»: GAZP -3, SBER +1.5) ----------
+  // ---------- 6.5 СОРТИРОВКА ПЛИТОК (внутри зоны «Акции»: GAZP -5, SBER +1.5) ----------
   // Порядок читаем каждый раз ЗАНОВО из area: renderHeatmap пересобирает
   // DOM, старые ссылки на группы/плитки открепляются (как в реальном браузере).
   const stockOrder = () => {
@@ -348,14 +424,14 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
 
   window.setHeatmapSort('gainers');
   assert(JSON.stringify(stockOrder()) === JSON.stringify(['MOEX:SBER', 'MOEX:GAZP']),
-    `сортировка «Рост ↓»: SBER (+1,5%) перед GAZP (-3%) (получено ${stockOrder()})`);
+    `сортировка «Рост ↓»: SBER (+1,5%) перед GAZP (-5%) (получено ${stockOrder()})`);
   assert(storage['heatmap_sort'] === 'gainers', 'сортировка: режим сохранён в localStorage');
   assert(sortBtns.find(b => b.dataset.sort === 'gainers')._classes.has('active'),
     'сортировка: кнопка «Рост ↓» активна');
 
   window.setHeatmapSort('losers');
   assert(JSON.stringify(stockOrder()) === JSON.stringify(['MOEX:GAZP', 'MOEX:SBER']),
-    `сортировка «Падение ↑»: GAZP (-3%) перед SBER (+1,5%) (получено ${stockOrder()})`);
+    `сортировка «Падение ↑»: GAZP (-5%) перед SBER (+1,5%) (получено ${stockOrder()})`);
 
   window.setHeatmapSort('list');
   assert(JSON.stringify(stockOrder()) === JSON.stringify(['MOEX:GAZP', 'MOEX:SBER']),
@@ -410,6 +486,18 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
   assert(tipHtml.includes('частичный'), 'tooltip: пометка частичного расчёта');
   window.hideHeatmapTooltip();
   assert(tooltip.style.display === 'none', 'tooltip: скрывается по mouseleave');
+
+  // Тултип USIDX-индекса: короткое имя как на плитке + полное название
+  // инструмента и сырой тикер в подзаголовке (по нему ищут на Yahoo/TV)
+  window.showHeatmapTooltip('USIDX:^GSPC', 100, 100);
+  const spxTip = tooltip.innerHTML || '';
+  assert(spxTip.includes('SPX'), 'tooltip: USIDX:^GSPC показан как «SPX»');
+  assert(spxTip.includes('S&P 500 Index'), 'tooltip: полное имя инструмента');
+  assert(spxTip.includes('^GSPC'), 'tooltip: сырой код Yahoo — в подзаголовке');
+  window.hideHeatmapTooltip();
+
+  // Смена периода «неделя» скрывает бейдж «Рынки закрыты» (он только у «Дня»)
+  assert(sessionBadge.hidden, 'бейдж сессии: скрыт вне периода «День»');
 
   // ---------- 10. КЛИК ПО ПЛИТКЕ -> WATCHLIST ----------
   // (а) тикер уже в активном списке

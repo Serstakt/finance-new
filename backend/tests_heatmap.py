@@ -3,6 +3,9 @@
 Покрывает:
   * compute_period_change: % изменения на фикстурных свечах (рост/падение,
     частичное окно, пустые свечи, нулевая базовая цена, внеокновые свечи);
+  * compute_last_session_change: период day — последняя сессия против
+    предыдущей свечи (фолбэк для выходных);
+  * _split_symbol: источник свечей и тикер (USIDX -> Yahoo, не MOEX);
   * get_all_symbols_by_list: состав всех списков без SECTION-заголовков;
   * TTL-кэш get_period_changes: повторный батч не дёргает докачку свечей,
     clear_cache сбрасывает;
@@ -105,6 +108,33 @@ check(svc._history_needs_fetch(deep_stale, 7, NOW),
       "покрытие: устаревший хвост (свеча двухдневной давности) -> докачка")
 check(svc._history_needs_fetch([], 7, NOW), "покрытие: пустое хранилище -> докачка")
 
+# --- compute_last_session_change: «день» = последняя сессия (фолбэк выходных) ---
+# Свечи по возрастанию: база — ПРЕДпоследняя, а не «на границе окна»
+session_candles = [
+    {"begin": d(17), "close": 100.0},
+    {"begin": d(18), "close": 103.0},
+    {"begin": d(19), "close": 99.0},   # последняя сессия: 99/103 - 1
+]
+r = svc.compute_last_session_change(session_candles)
+check(r.get("changePct") == round((99.0 / 103.0 - 1) * 100, 2) and r.get("partial") is False,
+      f"day: последняя сессия против предыдущей свечи (получено {r})")
+
+check("error" in svc.compute_last_session_change([session_candles[0]]),
+      "day: одна свеча — сессию посчитать нельзя -> error")
+check("error" in svc.compute_last_session_change([]),
+      "day: пустой список свечей -> error")
+check("error" in svc.compute_last_session_change([{"begin": d(18), "close": 0}, {"begin": d(19), "close": 5}]),
+      "day: нулевая предыдущая свеча -> error")
+
+# --- _split_symbol: источник и тикер из полного символа (USIDX уходит в Yahoo) ---
+check(svc._split_symbol("USIDX:^GSPC") == ("us", "^GSPC", "USIDX"),
+      "сплит: USIDX -> Yahoo-свечи с префиксом USIDX (раньше уходил в MOEX)")
+check(svc._split_symbol("US:TLT") == ("us", "TLT", "US"), "сплит: US -> Yahoo, префикс US")
+check(svc._split_symbol("BINANCE:BTCUSDT") == ("binance", "BTCUSDT", ""),
+      "сплит: BINANCE -> Binance-свечи")
+check(svc._split_symbol("MOEX:SBER") == ("moex", "SBER", ""), "сплит: MOEX -> ISS")
+check(svc._split_symbol("IMOEX") == ("moex", "IMOEX", ""), "сплит: без префикса -> MOEX")
+
 # =============================================================================
 # 2. get_all_symbols_by_list — все списки, без SECTION
 # =============================================================================
@@ -128,7 +158,7 @@ check("SECTION:Раздел" not in all_syms.get(TEST_LIST_A, []),
 fetch_log = []
 
 
-async def fake_ensure(symbol_full, ticker, source, window_days, now):
+async def fake_ensure(symbol_full, ticker, source, yahoo_prefix, window_days, now):
     fetch_log.append(symbol_full)
     # Даты относительно текущего «сейчас» (раньше были прибиты к ноябрю 2026 —
     # тест ломался при запуске, когда все свечи оказывались за границей week-
@@ -165,12 +195,21 @@ try:
     asyncio.run(svc.get_period_changes([TEST_SYM], "month"))
     check(len(fetch_log) == 3, "повтор month: из кэша")
 
+    # Период day: последняя сессия (свеча now-2д против now-8д: 110/100),
+    # затем тоже из кэша
+    res_day = asyncio.run(svc.get_period_changes([TEST_SYM], "day"))
+    check(res_day.get(TEST_SYM, {}).get("changePct") == 10.0,
+          f"day: последняя сессия по подменённым свечам (получено {res_day.get(TEST_SYM)})")
+    asyncio.run(svc.get_period_changes([TEST_SYM], "day"))
+    check(len(fetch_log) == 4, "повтор day: из кэша")
+
     # Ошибка одного тикера не ломает батч
-    async def broken_ensure(symbol_full, ticker, source, window_days, now):
+    async def broken_ensure(symbol_full, ticker, source, yahoo_prefix, window_days, now):
         fetch_log.append(symbol_full)
         if symbol_full == TEST_SYM_CRYPTO:
             raise RuntimeError("источник недоступен")
-        return await fake_ensure(symbol_full, ticker, source, window_days, now)
+        return await fake_ensure(symbol_full, ticker, source, yahoo_prefix,
+                                 window_days, now)
 
     svc.clear_cache()
     svc._ensure_candles = broken_ensure
