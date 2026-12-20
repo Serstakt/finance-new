@@ -39,6 +39,10 @@
   // от самых растущих к падающим, 'losers' — от самых падающих к растущим.
   const HM_SORT_KEY = 'heatmap_sort';
   const SORTS = ['list', 'gainers', 'losers'];
+  // Минимальный вес зоны (в эквивалентах плиток): зоны короче 6 тикеров
+  // («Фьючерсы · 3», «Валюты · 2») получают площадь, как у 6-тикерной, —
+  // иначе их плитки сжимаются в нечитаемую полоску (см. renderHeatmap).
+  const MIN_ZONE_WEIGHT = 6;
 
   // Порядок зон: акции России, затем США, фьючерсы, крипта, валюты, индексы.
   // US-зона идёт сразу за российской — два «акционных» кластера рядом,
@@ -83,6 +87,12 @@
   let hmSymbols = [];        // [{symbol, lists: [listId]}] — все тикеры всех списков
   let hmPrices = {};         // {symbol: ответ /api/prices/batch} — цены + changeDay
   let hmPeriodChanges = {};  // {symbol: {changePct, partial}} — данные week/month
+  // Фолбэк «последней сессии» для периода «День» ({symbol: {changePct}}):
+  // вне торгов (вечер/выходные/до открытия) changeDay в батче цен пуст —
+  // цвет плитки берём от последнего прошедшего торгового дня
+  // (/api/heatmap/changes?period=day, свечной расчёт бэкенда).
+  let hmSessionChanges = {};
+  let hmSessionCalls = 0;    // счётчик вызовов fetchHeatmapData (каденс докачки фолбэка)
   let hmTimer = null;
   let hmTicks = 0;
   let hmLoadSeq = 0;         // защита от гонок: устаревший ответ не перекрашивает карту
@@ -128,6 +138,27 @@
     if (t.includes('RUB') || ['USD000UTSTOM', 'EUR_RUB__TOM'].includes(t)) return 'currency';
     return 'stock';
   };
+
+  // Подпись тикера на плитке — те же лаконичные названия, что в строках
+  // Watchlist (buildRowElement в ui.js): словарь USIDX_DISPLAY из api.js
+  // разворачивает коды Yahoo в тикеры TradingView ('USIDX:^GSPC' -> 'SPX',
+  // 'USIDX:GC=F' -> 'GC1!', 'USIDX:DX-Y.NYB' -> 'DXY'). Криптопары Binance
+  // коротко base'ом ('BTCUSDT' -> 'BTC' — котировка USDT на плитке шумела и
+  // клиппилась). Остальные тикеры — код после биржевого префикса
+  // ('MOEX:SBER' -> SBER). Словарь/стрижка — только отображение: данные и
+  // клик-переход остаются на сыром символе (в тултипе имя полное).
+  function hmTickerLabel(symbol) {
+    const s = String(symbol || '').toUpperCase();
+    const base = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
+    const disp = (typeof window.getUsidxDisplay === 'function')
+      ? window.getUsidxDisplay(base) : null;
+    if (disp) return disp.label;
+    if (s.startsWith('BINANCE:')) {
+      const m = /^(.+?)(?:USDT|USDC|FDUSD|TUSD|BUSD|USD)$/.exec(base);
+      if (m && m[1]) return m[1];
+    }
+    return base;
+  }
 
   // === SQUARIFIED TREEMAP (Bruls, Huizing, van Wijk) ===
   // entries: [{key, weight}]; rect: {x, y, w, h}. Возвращает [{key, x, y, w, h}]
@@ -214,28 +245,33 @@
   // с изломом посередине зоны (остаток менял пропорцию). Детерминированная
   // сетка читается ВСЕГДА одинаково — слева направо, сверху вниз, как текст, —
   // независимо от пропорции зоны и её положения на карте. Число колонок
-  // подбирается под пропорцию зоны (плитки близки к квадрату), последний
-  // неполный ряд растягивается на всю ширину — пустот и щелей нет.
+  // подбирается под пропорцию зоны (плитки близки к квадрату).
+  // Остаток деления n на ряды РАСПРЕДЕЛЯЕТСЯ по рядам (базовое число плиток
+  // в ряду, первые ряды на одну длиннее), а не собирается в растянутый
+  // последний ряд: плитка в 3–4 раза шире соседок читалась как «важнее»,
+  // хотя в равновесной карте размер ничего не значит.
   window.hmTileLayout = function (symbols, rect) {
     const n = Array.isArray(symbols) ? symbols.length : 0;
     if (!n || !(rect && rect.w > 0 && rect.h > 0)) return [];
     const cols = Math.min(n, Math.max(1, Math.round(Math.sqrt(n * rect.w / rect.h))));
     const rows = Math.ceil(n / cols);
     const tileH = rect.h / rows;
+    const base = Math.floor(n / rows);
+    const extra = n % rows; // первые `extra` рядов идут с base+1 плитками
     const out = [];
-    for (let i = 0; i < n; i++) {
-      const row = Math.floor(i / cols);
-      const col = i % cols;
-      // Последний ряд может быть короче: его плитки шире, но ряд полон
-      const inRow = (row === rows - 1) ? (n - row * cols) : cols;
+    let i = 0;
+    for (let row = 0; row < rows; row++) {
+      const inRow = base + (row < extra ? 1 : 0);
       const tileW = rect.w / inRow;
-      out.push({
-        key: symbols[i],
-        x: rect.x + col * tileW,
-        y: rect.y + row * tileH,
-        w: tileW,
-        h: tileH,
-      });
+      for (let col = 0; col < inRow; col++, i++) {
+        out.push({
+          key: symbols[i],
+          x: rect.x + col * tileW,
+          y: rect.y + row * tileH,
+          w: tileW,
+          h: tileH,
+        });
+      }
     }
     return out;
   };
@@ -249,10 +285,10 @@
     return (window.getTheme && window.getTheme() === 'light')
       ? // Светлая тема: soften сдвигает цель интерполяции к белому — максимум
         // шкалы не доходит до полной насыщенности (на белом фоне мягче)
-        { nodata: '#c6cad2', green: [0x08, 0x99, 0x81], red: [0xf2, 0x36, 0x45], base: [0xd1, 0xd4, 0xdc], soften: 0.18, softenTo: [255, 255, 255] }
+        { nodata: '#c6cad2', green: [0x08, 0x99, 0x81], red: [0xf2, 0x36, 0x45], base: [0xd1, 0xd4, 0xdc], soften: 0.10, softenTo: [255, 255, 255] }
       : // Тёмная тема: аналогично, но к тёмной нейтрали базы — максимум
         // приглушается без «свечения» на тёмном фоне
-        { nodata: '#454b59', green: [0x26, 0xa6, 0x9a], red: [0xef, 0x53, 0x50], base: [0x3e, 0x43, 0x4f], soften: 0.15, softenTo: [0x3e, 0x43, 0x4f] };
+        { nodata: '#454b59', green: [0x26, 0xa6, 0x9a], red: [0xef, 0x53, 0x50], base: [0x3e, 0x43, 0x4f], soften: 0.07, softenTo: [0x3e, 0x43, 0x4f] };
   }
 
   window.hmColor = function (changePct, period) {
@@ -272,14 +308,30 @@
   };
 
   // Значение окраски тикера для ТЕКУЩЕГО периода (null — данных нет).
+  // «День»: live changeDay из батча цен; если его нет (вне торгов) —
+  // изменение последней сессии из свечного расчёта бэкенда (hmSessionChanges),
+  // чтобы карта в выходные и до открытия оставалась живой, а не серой.
   window.hmPeriodChangeOf = function (symbol) {
     if (hmPeriod === 'day') {
       const d = hmPrices[symbol];
-      return (d && d.changeDay !== null && d.changeDay !== undefined) ? Number(d.changeDay) : null;
+      if (d && d.changeDay !== null && d.changeDay !== undefined) return Number(d.changeDay);
+      const s = hmSessionChanges[symbol];
+      return (s && s.changePct !== null && s.changePct !== undefined) ? Number(s.changePct) : null;
     }
     const c = hmPeriodChanges[symbol];
     return (c && c.changePct !== null && c.changePct !== undefined) ? Number(c.changePct) : null;
   };
+
+  // Окраска «Дня» этого тикера сейчас идёт от фолбэка последней сессии
+  // (live changeDay недоступен, но свечное значение есть) — для бейджа
+  // «Рынки закрыты» и пометки в тултипе.
+  function hmSessionFallbackInUse(symbol) {
+    if (hmPeriod !== 'day') return false;
+    const d = hmPrices[symbol];
+    if (d && d.changeDay !== null && d.changeDay !== undefined) return false;
+    const s = hmSessionChanges[symbol];
+    return !!(s && s.changePct !== null && s.changePct !== undefined);
+  }
 
   // Сортировка тикеров одной зоны под текущий режим hmSort. Тикеры без данных
   // всегда в конце — их значение окраски неизвестно.
@@ -386,10 +438,32 @@
     if (badge) badge.hidden = true;
   }
 
+  // === БЕЙДЖ «РЫНКИ ЗАКРЫТЫ» ===
+  // «День» в выходные/до открытия: changeDay в батче цен пуст, плитки крашены
+  // фолбэком последней сессии — объясняем это видимой плашкой, иначе серые
+  // (но заполненные) плитки выглядят как ошибка данных. Когда торги идут
+  // хотя бы у половины тикеров — плашка не нужна.
+  function updateSessionBadge() {
+    const badge = document.getElementById('heatmap-session-badge');
+    if (!badge) return;
+    if (hmPeriod !== 'day') { badge.hidden = true; return; }
+    let live = 0, fallback = 0;
+    for (const { symbol } of hmSymbols) {
+      if (hmSessionFallbackInUse(symbol)) fallback++; else live++;
+    }
+    if (!fallback || fallback < live) { badge.hidden = true; return; }
+    const next = live
+      ? 'Часть рынков закрыта · цвет по последней сессии'
+      : 'Рынки закрыты · цвет по последней сессии';
+    if (badge.textContent !== next) badge.textContent = next;
+    badge.hidden = false;
+  }
+
   // Загрузка данных окраски под текущий период + точечная перекраска.
   window.fetchHeatmapData = async function () {
     if (!hmSymbols.length) return;
     const seq = ++hmLoadSeq;
+    const sessionCall = ++hmSessionCalls;
     let failed = false;
     try {
       // Цены нужны во ВСЕХ периодах: текущая цена показывается на плитке
@@ -410,6 +484,20 @@
         const data = await res.json();
         if (seq !== hmLoadSeq) return;
         hmPeriodChanges = data.changes || {};
+      } else {
+        // Фолбэк последней сессии для «Дня»: свечной расчёт медленный и
+        // кэшируется бэкендом — первое обновление сразу, дальше раз в ~60 с
+        // (каждый 4-й вызов fetchHeatmapData, как неделя/месяц).
+        if (!Object.keys(hmSessionChanges).length || sessionCall % SLOW_PERIOD_TICKS === 0) {
+          const url = `${window.API_BASE}/api/heatmap/changes`
+            + `?symbols=${encodeURIComponent(hmSymbols.map(e => e.symbol).join(','))}`
+            + `&period=day`;
+          const res = await window.fetchWithTimeout(url, {}, 60000);
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          const data = await res.json();
+          if (seq !== hmLoadSeq) return;
+          hmSessionChanges = data.changes || {};
+        }
       }
       // Успех: данные окраски текущего периода свежие — сигнал ошибки не нужен
       hmLastDataAt = Date.now();
@@ -420,6 +508,7 @@
     }
     // P12: неудачное обновление — видимый бейдж поверх молча устаревших плиток
     if (failed) showHeatmapStaleBadge();
+    updateSessionBadge();
     // Смена режима (мобильная срезка ↔ полная карта) без событий resize/mql:
     // приводим раскладку в соответствие вьюпорту не позже ближайшего опроса.
     if (hmBuiltMobile !== HM_MOBILE_MQL.matches) {
@@ -513,12 +602,18 @@
     // (например, 1 плитка из 61) зона «сдувается» и squarify меняет зоны
     // местами. Капим до лимита: у всех зон с пейджингом вес одинаковый,
     // положение зон не зависит от того, какую страницу листает пользователь.
+    // Мелкие зоны («Фьючерсы · 3», «Валюты · 2») получают МИНИМАЛЬНЫЙ вес:
+    // на честной доле от 130+ тикеров их плитки сжимались до нечитаемых
+    // (тикеры «USDR…» и «GC1!» обрезались), а зона вырождалась в полоску.
+    // Плитки в маленькой зоне крупнее, чем в большой — это осознанная цена
+    // читаемости, как в секторах Finviz.
     const groupRects = window.hmSquarify(
       types.map(t => ({
         key: t,
         weight: mobileCap
-          ? Math.min(hmZoneOrig.get(t) || groups.get(t).length, HM_MOBILE_ZONE_LIMIT)
-          : groups.get(t).length,
+          ? Math.max(MIN_ZONE_WEIGHT,
+              Math.min(hmZoneOrig.get(t) || groups.get(t).length, HM_MOBILE_ZONE_LIMIT))
+          : Math.max(MIN_ZONE_WEIGHT, groups.get(t).length),
       })),
       { x: 0, y: 0, w: w, h: h });
 
@@ -539,17 +634,19 @@
       const zoneName = GROUP_LABELS[gr.key] || gr.key;
       const zoneOrig = hmZoneOrig.get(gr.key);
       if (mobileCap && zoneOrig > HM_MOBILE_ZONE_LIMIT) {
-        // Мобильный пейджинг: «Акции · 1–6 из 61 ›» — стрелки подсказывают,
+        // Мобильный пейджинг: «Акции · 1–6/61 ›» — стрелки подсказывают,
         // что зона листается свайпом (независимо от других зон). Страница
         // клампится под размер зоны: короткая зона на глубокой странице
-        // показывает свой последний лист, стрелки — по СОБСТВЕНному числу страниц.
+        // показывает свой последний лист, стрелки — по СОБСТВЕНному числу
+        // страниц. Диапазон компактный («1–6/61», без «из») — полная форма
+        // «1–6 из 61» обрезалась на узкой шапке зоны телефона.
         const zoneMaxPage = hmZoneMaxPage.get(gr.key) ?? Math.floor((zoneOrig - 1) / HM_MOBILE_ZONE_LIMIT);
         const zp = Math.min(hmMobilePages.get(gr.key) || 0, zoneMaxPage);
         const from = zp * HM_MOBILE_ZONE_LIMIT + 1;
         const to = Math.min((zp + 1) * HM_MOBILE_ZONE_LIMIT, zoneOrig);
         const left = zp > 0 ? '‹ ' : '';
         const right = zp < zoneMaxPage ? ' ›' : '';
-        label.textContent = `${left}${zoneName} · ${from}–${to} из ${zoneOrig}${right}`;
+        label.textContent = `${left}${zoneName} · ${from}–${to}/${zoneOrig}${right}`;
       } else {
         label.textContent = `${zoneName} · ${groups.get(gr.key).length}`;
       }
@@ -581,7 +678,7 @@
         tile.style.height = tr.h + 'px';
         const tick = document.createElement('span');
         tick.className = 'hm-ticker';
-        tick.textContent = sym.includes(':') ? sym.split(':')[1] : sym;
+        tick.textContent = hmTickerLabel(sym);
         const chg = document.createElement('span');
         chg.className = 'hm-change';
         // Текущая цена — правый нижний угол плитки (hmPriceOf + updateHeatmapColors)
@@ -657,10 +754,18 @@
   window.showHeatmapTooltip = function (symbol, x, y) {
     const tip = document.getElementById('heatmap-tooltip');
     if (!tip) return;
-    const base = symbol.includes(':') ? symbol.split(':')[1] : symbol;
+    const s = String(symbol || '').toUpperCase();
+    const rawBase = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
+    // Заголовок — короткое имя как на плитке (SPX, BTC…), у USIDX к нему
+    // полное название инструмента и сырой тикер (по нему ищут на Yahoo/TV);
+    // у остальных тикеров заголовок — полный тикер без префикса биржи.
+    const disp = (typeof window.getUsidxDisplay === 'function')
+      ? window.getUsidxDisplay(rawBase) : null;
+    const base = disp ? disp.label : rawBase;
     const val = window.hmPeriodChangeOf(symbol);
     const rec = hmPeriodChanges[symbol];
     const partial = hmPeriod !== 'day' && rec && rec.partial;
+    const bySession = hmSessionFallbackInUse(symbol);
     const valHtml = (typeof formatChange === 'function')
       ? formatChange(val)
       : `<span>${val === null || val === undefined ? '—' : (val >= 0 ? '+' : '') + Number(val).toFixed(2) + '%'}</span>`;
@@ -671,8 +776,10 @@
 
     tip.innerHTML = `
       <div class="hm-tip-symbol">${typeof escapeHtml === 'function' ? escapeHtml(base) : base}</div>
+      ${disp ? `<div class="hm-tip-name">${typeof escapeHtml === 'function' ? escapeHtml(disp.name) : disp.name} · ${typeof escapeHtml === 'function' ? escapeHtml(rawBase) : rawBase}</div>` : ''}
       <div class="hm-tip-row">Цена: <strong>${priceHtml}</strong></div>
       <div class="hm-tip-row">${PERIOD_LABELS[hmPeriod] || ''}: <strong class="${valCls}">${valHtml}</strong></div>
+      ${bySession ? '<div class="hm-tip-note">Вне торгов — изменение за последнюю торговую сессию</div>' : ''}
       ${partial ? '<div class="hm-tip-note">Истории не хватает на весь период — расчёт частичный</div>' : ''}`;
 
     tip.style.display = 'block';
@@ -825,6 +932,7 @@
     // значения недели/месяца придёт следом — тогда heatmapOrderStale()
     // решит, нужно ли пересортировать плитки (один «прыжок», без дёргания).
     window.updateHeatmapColors();
+    updateSessionBadge(); // плашка «Рынки закрыты» — только у периода «День»
     window.fetchHeatmapData();
   };
 

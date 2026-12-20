@@ -1,17 +1,20 @@
 """Сервис тепловой карты «Главная»: % изменения тикеров за период.
 
-Период «день» фронт берёт из /api/prices/batch (changeDay). Здесь —
-недельный и месячный: считаются из ДНЕВНЫХ свечей (interval=24), которые
-проект уже копит в candle_store (services/candle_store_service.py).
-История добирается теми же fetch_moex_candles / fetch_binance_candles,
-что и для «Тест график», поэтому карта попутно греет накопленное хранилище
-свечей и работает офлайн, если источник временно недоступен.
+Живой «День» фронт берёт из /api/prices/batch (changeDay); здесь —
+свечные расчёты: day (изменение последней сессии — фолбэк для выходных
+и утра до открытия), week (7 дней) и month (30 дней). Все считаются из
+ДНЕВНЫХ свечей (interval=24), которые проект уже копит в candle_store
+(services/candle_store_service.py). История добирается теми же
+fetch_moex_candles / fetch_binance_candles / fetch_us_candles, что и для
+«Тест график», поэтому карта попутно греет накопленное хранилище свечей
+и работает офлайн, если источник временно недоступен.
 
-Семантика как у Finviz map: сравнение последнего close с закрытием свечи,
-жившей ~N календарных дней назад (последняя свеча СТРОГО раньше границы
-окна). Окна: неделя = 7 дней, месяц = 30 дней. Если накопленной истории не
-хватает на всё окно (новая бумага, тикер только начал копиться) — считаем
-от самой ранней доступной свечи и помечаем ответ partial=True.
+Семантика week/month как у Finviz map: сравнение последнего close с
+закрытием свечи, жившей ~N календарных дней назад (последняя свеча СТРОГО
+раньше границы окна). Окна: неделя = 7 дней, месяц = 30 дней. Если
+накопленной истории не хватает на всё окно (новая бумага, тикер только
+начал копиться) — считаем от самой ранней доступной свечи и помечаем
+ответ partial=True.
 
 Процессный TTL-кэш сглаживает частые обновления карты: пока запись жива,
 источники не дёргаются вовсе; после истечения — инкрементальная докачка
@@ -26,8 +29,11 @@ from backend.services import crypto_service
 from backend.services import moex_service
 from backend.services import us_service
 
-# Календарные окна периодов (дней); «день» сюда не входит — он из price-batch.
-PERIOD_WINDOWS = {"week": 7, "month": 30}
+# Календарные окна периодов (дней). «День» — особый: не окно от текущей
+# даты, а изменение ПОСЛЕДНЕЙ СЕССИИ (последняя дневная свеча против
+# предыдущей) — фронт использует его как фолбэк, когда в батче цен нет
+# live changeDay (выходные, праздники, утро до открытия).
+PERIOD_WINDOWS = {"day": 1, "week": 7, "month": 30}
 
 # Жизнь записи кэша % изменения. Неделя/месяц меняются медленно, поэтому
 # 5 минут достаточно: повторные обновления карты отдаются из памяти.
@@ -112,6 +118,38 @@ def compute_period_change(candles: list[dict], window_days: int,
     }
 
 
+def compute_last_session_change(candles: list[dict]) -> dict:
+    """% изменения последней торговой сессии из дневных свечей.
+
+    Последний close против закрытия ПРЕДЫДУЩЕЙ дневной свечи — ровно то,
+    что показывал бы «День» на торгах. Вне торгов (вечер/выходные/праздник)
+    новых свечей нет, поэтому возвращается изменение последнего прошедшего
+    дня — фронт подкладывает это значение, когда в батче цен нет live
+    changeDay. Свечей меньше двух — расчёт невозможен.
+    """
+    parsed = []
+    for c in candles or []:
+        begin = _parse_begin(c.get("begin"))
+        close = c.get("close")
+        if begin is None or close is None:
+            continue
+        parsed.append((begin, float(close)))
+    if len(parsed) < 2:
+        return {"changePct": None, "error": "Мало свечей для расчёта сессии"}
+    parsed.sort(key=lambda p: p[0])
+    prev_begin, prev_close = parsed[-2]
+    last_begin, last_close = parsed[-1]
+    if prev_close == 0:
+        return {"changePct": None, "error": "Нулевая базовая цена"}
+    change = (last_close / prev_close - 1.0) * 100.0
+    return {
+        "changePct": round(change, 2),
+        "partial": False,
+        "base_begin": prev_begin.isoformat(),
+        "last_begin": last_begin.isoformat(),
+    }
+
+
 def _is_history_fresh(candles: list[dict], now: datetime) -> bool:
     """Достаточно ли свежи сохранённые свечи (последняя — младше суток)."""
     if not candles:
@@ -141,7 +179,8 @@ def _history_needs_fetch(candles: list[dict], window_days: int, now: datetime) -
 
 
 async def _ensure_candles(symbol_full: str, ticker: str, source: str,
-                          window_days: int, now: datetime) -> list[dict]:
+                          yahoo_prefix: str, window_days: int,
+                          now: datetime) -> list[dict]:
     """Накопленная история дневных свечей с докачкой недостающего.
 
     Хранилище пустое — запрашиваем окно периода с буфером 10 дней (чтобы
@@ -176,7 +215,7 @@ async def _ensure_candles(symbol_full: str, ticker: str, source: str,
             ticker, interval=24, from_date=from_date)
     elif source == "us":
         result = await us_service.fetch_us_candles(
-            ticker, interval=24, from_date=from_date,
+            ticker, interval=24, from_date=from_date, prefix=yahoo_prefix or "US",
             prev_begin=candle_store_service.get_last_begin(symbol_full, 24))
     else:
         result = await moex_service.fetch_moex_candles(
@@ -191,15 +230,32 @@ async def _ensure_candles(symbol_full: str, ticker: str, source: str,
     return stored
 
 
+def _split_symbol(symbol_full: str) -> tuple[str, str, str]:
+    """Полный символ -> (источник свечей, тикер, префикс Yahoo-источника).
+
+    Источник определяет, каким fetch_* качать свечи; префикс нужен Yahoo
+    ('US' — акции NYSE/NASDAQ, 'USIDX' — индексы/форекс/фьючерсы): без него
+    USIDX-тикеры ('^GSPC', 'GC=F') уходили в MOEX и карта считала их
+    ошибкой («Нет свечей») во всех свечных периодах.
+    """
+    if symbol_full.startswith("BINANCE:"):
+        return "binance", symbol_full[len("BINANCE:"):], ""
+    if symbol_full.startswith("USIDX:"):
+        return "us", symbol_full[len("USIDX:"):], "USIDX"
+    if symbol_full.startswith("US:"):
+        return "us", symbol_full[len("US:"):], "US"
+    return "moex", symbol_full.replace("MOEX:", ""), ""
+
+
 async def _symbol_period_change(symbol_full: str, period: str,
                                 window_days: int) -> dict:
     """% изменения одного тикера за период (с докачкой истории при нужде)."""
     now = datetime.now(timezone.utc).replace(tzinfo=None)
-    source = ("binance" if symbol_full.startswith("BINANCE:")
-              else "us" if symbol_full.startswith("US:") else "moex")
-    ticker = symbol_full.replace("BINANCE:", "").replace("MOEX:", "").replace("US:", "")
-    candles = await _ensure_candles(symbol_full, ticker, source, window_days, now)
-    change = compute_period_change(candles, window_days, now)
+    source, ticker, yahoo_prefix = _split_symbol(symbol_full)
+    candles = await _ensure_candles(symbol_full, ticker, source, yahoo_prefix,
+                                    window_days, now)
+    change = (compute_last_session_change(candles) if period == "day"
+              else compute_period_change(candles, window_days, now))
     if "error" in change:
         return {"error": change["error"]}
     # В ответ карты служебные метки времени не нужны — только значение.
@@ -223,7 +279,8 @@ async def get_period_changes(symbols: list[str], period: str) -> dict[str, dict]
     if not requested:
         return {}
 
-    full_symbols = [s if s.startswith(("MOEX:", "BINANCE:", "US:")) else f"MOEX:{s}"
+    full_symbols = [s if s.startswith(("MOEX:", "BINANCE:", "US:", "USIDX:"))
+                    else f"MOEX:{s}"
                     for s in requested]
 
     now_monotonic = time.monotonic()

@@ -136,6 +136,11 @@
                      только в debug-лог, плитки молча показывали старые цвета).
                      Показ/текст — js/heatmap.js, клик — повторить обновление. -->
                 <span id="heatmap-stale-badge" class="heatmap-stale-badge" role="status" hidden></span>
+                <!-- Бейдж «Рынки закрыты» (heatmap.js): в период «День» вне торгов
+                     плитки крашены изменением последней сессии — плашка объясняет,
+                     откуда взялись значения при пустом changeDay. Показ/текст —
+                     updateSessionBadge в js/heatmap.js. -->
+                <span id="heatmap-session-badge" class="heatmap-session-badge" role="status" hidden></span>
                 <!-- Фильтры рядом: период + сортировка одной группой справа.
                      Подписи кнопок двойные: .hm-btn-label — полная (десктоп),
                      .hm-btn-label-short — компактная (мобильный ≤768px, где
