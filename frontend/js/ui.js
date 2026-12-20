@@ -869,10 +869,11 @@ window.rowMenuItems = function(sym) {
   } else {
     items.push({ label: `Открыть ${rowTicker} на Smart-Lab`, action: () => window.open(`https://smart-lab.ru/forum/${baseTicker}/`, '_blank', 'noopener') });
   }
-  // Отчетность ведётся только по бумагам Мосбиржи (крипта, акции США и
-  // индексы/форекс/фьючерсы Yahoo в раздел не попадают — см.
-  // canonical_symbol в report_metrics_service).
-  if (!sym.startsWith('BINANCE:') && !sym.startsWith('US:') && !sym.startsWith('USIDX:')) {
+  // Отчетность ведётся по бумагам Мосбиржи (загрузка PDF) и акциям США
+  // (Yahoo Finance, GET /api/us-financials). Крипта и индексы/форекс/
+  // фьючерсы Yahoo (USIDX) в раздел не попадают — см. canonical_symbol
+  // в report_metrics_service и list_companies.
+  if (!sym.startsWith('BINANCE:') && !sym.startsWith('USIDX:')) {
     items.push({ label: `Перейти в отчетность ${rowTicker}`, action: () => openReportsForTicker(sym) });
   }
   items.push(

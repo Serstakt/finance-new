@@ -4601,6 +4601,35 @@ dialog.modal-overlay::backdrop {
 .reports-view-toggle button:hover { color: var(--text); background: var(--hover); }
 .reports-view-toggle button.active { background: var(--accent); color: #fff; }
 
+/* Подпись единиц над таблицей Yahoo-отчётности (акции США). */
+.reports-us-note {
+  margin: 0 0 10px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+/* Клик по строке показателя (MOEX и USA) разворачивает диаграмму значений. */
+.reports-fin-table tbody tr[data-us-row],
+.reports-fin-table tbody tr[data-chart-row] { cursor: pointer; }
+.reports-fin-table tbody tr.reports-chart-row-active td,
+.reports-fin-table tbody tr.reports-chart-row-active:hover td { background: var(--hover); }
+.reports-chart-caret {
+  display: inline-block;
+  width: 13px;
+  color: var(--muted);
+  font-size: 10px;
+}
+.reports-fin-table tbody tr.reports-chart-row td,
+.reports-fin-table tbody tr.reports-chart-row:hover td {
+  background: var(--surface-deep);
+  padding: 12px 14px 8px;
+}
+.reports-chart { max-width: 720px; }
+.reports-chart svg { display: block; width: 100%; height: auto; }
+.reports-chart-value { fill: var(--text-2); font-size: 12px; }
+.reports-chart-period { fill: var(--muted); font-size: 12px; }
+.reports-chart-dash { fill: var(--muted-2); font-size: 12px; }
+
 .reports-fin-wrap {
   background: var(--surface);
   border: 1px solid var(--border);

@@ -65,6 +65,20 @@ assert(R.reportsFormatChange(8) === '+8%', 'рост со знаком +');
 assert(R.reportsFormatChange(-12.34) === '-12,3%', 'падение со знаком −');
 assert(R.reportsFormatChange(null) === '—', 'нет данных — прочерк');
 
+// === 1b. Форматирование USA-отчётности (Yahoo, formatUsCell) ===
+assert(R.reportsFormatUsCell(478834000000, 'money') === '478,8',
+  'US деньги: млрд $ с одним знаком после запятой');
+assert(R.reportsFormatUsCell(7.5e9, 'money') === '7,5',
+  'US деньги < 10 млрд: точность до млн');
+assert(R.reportsFormatUsCell(9.01, 'eps') === '9,01',
+  'US EPS: доллары с копейками');
+assert(R.reportsFormatUsCell(15744231000, 'shares') === '15,74',
+  'US акции: млрд шт с двумя знаками');
+assert(R.reportsFormatUsCell(-320000000, 'money') === '-0,32',
+  'US отрицательные значения — с минусом');
+assert(R.reportsFormatUsCell(null, 'money') === '—',
+  'US пустое значение — прочерк');
+
 // === 2. Изменение к предыдущему периоду того же типа ===
 const columns = [
   { kind: 'half', values: { revenue: { v: 2059.279, u: 'bn' } } },  // 2026 1п
