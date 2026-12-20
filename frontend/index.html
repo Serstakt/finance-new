@@ -130,7 +130,6 @@
              Месяц), зоны = типы активов. Рендер и данные — js/heatmap.js. -->
         <div class="heatmap-section" id="heatmap-section">
             <div class="heatmap-header">
-                <h2>Тепловая карта</h2>
                 <!-- P12: бейдж «данные устарели» — единственный видимый сигнал
                      неудачного обновления карты (fetch-ошибки раньше уходили
                      только в debug-лог, плитки молча показывали старые цвета).
@@ -161,11 +160,6 @@
                         <button class="hm-sort-btn" data-sort="losers" type="button" onclick="setHeatmapSort('losers')" title="Сначала самые падающие, затем растущие"><span class="hm-btn-label">Падение ↑</span><span class="hm-btn-label-short" aria-hidden="true">Падение</span></button>
                     </div>
                 </div>
-            </div>
-            <div class="heatmap-legend">
-                <span id="heatmap-legend-min">−2%</span>
-                <div class="heatmap-legend-bar" id="heatmap-legend-bar"></div>
-                <span id="heatmap-legend-max">+2%</span>
             </div>
             <div class="heatmap-canvas-area" id="watchlist-heatmap">
                 <div class="widget-fallback">Загрузка карты…</div>

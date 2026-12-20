@@ -410,24 +410,34 @@ window.displayTicker = function(symbol) {
   return d ? d.label : t;
 };
 
-// Валютная пара Yahoo ('=X') -> пара флагов TradingView (logoid + logoid2):
+// Валютная пара -> пара флагов TradingView (logoid + logoid2):
 // базовая валюта — во весь круг, валюта котировки — меньшим кругом.
-// 'RUB=X' — Yahoo-легаси: это пара USD/RUB (три буквы до '=X' — котировка).
+// Два формата тикеров:
+//   • Yahoo ('=X'); 'RUB=X' — Yahoo-легаси: это пара USD/RUB (три буквы
+//     до '=X' — котировка);
+//   • MOEX-пары доски CETS: BYNRUB_TOM / CNYRUB_TOM / TRYRUB_TOM
+//     ('<BASE>RUB…'), EUR_RUB__TOM ('BASE_RUB…') и историческое имя
+//     USD000UTSTOM (USD/RUB) — котировка всегда рубль, база — первая
+//     тройка букв (тот же признак «валюты», что у загрузчика цен MOEX).
 window.getFxFlags = function(ticker) {
   const CUR2FLAG = {
     USD: 'US', EUR: 'EU', GBP: 'GB', JPY: 'JP', CHF: 'CH', CAD: 'CA',
     AUD: 'AU', NZD: 'NZ', CNY: 'CN', KRW: 'KR', INR: 'IN', BRL: 'BR',
     MXN: 'MX', TRY: 'TR', KZT: 'KZ', UAH: 'UA', AED: 'AE', RUB: 'RU',
+    BYN: 'BY',
     SGD: 'SG', HKD: 'HK', SEK: 'SE', NOK: 'NO', CZK: 'CZ', ZAR: 'ZA', ILS: 'IL',
   };
   const t = String(ticker || '').toUpperCase();
-  if (!t.endsWith('=X')) return null;
   let base, quote;
-  if (t === 'RUB=X') { base = 'USD'; quote = 'RUB'; }
-  else {
-    const m = /^([A-Z]{3})([A-Z]{3})=X$/.exec(t);
-    if (!m) return null;
-    base = m[1]; quote = m[2];
+  if (t === 'USD000UTSTOM' || t === 'EUR_RUB__TOM') {
+    base = t.slice(0, 3); quote = 'RUB';
+  } else {
+    const moex = /^([A-Z]{3})_?RUB/.exec(t);
+    const m = t.endsWith('=X') ? /^([A-Z]{3})([A-Z]{3})=X$/.exec(t) : null;
+    if (moex) { base = moex[1]; quote = 'RUB'; }
+    else if (m) { base = m[1]; quote = m[2]; }
+    else if (t === 'RUB=X') { base = 'USD'; quote = 'RUB'; } // Yahoo-легаси USD/RUB
+    else return null;
   }
   if (!CUR2FLAG[base] || !CUR2FLAG[quote]) return null;
   return { base: CUR2FLAG[base], quote: CUR2FLAG[quote] };

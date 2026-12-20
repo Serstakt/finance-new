@@ -97,5 +97,20 @@ assert(html.includes(TV('country/RU')), 'MOEX:IMOEX — по-прежнему ф
 html = build('USIDX:^GSPC', '^GSPC', null);
 assert(html.includes(TV('indices/s-and-p-500')), 'USIDX:^GSPC — по-прежнему S&P 500');
 
+// --- 9. Валютные пары Мосбиржи — два флага (база во весь круг, RUB меньше) ---
+// getFxFlags распознаёт MOEX-имена CETS: BYNRUB_TOM ('<BASE>RUB…'),
+// EUR_RUB__TOM ('BASE_RUB…') и историческое USD000UTSTOM — прежде пара
+// проваливалась в заглушку-буквы (флаги собирались только с Yahoo-'=X')
+html = build('MOEX:BYNRUB_TOM', 'BYNRUB_TOM', null);
+assert(html.includes(TV('country/BY')) && html.includes(TV('country/RU')) &&
+  html.includes('ticker-logo-fx-base') && html.includes('ticker-logo-fx-quote'),
+  `MOEX:BYNRUB_TOM — флаги BY + RU: ${html}`);
+html = build('MOEX:USD000UTSTOM', 'USD000UTSTOM', null);
+assert(html.includes(TV('country/US')) && html.includes(TV('country/RU')),
+  'MOEX:USD000UTSTOM — флаги US + RU');
+html = build('MOEX:EUR_RUB__TOM', 'EUR_RUB__TOM', null);
+assert(html.includes(TV('country/EU')) && html.includes(TV('country/RU')),
+  'MOEX:EUR_RUB__TOM — флаги EU + RU');
+
 console.log(failures === 0 ? '\nALL TESTS PASSED' : `\n${failures} TEST(S) FAILED`);
 process.exit(failures === 0 ? 0 : 1);

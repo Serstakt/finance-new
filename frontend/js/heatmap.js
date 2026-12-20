@@ -32,7 +32,7 @@
 
   const PERIODS = ['day', 'week', 'month'];
   const PERIOD_LABELS = { day: 'За день', week: 'За неделю', month: 'За месяц' };
-  // Размах легенды/окраски по периодам (Finviz тоже масштабирует шкалу).
+  // Размах окраски по периодам (Finviz тоже масштабирует шкалу).
   const PERIOD_COLOR_LIMIT = { day: 2, week: 7, month: 15 };
   const HM_PERIOD_KEY = 'heatmap_period';
   // Сортировка плиток внутри зон: 'list' — как в списках, 'gainers' —
@@ -44,10 +44,14 @@
   // иначе их плитки сжимаются в нечитаемую полоску (см. renderHeatmap).
   const MIN_ZONE_WEIGHT = 6;
 
-  // Порядок зон: акции России, затем США, фьючерсы, крипта, валюты, индексы.
-  // US-зона идёт сразу за российской — два «акционных» кластера рядом,
-  // как в Finviz; фьючерсы Yahoo — за акциями США (ближайшие по смыслу).
-  const GROUP_ORDER = ['stock', 'us-stock', 'future', 'crypto', 'currency', 'index'];
+  // Порядок зон на карте — ФИКСИРОВАННЫЙ (hmSquarify вызывается с
+  // preserveOrder и не переворачивает его сортировкой по весу): слева
+  // «неакционные» зоны — индексы (сверху колонки), ниже фьючерсы, валюты
+  // и крипта, в центре акции России, справа акции США. Положение зоны не
+  // зависит от числа тикеров: раскладка стабильна, зоны не меняются
+  // местами при росте списков (раньше порядок задавала сортировка
+  // squarify по убыванию веса).
+  const GROUP_ORDER = ['index', 'future', 'currency', 'crypto', 'stock', 'us-stock'];
   const GROUP_LABELS = {
     stock: 'Акции России',
     'us-stock': 'Акции США',
@@ -144,12 +148,17 @@
   // разворачивает коды Yahoo в тикеры TradingView ('USIDX:^GSPC' -> 'SPX',
   // 'USIDX:GC=F' -> 'GC1!', 'USIDX:DX-Y.NYB' -> 'DXY'). Криптопары Binance
   // коротко base'ом ('BTCUSDT' -> 'BTC' — котировка USDT на плитке шумела и
-  // клиппилась). Остальные тикеры — код после биржевого префикса
-  // ('MOEX:SBER' -> SBER). Словарь/стрижка — только отображение: данные и
-  // клик-переход остаются на сыром символе (в тултипе имя полное).
+  // клиппилась). Валютные пары Мосбиржи — кодом пары, как их пишет
+  // TradingView: settlement-суффиксы и исторические имена ('BYNRUB_TOM',
+  // 'EUR_RUB__TOM', 'USD000UTSTOM') на плитке клиппились/ужимались до
+  // нечитаемого мелкого шрифта. Признак пары — тот же, что у загрузчика
+  // цен MOEX и getFxFlags (api.js): три буквы базы + RUB. Остальные тикеры —
+  // код после биржевого префикса ('MOEX:SBER' -> SBER). Словарь/стрижка —
+  // только отображение: данные и клик-переход остаются на сыром символе
+  // (в тултипе имя полное).
   function hmTickerLabel(symbol) {
     const s = String(symbol || '').toUpperCase();
-    const base = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
+    let base = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
     const disp = (typeof window.getUsidxDisplay === 'function')
       ? window.getUsidxDisplay(base) : null;
     if (disp) return disp.label;
@@ -157,6 +166,11 @@
       const m = /^(.+?)(?:USDT|USDC|FDUSD|TUSD|BUSD|USD)$/.exec(base);
       if (m && m[1]) return m[1];
     }
+    if (base === 'USD000UTSTOM' || base === 'EUR_RUB__TOM') {
+      return base.slice(0, 3) + 'RUB'; // исторические имена USD/RUB и EUR/RUB
+    }
+    const fx = /^([A-Z]{3})_?RUB/.exec(base);
+    if (fx) return fx[1] + 'RUB'; // 'BYNRUB_TOM' -> 'BYNRUB', 'CNYRUB_TOM' -> 'CNYRUB'
     return base;
   }
 
@@ -165,11 +179,16 @@
   // без пересечений и пустот, aspect ratios близки к 1. У эвристики простое
   // правило: очередной элемент добавляется к «ряду», пока это улучшает
   // (уменьшает) худшее соотношение сторон в ряду.
-  window.hmSquarify = function (entries, rect) {
+  // По умолчанию элементы сортируются по убыванию веса — крупные открывают
+  // первый ряд слева. opts.preserveOrder отменяет пересортировку: ряды
+  // заполняются в ПОРЯДКЕ entries, так зоны карты кладутся в заданном
+  // GROUP_ORDER, а не по весу (позиция зоны перестаёт зависеть от числа
+  // её тикеров).
+  window.hmSquarify = function (entries, rect, opts) {
     const items = (entries || [])
       .filter(e => e && e.weight > 0)
-      .map(e => ({ key: e.key, weight: e.weight, area: 0 }))
-      .sort((a, b) => b.weight - a.weight);
+      .map(e => ({ key: e.key, weight: e.weight, area: 0 }));
+    if (!opts || !opts.preserveOrder) items.sort((a, b) => b.weight - a.weight);
     const totalWeight = items.reduce((s, e) => s + e.weight, 0);
     if (!items.length || !(rect && rect.w > 0 && rect.h > 0)) return [];
 
@@ -562,7 +581,8 @@
       return;
     }
 
-    // Зоны по типам активов: сортировка стабильная (Акции, Крипта, Валюты, Индексы).
+    // Зоны по типам активов в фиксированном порядке GROUP_ORDER (см. выше):
+    // раскладка — hmSquarify c preserveOrder, без сортировки по весу.
     const groups = new Map();
     for (const { symbol } of hmSymbols) {
       const type = window.classifyAssetType(symbol);
@@ -615,7 +635,8 @@
               Math.min(hmZoneOrig.get(t) || groups.get(t).length, HM_MOBILE_ZONE_LIMIT))
           : Math.max(MIN_ZONE_WEIGHT, groups.get(t).length),
       })),
-      { x: 0, y: 0, w: w, h: h });
+      { x: 0, y: 0, w: w, h: h },
+      { preserveOrder: true });
 
     area.innerHTML = '';
     hmBuiltOrder.clear();
@@ -726,26 +747,7 @@
       const rec = hmPeriodChanges[sym];
       tile.classList.toggle('hm-partial', hmPeriod !== 'day' && !!(rec && rec.partial));
     }
-    updateHeatmapLegend();
   };
-
-  // Легенда-градиент: полоса из реальных цветов hmColor + подписи размаха периода.
-  function updateHeatmapLegend() {
-    const bar = document.getElementById('heatmap-legend-bar');
-    const minEl = document.getElementById('heatmap-legend-min');
-    const maxEl = document.getElementById('heatmap-legend-max');
-    if (!bar) return;
-    const lim = PERIOD_COLOR_LIMIT[hmPeriod] || 2;
-    const stops = [];
-    const N = 12;
-    for (let i = 0; i <= N; i++) {
-      const v = -lim + (2 * lim * i) / N;
-      stops.push(window.hmColor(v, hmPeriod));
-    }
-    bar.style.background = `linear-gradient(to right, ${stops.join(', ')})`;
-    if (minEl) minEl.textContent = `−${lim}%`;
-    if (maxEl) maxEl.textContent = `+${lim}%`;
-  }
 
   // === TOOLTIP (hover) ===
   // Делегирование на area: переживёт любую пересборку плиток.
@@ -756,12 +758,16 @@
     if (!tip) return;
     const s = String(symbol || '').toUpperCase();
     const rawBase = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
-    // Заголовок — короткое имя как на плитке (SPX, BTC…), у USIDX к нему
-    // полное название инструмента и сырой тикер (по нему ищут на Yahoo/TV);
-    // у остальных тикеров заголовок — полный тикер без префикса биржи.
+    // Заголовок — короткое имя как на плитке (SPX, BTC, BYNRUB…), у USIDX к
+    // нему полное название инструмента, у MOEX-пары — пара 'BASE/QUOTE' и
+    // сырой тикер (по нему ищут на MOEX/TV); у остальных тикеров заголовок —
+    // полный тикер без префикса биржи.
     const disp = (typeof window.getUsidxDisplay === 'function')
       ? window.getUsidxDisplay(rawBase) : null;
-    const base = disp ? disp.label : rawBase;
+    const base = hmTickerLabel(symbol);
+    const fxQuote = (rawBase === 'USD000UTSTOM' || rawBase === 'EUR_RUB__TOM')
+      ? rawBase.slice(0, 3)
+      : (/^([A-Z]{3})_?RUB/.exec(rawBase) || [])[1];
     const val = window.hmPeriodChangeOf(symbol);
     const rec = hmPeriodChanges[symbol];
     const partial = hmPeriod !== 'day' && rec && rec.partial;
@@ -776,7 +782,8 @@
 
     tip.innerHTML = `
       <div class="hm-tip-symbol">${typeof escapeHtml === 'function' ? escapeHtml(base) : base}</div>
-      ${disp ? `<div class="hm-tip-name">${typeof escapeHtml === 'function' ? escapeHtml(disp.name) : disp.name} · ${typeof escapeHtml === 'function' ? escapeHtml(rawBase) : rawBase}</div>` : ''}
+      ${disp ? `<div class="hm-tip-name">${typeof escapeHtml === 'function' ? escapeHtml(disp.name) : disp.name} · ${typeof escapeHtml === 'function' ? escapeHtml(rawBase) : rawBase}</div>`
+        : (fxQuote ? `<div class="hm-tip-name">${fxQuote}/RUB · ${typeof escapeHtml === 'function' ? escapeHtml(rawBase) : rawBase}</div>` : '')}
       <div class="hm-tip-row">Цена: <strong>${priceHtml}</strong></div>
       <div class="hm-tip-row">${PERIOD_LABELS[hmPeriod] || ''}: <strong class="${valCls}">${valHtml}</strong></div>
       ${bySession ? '<div class="hm-tip-note">Вне торгов — изменение за последнюю торговую сессию</div>' : ''}

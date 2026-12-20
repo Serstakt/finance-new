@@ -88,9 +88,6 @@ function makeEl(id, tag) { const e = new Node(tag); e.id = id; nodesById[id] = e
 const area = makeEl('watchlist-heatmap', 'div');
 area.clientWidth = 800;
 area.clientHeight = 400;
-makeEl('heatmap-legend-bar', 'div');
-makeEl('heatmap-legend-min', 'span');
-makeEl('heatmap-legend-max', 'span');
 const tooltip = makeEl('heatmap-tooltip', 'div');
 const sessionBadge = makeEl('heatmap-session-badge', 'span');
 
@@ -168,7 +165,7 @@ vm.runInContext(`
 const urlLog = [];
 const responses = [
   { match: 'watchlists/symbols', body: { symbols_by_list: {
-    default: ['MOEX:GAZP', 'MOEX:SBER', 'MOEX:IMOEX', 'USIDX:^GSPC'], // GAZP в списке ПЕРВЫЙ —
+    default: ['MOEX:GAZP', 'MOEX:SBER', 'MOEX:IMOEX', 'USIDX:^GSPC', 'MOEX:BYNRUB_TOM'], // GAZP в списке ПЕРВЫЙ —
     // важно для сортировки: порядок «по списку» [GAZP, SBER] отличим от «роста»
     crypto: ['BINANCE:BTCUSDT', 'MOEX:SBER'], // SBER в двух списках — проверка дедупа
   } } },
@@ -180,6 +177,7 @@ const responses = [
     'MOEX:IMOEX': { symbol: 'MOEX:IMOEX', price: 3200, changeDay: null, changeValue: -19 },
     'USIDX:^GSPC': { symbol: 'USIDX:^GSPC', price: 6800, changeDay: null, changeValue: 27 },
     'BINANCE:BTCUSDT': { symbol: 'BINANCE:BTCUSDT', price: 96000, changeDay: null, changeValue: 190 },
+    'MOEX:BYNRUB_TOM': { symbol: 'MOEX:BYNRUB_TOM', price: 27.5, changeDay: null, changeValue: 0.1 },
   } } },
   { match: 'period=day', body: { changes: {
     // Свечной расчёт последней сессии — фолбэк для тикеров без changeDay
@@ -188,6 +186,7 @@ const responses = [
     'MOEX:IMOEX': { changePct: -1, partial: false },
     'USIDX:^GSPC': { changePct: 1.2, partial: false },
     'BINANCE:BTCUSDT': { changePct: 0.5, partial: false },
+    'MOEX:BYNRUB_TOM': { changePct: 0.37, partial: false },
   } } },
   { match: 'period=week', body: { changes: {
     'MOEX:GAZP': { changePct: -30, partial: false },
@@ -195,6 +194,7 @@ const responses = [
     'MOEX:IMOEX': { changePct: -2, partial: false },
     'USIDX:^GSPC': { changePct: 3, partial: false },
     'BINANCE:BTCUSDT': { changePct: -12.5, partial: false },
+    'MOEX:BYNRUB_TOM': { changePct: 1.1, partial: false },
   } } },
 ];
 sandbox.fetch = async (url) => {
@@ -234,6 +234,19 @@ const window = sandbox.window;
   const big = rw.find(r => r.key === 'a'), small = rw.find(r => r.key === 'b');
   assert(big && small && Math.abs(big.w * big.h / (small.w * small.h) - 4) < 0.05,
     'squarify: площади пропорциональны весам (4:1)');
+
+  // preserveOrder: порядок entries задаёт порядок раскладки без пересортировки
+  // по весу — первый (мелкий) элемент занимает левый край карты, зоны карты
+  // кладутся в заданном GROUP_ORDER
+  const ordered = window.hmSquarify(
+    [{ key: 'first', weight: 1 }, { key: 'second', weight: 4 }],
+    { x: 0, y: 0, w: 400, h: 200 }, { preserveOrder: true });
+  const first = ordered.find(r => r.key === 'first'), second = ordered.find(r => r.key === 'second');
+  assert(first && first.x === 0 && first.y === 0 && second && second.x >= first.x + first.w - 0.01,
+    'squarify: preserveOrder держит порядок entries (первый — левый край)');
+  const oTotal = ordered.reduce((s, r) => s + r.w * r.h, 0);
+  assert(Math.abs(oTotal - 400 * 200) / (400 * 200) < 0.01,
+    'squarify: preserveOrder — покрытие ≈ 100%');
 }
 
 // ---------- 1.5 РАСКЛАДКА ПЛИТОК ЗОНЫ (hmTileLayout, равные площади) ----------
@@ -325,15 +338,16 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
   assert(urlLog.some(u => u.includes('/api/watchlists/symbols')), 'загрузка: GET /api/watchlists/symbols уходит');
   const syms = window.collectHeatmapSymbols ? await window.collectHeatmapSymbols() : [];
   // collectHeatmapSymbols возвращает массив {symbol, lists}; после loadHeatmap он уже собран
-  assert(syms.length === 5, `дедуп: SBER в двух списках не задваивается (5 уникальных, получено ${syms.length})`);
+  assert(syms.length === 6, `дедуп: SBER в двух списках не задваивается (6 уникальных, получено ${syms.length})`);
   const sber = syms.find(s => s.symbol === 'MOEX:SBER');
   assert(sber && sber.lists.length === 2, 'дедуп: SBER знает оба списка');
 
   // ---------- 5. РЕНДЕР: ЗОНЫ И ПЛИТКИ ----------
   // let: после сортировочных пересборок (6.5) ссылки обновляются на живые узлы
   let groups = area.children.filter(c => c._classes.has('hm-group'));
-  // Типы в тестовых данных: stock (GAZP+SBER), index (IMOEX+^GSPC), crypto (BTCUSDT)
-  assert(groups.length === 3, `рендер: три зоны по типам активов (получено ${groups.length})`);
+  // Типы в тестовых данных: stock (GAZP+SBER), index (IMOEX+^GSPC),
+  // crypto (BTCUSDT), currency (BYNRUB_TOM)
+  assert(groups.length === 4, `рендер: четыре зоны по типам активов (получено ${groups.length})`);
   let allTiles = [];
   const areaProblems = [];
   for (const g of groups) {
@@ -344,7 +358,7 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
     const box = inner.clientWidth * inner.clientHeight;
     if (Math.abs(sum - box) / box > 0.01) areaProblems.push(box);
   }
-  assert(allTiles.length === 5, `рендер: 5 плиток (получено ${allTiles.length})`);
+  assert(allTiles.length === 6, `рендер: 6 плиток (получено ${allTiles.length})`);
   assert(areaProblems.length === 0, 'рендер: плитки зоны покрывают её без пустот');
   const labels = groups.map(g => g.querySelector('.hm-group-label').textContent);
   assert(labels.some(l => l.startsWith('Крипта')), 'рендер: зона «Крипта» подписана');
@@ -364,6 +378,16 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
   const btcTileLbl = allTiles.find(t => t.dataset.symbol === 'BINANCE:BTCUSDT');
   assert(!!btcTileLbl && btcTileLbl.querySelector('.hm-ticker').textContent === 'BTC',
     `рендер: криптопара без суффикса USDT (получено «${btcTileLbl && btcTileLbl.querySelector('.hm-ticker').textContent}»)`);
+  assert(labels.some(l => l.startsWith('Валюты')), 'рендер: зона «Валюты» подписана');
+  // MOEX-пара: settlement-суффикс на плитке не показывается — код пары как в TV
+  const bynTile = allTiles.find(t => t.dataset.symbol === 'MOEX:BYNRUB_TOM');
+  assert(!!bynTile && bynTile.querySelector('.hm-ticker').textContent === 'BYNRUB',
+    `рендер: MOEX:BYNRUB_TOM подписан «BYNRUB» (получено «${bynTile && bynTile.querySelector('.hm-ticker').textContent}»)`);
+  // Тултип: заголовок — код пары, подзаголовок — 'BYN/RUB' и сырой тикер
+  window.showHeatmapTooltip('MOEX:BYNRUB_TOM', 10, 10);
+  const fxTipHtml = tooltip._html || '';
+  assert(fxTipHtml.includes('>BYNRUB<') && fxTipHtml.includes('BYN/RUB') && fxTipHtml.includes('BYNRUB_TOM'),
+    'тултип: MOEX-пара — заголовок «BYNRUB», подзаголовок «BYN/RUB · BYNRUB_TOM»');
   // Минимальный вес зоны: на тестовых данных зоны крошечные (2/2/1 тикера) —
   // все подняты до MIN_ZONE_WEIGHT, раскладка по-прежнему без пустот
   assert(areaProblems.length === 0, 'рендер: минимальный вес зон не ломает покрытие');
@@ -462,10 +486,6 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
   assert(btcTile.style.background === window.hmColor(-12.5, 'week'), 'неделя: clamp -12.5 на шкале ±7 — как -7');
   assert(periodBtns.find(b => b.dataset.period === 'week')._classes.has('active'), 'период: кнопка «Неделя» активна');
   assert(!periodBtns.find(b => b.dataset.period === 'day')._classes.has('active'), 'период: кнопка «День» неактивна');
-
-  // Легенда перестроилась под размах недели (±7%)
-  const grad = nodesById['heatmap-legend-bar'].style.background || '';
-  assert(grad.startsWith('linear-gradient'), 'легенда: градиент из цветов hmColor построен');
 
   // ---------- 8. ПОРОГИ ЧИТАЕМОСТИ ----------
   // 48×56: меньше порогов цены (70×48) и % (62×42), больше порога тикера (42×26)
