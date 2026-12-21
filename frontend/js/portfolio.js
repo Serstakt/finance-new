@@ -171,10 +171,195 @@ window.fillSectors = async function() {
 // Загрузка данных портфеля. opts.silent — тихий тик авт refresh
 // (refreshPortfolioLive): при сбое сети таблица не затирается «Ошибкой
 // загрузки данных» — на экране остаются последние успешные данные
+// === ПОРТФЕЛИ: ПЕРЕКЛЮЧАТЕЛЬ И УПРАВЛЕНИЕ (клон селектора списков watchlist) ===
+// Раздел ведёт несколько именованных портфелей («Портфель РФ», «Крипта», …):
+// позиции и журнал сделок лежат на бэкенде с portfolio_id (составной PK
+// portfolio_id+symbol), активный выбор — в localStorage. UI — тот же
+// кастомный дропдаун, что у списков watchlist (образец — populateListSelector
+// в state.js); клики ведёт initPortfolioSelector в main.js. Бейдж «в
+// портфеле» в алертах и метки сделок на графике — глобальные по всем
+// портфелям (loadPortfolioSymbols / журнал без фильтра), им переключение
+// безразлично.
+
+const PORTFOLIO_ACTIVE_KEY = 'portfolio_active_id';
+
+window.activePortfolioId = (() => {
+  try { return localStorage.getItem(PORTFOLIO_ACTIVE_KEY) || 'default'; }
+  catch (e) { return 'default'; }  // localStorage недоступен — выбор не переживёт перезагрузку
+})();
+
+function setActivePortfolioId(id) {
+  window.activePortfolioId = id;
+  try { localStorage.setItem(PORTFOLIO_ACTIVE_KEY, id); } catch (e) { /* приватный режим */ }
+}
+
+window.portfolios = [];  // [{id, name, position, position_count}] — кеш для селектора
+
+// query-параметр активного портфеля для всех CRUD-запросов раздела
+function portfolioQuery(extra) {
+  const q = `portfolio_id=${encodeURIComponent(window.activePortfolioId || 'default')}`;
+  return extra ? `${q}&${extra}` : q;
+}
+
+window.loadPortfolios = async function() {
+  try {
+    const res = await window.fetchWithTimeout(API_BASE + '/api/portfolios', {}, 15000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    window.portfolios = Array.isArray(data.portfolios) ? data.portfolios : [];
+    // Сохранённый id мог пропасть (портфель удалили на другом устройстве) —
+    // откатываемся на первый из списка, чтобы раздел не остался без контекста
+    if (!(window.portfolios || []).some(p => p.id === window.activePortfolioId)
+        && (window.portfolios || []).length) {
+      setActivePortfolioId(window.portfolios[0].id);
+    }
+    renderPortfolioSelector();
+  } catch (e) {
+    console.error('Ошибка загрузки списка портфелей:', e);
+  }
+};
+
+window.renderPortfolioSelector = function() {
+  const wrap = document.getElementById('portfolio-selector');
+  if (!wrap) return;
+  wrap.dataset.value = window.activePortfolioId;
+  const toggle = wrap.querySelector('#portfolio-selector-toggle');
+  const menu = wrap.querySelector('#portfolio-selector-menu');
+  if (!toggle || !menu) return;
+
+  const esc = (s) => (typeof window.escapeHtml === 'function'
+    ? window.escapeHtml(s) : String(s));
+  // Без счётчика позиций: название портфеля — только имя (счётчики в
+  // списках watchlist смотрятся уместно, а здесь пользователь просил
+  // чистое имя; число бумаг видно в карточке «Количество позиций»)
+  const entryName = (pf) => esc(pf.name);
+
+  let htmlMenu = '';
+  for (const pf of window.portfolios) {
+    const selected = pf.id === window.activePortfolioId;
+    htmlMenu += `<div class="list-option${selected ? ' selected' : ''}" role="option"`
+      + ` aria-selected="${selected}" data-portfolio-id="${esc(pf.id)}"`
+      + ` title="${entryName(pf)}"><span class="list-option-name">${entryName(pf)}</span></div>`;
+  }
+  // Действия внизу меню — как у списков watchlist (add-list/rename-list/
+  // delete-list в populateListSelector); маршрутизация по data-action в
+  // initPortfolioSelector (main.js)
+  htmlMenu += '<div class="list-selector-sep"></div>'
+    + '<button type="button" class="list-action" data-action="create-portfolio" title="Создать новый портфель">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14"/><path d="M5 12h14"/></svg>'
+    + '<span>Создать портфель</span></button>'
+    + '<button type="button" class="list-action" data-action="rename-portfolio" title="Переименовать выбранный портфель">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/><path d="m15 5 4 4"/></svg>'
+    + '<span>Переименовать</span></button>'
+    + '<button type="button" class="list-action list-action-danger" data-action="delete-portfolio" title="Удалить текущий портфель вместе с позициями и журналом">'
+    + '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>'
+    + '<span>Удалить портфель</span></button>';
+
+  const active = (window.portfolios || []).find(p => p.id === window.activePortfolioId);
+  toggle.innerHTML = `<span class="list-option-name">${entryName(active || { name: window.activePortfolioId, position_count: 0 })}</span><span class="list-selector-caret">▾</span>`;
+  menu.innerHTML = htmlMenu;
+  toggle.setAttribute('aria-expanded', String(menu.classList.contains('open')));
+};
+
+window.closePortfolioSelector = function() {
+  const wrap = document.getElementById('portfolio-selector');
+  if (!wrap) return;
+  wrap.querySelector('#portfolio-selector-menu')?.classList.remove('open');
+  wrap.querySelector('#portfolio-selector-toggle')?.setAttribute('aria-expanded', 'false');
+};
+
+window.switchPortfolio = function(id) {
+  if (!id || id === window.activePortfolioId) return;
+  setActivePortfolioId(id);
+  renderPortfolioSelector();
+  // Сортировка сбрасывается: колонки «цена/P&L» — данные другого портфеля
+  // (switchList сбрасывает сортировку watchlist по той же причине)
+  portfolioSort = { field: null, direction: 'asc' };
+  updatePortfolioSortHeaders();
+  loadPortfolio();
+};
+
+window.createPortfolio = async function() {
+  const name = (window.prompt('Название нового портфеля (например «Крипта»):') || '').trim();
+  if (!name) return;  // отмена или пустое название
+  try {
+    const id = `pf_${Date.now()}`;
+    const res = await window.fetchWithTimeout(API_BASE + '/api/portfolios', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, name })
+    }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    await loadPortfolios();
+    switchPortfolio(id);
+    log(`Портфель создан: ${name}`, 'success');
+  } catch (e) {
+    console.error('Ошибка создания портфеля:', e);
+    alert('Не удалось создать портфель: ' + e.message);
+  }
+};
+
+window.renamePortfolio = async function() {
+  const active = (window.portfolios || []).find(p => p.id === window.activePortfolioId);
+  if (!active) return;
+  const name = ((window.prompt('Новое название портфеля:', active.name)) || '').trim();
+  if (!name || name === active.name) return;
+  try {
+    const res = await window.fetchWithTimeout(API_BASE + '/api/portfolios/rename', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ portfolio_id: active.id, name })
+    }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    await loadPortfolios();
+    log(`Портфель переименован: ${name}`, 'success');
+  } catch (e) {
+    console.error('Ошибка переименования портфеля:', e);
+    alert('Не удалось переименовать портфель: ' + e.message);
+  }
+};
+
+window.deletePortfolio = async function() {
+  const active = (window.portfolios || []).find(p => p.id === window.activePortfolioId);
+  if (!active) return;
+  const n = typeof active.position_count === 'number' ? active.position_count : 0;
+  // confirm вместо модалки — тот же уровень, что удаление позиции/списка
+  if (!confirm(
+      `Удалить портфель «${active.name}»?\n\n`
+      + `Позиции (${n} шт) и журнал сделок портфеля будут удалены вместе с ним.\n`
+      + `Действие необратимо.`)) {
+    return;
+  }
+  try {
+    const res = await window.fetchWithTimeout(
+      `${API_BASE}/api/portfolios/${encodeURIComponent(active.id)}`, {
+        method: 'DELETE'
+      }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    await loadPortfolios();  // внутри — откат activePortfolioId на первый, если удалили активный
+    loadPortfolio();
+    window.loadPortfolioSymbols(true);  // состав позиций по всем портфелям сменился
+    log(`Портфель удалён: ${active.name}`, 'success');
+  } catch (e) {
+    console.error('Ошибка удаления портфеля:', e);
+    alert('Не удалось удалить портфель: ' + e.message);
+  }
+};
+
 window.loadPortfolio = async function(opts) {
   const silent = !!(opts && opts.silent);
   try {
-    const response = await window.fetchWithTimeout(API_BASE + '/api/portfolio', {}, 30000);
+    const response = await window.fetchWithTimeout(
+      API_BASE + '/api/portfolio?' + portfolioQuery(), {}, 30000);
     if (!response.ok) throw new Error('Failed to load portfolio');
 
     const data = await response.json();
@@ -939,7 +1124,7 @@ window.savePosition = async function() {
     const response = await window.fetchWithTimeout(API_BASE + '/api/portfolio', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ symbol, quantity, avg_price: avgPrice, sector: sector })
+      body: JSON.stringify({ symbol, quantity, avg_price: avgPrice, sector: sector, portfolio_id: window.activePortfolioId })
     });
 
     if (!response.ok) throw new Error('Failed to add position');
@@ -1024,7 +1209,7 @@ window.savePositionEdit = async function() {
       `${API_BASE}/api/portfolio/${encodeURIComponent(symbol)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ quantity, avg_price: avgPrice, sector })
+        body: JSON.stringify({ quantity, avg_price: avgPrice, sector, portfolio_id: window.activePortfolioId })
       }, 15000);
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
@@ -1049,7 +1234,8 @@ window.deletePosition = async function(symbol) {
 
   try {
     // Используем encodeURIComponent для безопасного URL
-    const response = await window.fetchWithTimeout(`${API_BASE}/api/portfolio/${encodeURIComponent(cleanSymbol)}`, {
+    const response = await window.fetchWithTimeout(
+      `${API_BASE}/api/portfolio/${encodeURIComponent(cleanSymbol)}?${portfolioQuery()}`, {
       method: 'DELETE'
     }, 30000);
 
@@ -1092,7 +1278,8 @@ window.recalculateFromJournal = async function() {
     return;
   }
   try {
-    const response = await window.fetchWithTimeout(API_BASE + '/api/portfolio/recalculate', {
+    const response = await window.fetchWithTimeout(
+      API_BASE + '/api/portfolio/recalculate?' + portfolioQuery(), {
       method: 'POST'
     }, 15000);
     if (!response.ok) {
@@ -1144,6 +1331,10 @@ window.navigateTo = function(pageName) {
   originalNavigateTo(pageName);
 
   if (pageName === 'portfolio') {
+    // Список портфелей для селектора: при каждом входе (недорого, названия
+    // и счётчики могут смениться между визитами). Внутри же подхватывается
+    // сохранённый activePortfolioId — loadPortfolio ниже пойдёт с ним
+    window.loadPortfolios();
     // Загружаем Chart.js динамически, если еще не загружен
     if (!window.Chart) {
       const script = document.createElement('script');
@@ -1266,7 +1457,7 @@ async function loadDealsList() {
   }
   try {
     const res = await window.fetchWithTimeout(
-      `${API_BASE}/api/portfolio/transactions?symbol=${encodeURIComponent(dealsModalSymbol)}`,
+      `${API_BASE}/api/portfolio/transactions?${portfolioQuery(`symbol=${encodeURIComponent(dealsModalSymbol)}`)}`,
       {}, 15000);
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
@@ -1309,7 +1500,7 @@ window.saveDeal = async function() {
     const res = await window.fetchWithTimeout(API_BASE + '/api/portfolio/transactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ symbol: dealsModalSymbol, side, quantity, price, traded_at: dateStr })
+      body: JSON.stringify({ symbol: dealsModalSymbol, side, quantity, price, traded_at: dateStr, portfolio_id: window.activePortfolioId })
     }, 15000);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

@@ -774,9 +774,64 @@ async def get_candles(symbol: str,
 # ПОРТФЕЛЬ
 # =============================================================================
 
+@app.get("/api/portfolios")
+async def get_portfolios():
+    """Все именованные портфели с числом позиций, в порядке селектора.
+
+    position_count — счётчик в дропдауне: состав позиций (полный
+    /api/portfolio с живыми ценами) фронтенд подтягивает только для
+    активного портфеля.
+    """
+    return {"portfolios": portfolio_service.get_all_portfolios()}
+
+
+@app.post("/api/portfolios")
+async def create_portfolio(payload: schemas.PortfolioCreate):
+    """Создаёт портфель (upsert названия существующего, как /api/watchlist/create).
+
+    id генерирует фронтенд (pf_<timestamp>); не передан — генерирует бэкенд.
+    400 — пустое название.
+    """
+    try:
+        return portfolio_service.create_portfolio(payload.id, payload.name)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.post("/api/portfolios/rename")
+async def rename_portfolio(payload: schemas.PortfolioRename):
+    """Переименовывает портфель. 404 — нет такого; 400 — пустое название."""
+    try:
+        return portfolio_service.rename_portfolio(payload.portfolio_id, payload.name)
+    except LookupError as le:
+        raise HTTPException(status_code=404, detail=str(le))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.post("/api/portfolios/reorder")
+async def reorder_portfolios(payload: schemas.PortfolioReorder):
+    """Сохраняет порядок портфелей в селекторе (portfolios.position)."""
+    return portfolio_service.set_portfolios_order(payload.order)
+
+
+@app.delete("/api/portfolios/{portfolio_id}")
+async def delete_portfolio(portfolio_id: str):
+    """Удаляет портфель вместе с позициями и журналом сделок.
+
+    400 — попытка удалить последний портфель (селектор всегда непустой).
+    """
+    try:
+        return portfolio_service.delete_portfolio(portfolio_id)
+    except LookupError as le:
+        raise HTTPException(status_code=404, detail=str(le))
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
 @app.get("/api/portfolio")
-async def get_portfolio():
-    return await portfolio_service.get_portfolio_with_pnl()
+async def get_portfolio(portfolio_id: str = Query(default=portfolio_service.DEFAULT_PORTFOLIO_ID)):
+    return await portfolio_service.get_portfolio_with_pnl(portfolio_id)
 
 
 @app.post("/api/portfolio")
@@ -786,7 +841,8 @@ async def add_position_endpoint(position: schemas.PositionCreate):
         position.symbol,
         position.quantity,
         position.avg_price,
-        sector
+        sector,
+        portfolio_id=position.portfolio_id
     )
 
 
@@ -801,7 +857,8 @@ async def update_position_endpoint(symbol: str, payload: schemas.PositionUpdate)
     """
     try:
         return portfolio_service.update_position(
-            symbol, payload.quantity, payload.avg_price, payload.sector)
+            symbol, payload.quantity, payload.avg_price, payload.sector,
+            portfolio_id=payload.portfolio_id)
     except LookupError as le:
         raise HTTPException(status_code=404, detail=str(le))
     except ValueError as ve:
@@ -809,15 +866,20 @@ async def update_position_endpoint(symbol: str, payload: schemas.PositionUpdate)
 
 
 @app.get("/api/portfolio/transactions")
-async def get_transactions_endpoint(symbol: str | None = Query(default=None)):
+async def get_transactions_endpoint(
+        symbol: str | None = Query(default=None),
+        portfolio_id: str | None = Query(default=None)):
     """Журнал сделок портфеля (portfolio_transactions), новые сверху.
 
     Фильтр ?symbol=MOEX:SBER отдаёт сделки одного тикера — историю в
-    модалке «История сделок» раздела Портфель. Фронтенд для меток на
-    графике берёт весь журнал и фильтрует по базовому тикеру сам:
-    позиция может храниться без префикса ('SBER').
+    модалке «История сделок» раздела Портфель. ?portfolio_id= ограничивает
+    журнал одним портфелем; без параметра — все портфели (метки сделок
+    на графике watchlist собираются по всему журналу). Фронтенд для меток
+    фильтрует по базовому тикеру сам: позиция может храниться без
+    префикса ('SBER').
     """
-    return {"transactions": portfolio_service.list_transactions(symbol=symbol)}
+    return {"transactions": portfolio_service.list_transactions(
+        symbol=symbol, portfolio_id=portfolio_id)}
 
 
 @app.post("/api/portfolio/transactions")
@@ -831,7 +893,8 @@ async def add_transaction_endpoint(payload: schemas.TransactionCreate):
     try:
         return portfolio_service.add_transaction(
             payload.symbol, payload.side, payload.quantity,
-            payload.price, payload.traded_at
+            payload.price, payload.traded_at,
+            portfolio_id=payload.portfolio_id
         )
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
@@ -851,15 +914,16 @@ async def delete_transaction_endpoint(txn_id: int):
 
 
 @app.post("/api/portfolio/recalculate")
-async def recalculate_positions_endpoint():
+async def recalculate_positions_endpoint(
+        portfolio_id: str = Query(default=portfolio_service.DEFAULT_PORTFOLIO_ID)):
     """Пересобирает позиции из журнала сделок (кнопка «Пересчитать по журналу»).
 
     Количество = нетто сделок тикера (покупки минус продажи), средняя =
     средневзвешенная покупок; ноль в журнале удаляет позицию, положительное
     нетто без позиции создаёт её. Позиции без сделок в журнале (заведённые
-    до его появления) не изменяются.
+    до его появления) не изменяются. Пересчёт — внутри одного портфеля.
     """
-    return portfolio_service.recalculate_positions_from_journal()
+    return portfolio_service.recalculate_positions_from_journal(portfolio_id)
 
 
 @app.post("/api/portfolio/fill-sectors")
@@ -887,8 +951,10 @@ async def get_portfolio_symbols():
 
 
 @app.delete("/api/portfolio/{symbol}")
-async def remove_position_endpoint(symbol: str):
-    return await portfolio_service.remove_position(symbol)
+async def remove_position_endpoint(
+        symbol: str,
+        portfolio_id: str = Query(default=portfolio_service.DEFAULT_PORTFOLIO_ID)):
+    return await portfolio_service.remove_position(symbol, portfolio_id=portfolio_id)
 
 
 # =============================================================================

@@ -109,6 +109,10 @@ window.navigateTo = function(pageName) {
   const section = PAGE_TITLES[pageName];
   document.title = section ? `${section} · Финансовый терминал` : 'Финансовый терминал';
 
+  // Переключатель портфелей в шапке (#portfolio-selector) виден только в
+  // разделе «Портфель»: на других страницах это была бы мёртвая кнопка
+  document.body.classList.toggle('portfolio-active', pageName === 'portfolio');
+
   // Подсветка активного раздела в обеих навигациях: верхняя (.nav-btn) и
   // мобильная нижняя панель вкладок (.tabbar-btn, разметка в index.html рядом
   // с #nav-bar; на десктопе панель скрыта и классов не получает).
@@ -1115,6 +1119,53 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
   document.addEventListener('click', () => window.closeListSelector());
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') window.closeListSelector();
+  });
+})();
+
+// Кастомный селектор ПОРТФЕЛЕЙ (#portfolio-selector) — клон initListSelector
+// выше без drag&drop: порядок портфелей пока не перетаскивается (position
+// хранится в БД, порядок отдаёт GET /api/portfolios). Пункты и строки-действия
+// рисует renderPortfolioSelector (portfolio.js), переключение — switchPortfolio
+(function initPortfolioSelector() {
+  const wrap = document.getElementById('portfolio-selector');
+  if (!wrap) return;
+  const toggle = document.getElementById('portfolio-selector-toggle');
+  const menu = document.getElementById('portfolio-selector-menu');
+
+  toggle.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const open = !menu.classList.contains('open');
+    menu.classList.toggle('open', open);
+    toggle.setAttribute('aria-expanded', String(open));
+  });
+
+  menu.addEventListener('click', (e) => {
+    // Строки-действия внизу меню (data-action, как у списков watchlist):
+    // создать/переименовать/удалить текущий портфель. Меню закрываем
+    // перед действием
+    const row = e.target.closest('.list-action');
+    if (row) {
+      e.stopPropagation();
+      window.closePortfolioSelector();
+      const kind = row.dataset.action;
+      if (kind === 'create-portfolio' && typeof window.createPortfolio === 'function') window.createPortfolio();
+      else if (kind === 'rename-portfolio' && typeof window.renamePortfolio === 'function') window.renamePortfolio();
+      else if (kind === 'delete-portfolio' && typeof window.deletePortfolio === 'function') window.deletePortfolio();
+      return;
+    }
+    const opt = e.target.closest('.list-option');
+    if (!opt) return;
+    e.stopPropagation();
+    window.closePortfolioSelector();
+    const id = opt.dataset.portfolioId;
+    if (id && id !== window.activePortfolioId) window.switchPortfolio(id);
+    else window.renderPortfolioSelector();
+  });
+
+  // закрытие по клику вне и по Escape (то же, что у селектора списков)
+  document.addEventListener('click', () => window.closePortfolioSelector());
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') window.closePortfolioSelector();
   });
 })();
 

@@ -563,6 +563,44 @@ body {
 .list-option[draggable="true"]:active { cursor: grabbing; }
 .list-option.dragging { opacity: 0.45; }
 
+/* Переключатель ПОРТФЕЛЕЙ в шапке (#nav-bar, слева от кнопки темы —
+   разметка в index.html рядом с .nav-btn). Кнопка в стиле .nav-btn:
+   прозрачная, muted, hover-подложка; меню — тот же поповер
+   .list-selector-menu (классы выше — общие). Виден только в разделе
+   «Портфель»: флаг body.portfolio-active ставит navigateTo (js/main.js).
+   На телефоне шапка сжимается до «лого + тема» (.nav-btn скрыты), а
+   переключатель остаётся рядом с темой — он не .nav-btn. */
+#portfolio-selector {
+  position: relative;
+  display: none;
+}
+/* Видим только в разделе «Портфель». Два auto-марджина (селектор + тема)
+   делили бы свободное место пополам и оставляли бы разрыв посередине, поэтому
+   у видимого селектора СВОЙ margin-left:auto, а у темы он на это время
+   обнуляется: один auto прижимает пару «портфели + тема» к правому краю
+   вплотную. Когда переключатель скрыт — тема прижата своим марджином */
+body.portfolio-active #portfolio-selector { display: flex; align-items: center; margin-left: auto; }
+body.portfolio-active #theme-toggle { margin-left: 0; }
+#portfolio-selector-toggle {
+  display: flex; align-items: center; gap: 6px;
+  background: transparent; border: none; color: var(--muted);
+  padding: 8px 12px; border-radius: var(--radius-full);
+  font-size: 14px; font-weight: 600; font-family: inherit;
+  cursor: pointer; outline: none; transition: all 0.2s;
+}
+#portfolio-selector-toggle:hover { background: var(--surface-2); color: var(--text); }
+#portfolio-selector-toggle:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
+}
+#portfolio-selector-toggle .list-option-name {
+  max-width: 220px; text-align: left;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+/* Меню открывается ВЛЕВО от правого края кнопки: шапка у правого края
+   экрана, left:0/right:0 по узкой обёртке выкинуло бы меню за экран */
+#portfolio-selector .list-selector-menu { left: auto; right: 0; }
+
 /* ==========================================================================
    7. 📊 СЕТКА СТРОК WATCHLIST (ОБЩИЕ КОЛОНКИ ДЛЯ ЗАГОЛОВКОВ И СТРОК)
    Единый grid для заголовков колонок, строк тикеров и заголовков разделов:
@@ -5795,7 +5833,9 @@ dialog.modal-overlay::backdrop {
      «1 234 567,89 ₽» в 28px не помещается. «Вложено» и «Количество позиций» —
      компактными строками «подпись слева, значение справа». P&L визуально
      следует за стоимостью (order): карточки — статичный текст без
-     фокусируемых элементов, порядок чтения остаётся осмысленным */
+     фокусируемых элементов, порядок чтения остаётся осмысленным.
+     Переключатель портфелей в этот слой не входит: он в шапке (styles.css,
+     раздел дропдауна) рядом с кнопкой темы и на телефоне остаётся там */
   .portfolio-summary {
     display: flex; flex-direction: column; gap: 0;
     margin-bottom: 16px;

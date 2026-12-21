@@ -48,7 +48,7 @@
          (.ql-toolbar/.ql-container) должны идти последними.
          Версия запинена: кастомная тёмная тема рассчитана на разметку 2.0.x. -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
-    <link rel="stylesheet" href="css/styles.css?v=20261221portfolio">
+    <link rel="stylesheet" href="css/styles.css?v=20261221portfolio-nav3">
     <!-- DOMPurify — санитайзер HTML заметок (whitelist тегов/атрибутов).
          Загружается до js/ui.js: renderNotesTab/notesDoSave используют его
          при каждом чтении/сохранении. Если CDN недоступен — в ui.js остаётся
@@ -87,6 +87,18 @@
          таблица показателей по периодам и загрузка PDF/ZIP/7z — js/reports.js. -->
     <button class="nav-btn" data-page="reports" onclick="navigateTo('reports')">Отчётность</button>
     <button class="nav-btn" data-page="portfolio" onclick="navigateTo('portfolio')">Портфель</button>
+    <!-- Переключатель портфелей в шапке, слева от кнопки темы. Виден только в
+         разделе «Портфель» (флаг body.portfolio-active ставит navigateTo,
+         js/main.js). Кнопка — в стиле .nav-btn; пункты и действия меню рисует
+         renderPortfolioSelector (js/portfolio.js), клики ведёт
+         initPortfolioSelector (js/main.js). Классы .list-selector-menu /
+         .list-option / .list-action переиспользуются как есть — CSS-правила
+         с id #portfolio-selector* добавлены рядом с #list-selector*
+         (styles.css, раздел дропдауна). -->
+    <div id="portfolio-selector" title="Выбрать портфель">
+        <button id="portfolio-selector-toggle" type="button" aria-haspopup="listbox" aria-expanded="false"></button>
+        <div id="portfolio-selector-menu" class="list-selector-menu" role="listbox"></div>
+    </div>
     <!-- Переключатель тёмной/светлой темы: прижат к правому краю (margin-left:auto
          в CSS), иконка меняется в js/theme.js по текущему состоянию -->
     <button id="theme-toggle" class="nav-icon-btn" onclick="toggleTheme()"
@@ -1019,6 +1031,9 @@
                  кнопки «Обновить» больше нет. «Добавить позицию» переехала
                  в шапку таблицы «Позиции», слева от «Пересчитать по журналу». -->
             <h2 class="visually-hidden">Портфель</h2>
+
+            <!-- Переключатель портфелей переехал в шапку (#nav-bar, слева от
+                 кнопки темы) — разметка рядом с .nav-btn. -->
 
             <!-- Сводная статистика -->
             <div class="portfolio-summary">
