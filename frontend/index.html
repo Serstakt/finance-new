@@ -977,32 +977,13 @@
 
     <div id="portfolio-page" class="page">
         <div class="portfolio-container">
-            <!-- Заголовок и кнопки управления -->
-            <div class="portfolio-header">
-                <h2 class="portfolio-title">Портфель</h2>
-                <div class="portfolio-actions">
-                    <button class="btn-primary" onclick="openAddPositionModal()">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <line x1="12" y1="5" x2="12" y2="19"></line>
-                            <line x1="5" y1="12" x2="19" y2="12"></line>
-                        </svg>
-                        Добавить позицию
-                    </button>
-                    <!-- На телефоне (≤768px) «Обновить» остаётся иконкой: подпись
-                         .portfolio-btn-label скрыта мобильным слоем styles.css, а
-                         две полные подписи в ряд не помещаются уже на 360px.
-                         Имя для скринридеров и всплывающей подсказки дают
-                         aria-label/title. -->
-                    <button class="btn-secondary" onclick="refreshPortfolio()"
-                            title="Обновить портфель" aria-label="Обновить портфель">
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="23 4 23 10 17 10"></polyline>
-                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                        </svg>
-                        <span class="portfolio-btn-label">Обновить</span>
-                    </button>
-                </div>
-            </div>
+            <!-- Видимый заголовок раздела убран (раздел и так назван во вкладке
+                 навбара), h2 оставлен скрытым (visually-hidden): скринридер
+                 видит структуру страницы, на экране текста нет.
+                 Цены обновляются авт refresh (main.js, тик каждые 15 с) —
+                 кнопки «Обновить» больше нет. «Добавить позицию» переехала
+                 в шапку таблицы «Позиции», слева от «Пересчитать по журналу». -->
+            <h2 class="visually-hidden">Портфель</h2>
 
             <!-- Сводная статистика -->
             <div class="portfolio-summary">
@@ -1033,9 +1014,20 @@
                          раздел «21»): заголовок и переключатель переносятся -->
                     <div class="chart-header-row" style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px;">
                         <h3 class="chart-title" style="margin-bottom: 0;">Распределение портфеля</h3>
-                        <div class="chart-mode-switch">
-                            <button id="chart-mode-ticker" class="btn-secondary active" onclick="setChartMode('ticker')">По тикерам</button>
-                            <button id="chart-mode-sector" class="btn-secondary" onclick="setChartMode('sector')">По секторам</button>
+                        <div style="display: flex; gap: 8px; align-items: center;">
+                            <!-- Автозаполнение секторов «Не указан» из справочника
+                                 отчётности (POST /api/portfolio/fill-sectors,
+                                 js/portfolio.js fillSectors): видна только в
+                                 режиме «По секторам» и когда такие позиции есть
+                                 (updateFillSectorsButton) -->
+                            <button id="fill-sectors-btn" class="btn-secondary btn-small" onclick="fillSectors()" hidden
+                                    title="Заполнить секторы «Не указан» из справочника отчётности: банки и биржи — финансовый сектор, нефтегаз — энергетика, софт и платформы — ИТ и т.д.">
+                                Заполнить секторы
+                            </button>
+                            <div class="chart-mode-switch">
+                                <button id="chart-mode-ticker" class="btn-secondary active" onclick="setChartMode('ticker')">По тикерам</button>
+                                <button id="chart-mode-sector" class="btn-secondary" onclick="setChartMode('sector')">По секторам</button>
+                            </div>
                         </div>
                     </div>
                     <div class="chart-wrapper">
@@ -1083,22 +1075,35 @@
                             <svg xmlns="http://www.w3.org/2000/svg" class="portfolio-sort-dir-down" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>
                         </button>
                     </div>
-                    <!-- Пересборка позиций из журнала сделок: количество =
-                         нетто сделок тикера, средняя = средневзвешенная с
-                         учётом продаж (полное закрытие сбрасывает среднюю),
-                         ноль удаляет позицию; позиции без сделок
-                         в журнале не трогаются (js/portfolio.js,
-                         recalculateFromJournal). Лечит расхождения
-                         «позиция vs журнал» — задвоенный ввод истории,
-                         заведённой до появления журнала. -->
-                    <button class="btn-secondary btn-small" onclick="recalculateFromJournal()"
-                            title="Количество = нетто сделок, средняя = средневзвешенная с учётом продаж: полное закрытие сбрасывает среднюю, новые покупки начинают её заново. Ноль по тикеру удаляет позицию. Позиции без сделок в журнале не изменяются.">
-                        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                            <polyline points="23 4 23 10 17 10"></polyline>
-                            <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
-                        </svg>
-                        Пересчитать по журналу
-                    </button>
+                    <!-- Кнопки таблицы: главное действие («Добавить позицию») —
+                         слева от «Пересчитать по журналу», справа от них.
+                         Группа .table-header-actions на телефоне прижата к
+                         правому краю своей строки (styles.css, раздел «21») -->
+                    <div class="table-header-actions">
+                        <button class="btn-primary btn-small" onclick="openAddPositionModal()" title="Добавить позицию (тикер, количество, цена входа, сектор)">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <line x1="12" y1="5" x2="12" y2="19"></line>
+                                <line x1="5" y1="12" x2="19" y2="12"></line>
+                            </svg>
+                            Добавить позицию
+                        </button>
+                        <!-- Пересборка позиций из журнала сделок: количество =
+                             нетто сделок тикера, средняя = средневзвешенная с
+                             учётом продаж (полное закрытие сбрасывает среднюю),
+                             ноль удаляет позицию; позиции без сделок
+                             в журнале не трогаются (js/portfolio.js,
+                             recalculateFromJournal). Лечит расхождения
+                             «позиция vs журнал» — задвоенный ввод истории,
+                             заведённой до появления журнала. -->
+                        <button class="btn-secondary btn-small" onclick="recalculateFromJournal()"
+                                title="Количество = нетто сделок, средняя = средневзвешенная с учётом продаж: полное закрытие сбрасывает среднюю, новые покупки начинают её заново. Ноль по тикеру удаляет позицию. Позиции без сделок в журнале не изменяются.">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+                                <polyline points="23 4 23 10 17 10"></polyline>
+                                <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
+                            </svg>
+                            Пересчитать по журналу
+                        </button>
+                    </div>
                 </div>
                 <table class="portfolio-table">
                     <thead>
@@ -1153,11 +1158,20 @@
                        pattern="[A-Za-zА-Яа-яЁё0-9:._\-]{1,24}"
                        title="Тикер или название: подсказки появляются по мере ввода (↑/↓ — выбор, Enter — выбрать). Примеры: MOEX:SBER, SBER, BINANCE:BTCUSDT" />
                 <label class="modal-label" for="position-quantity">Количество</label>
-                <input type="number" inputmode="decimal" class="modal-input" id="position-quantity" name="quantity"
-                       placeholder="Количество, шт" step="any" min="0.000001" required />
+                <!-- Числовые поля — текстовые с inputmode="decimal": type="number"
+                     принимает разделитель по локали браузера (у en-браузера запятая
+                     не вводится вовсе). Санитайзер (js/portfolio.js) на вводе
+                     оставляет цифры и одну запятую (точку заменяет на запятую),
+                     native pattern подстраховывает на сабмите. -->
+                <input type="text" inputmode="decimal" class="modal-input" id="position-quantity" name="quantity"
+                       placeholder="Количество, шт" required data-decimal
+                       pattern="[0-9]+([.,][0-9]+)?"
+                       title="Целое или дробное число: дробная часть — через запятую (например, 2,5)" />
                 <label class="modal-label" for="position-avg-price">Цена входа</label>
-                <input type="number" inputmode="decimal" class="modal-input" id="position-avg-price" name="avg_price"
-                       placeholder="Например, 250.5" step="any" min="0.000001" required />
+                <input type="text" inputmode="decimal" class="modal-input" id="position-avg-price" name="avg_price"
+                       placeholder="Например, 250,5" required data-decimal
+                       pattern="[0-9]+([.,][0-9]+)?"
+                       title="Целое или дробное число: дробная часть — через запятую (например, 250,5). Точка заменяется на запятую" />
                 <label class="modal-label" for="position-sector">Сектор</label>
                 <select class="modal-input" id="position-sector" style="cursor: pointer;">
                     <option value="Не указан">Не указан</option>
@@ -1188,9 +1202,17 @@
             <form class="modal-box" id="edit-position-form">
                 <div class="modal-title">Изменить позицию <span class="alert-symbol-badge" id="edit-position-symbol-name"></span></div>
                 <label class="modal-label" for="edit-position-quantity">Количество</label>
-                <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="edit-position-quantity" name="quantity" placeholder="Количество, шт" />
+                <!-- Числовые поля — как в добавлении позиции: текст + запятая
+                     (комментарий там), санитайзер js/portfolio.js -->
+                <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="edit-position-quantity" name="quantity"
+                       placeholder="Количество, шт"
+                       pattern="[0-9]+([.,][0-9]+)?"
+                       title="Целое или дробное число: дробная часть — через запятую (например, 2,5)" />
                 <label class="modal-label" for="edit-position-avg-price">Средняя цена входа</label>
-                <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="edit-position-avg-price" name="avg_price" placeholder="Например, 250.5" />
+                <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="edit-position-avg-price" name="avg_price"
+                       placeholder="Например, 250,5"
+                       pattern="[0-9]+([.,][0-9]+)?"
+                       title="Целое или дробное число: дробная часть — через запятую (например, 250,5). Точка заменяется на запятую" />
                 <label class="modal-label" for="edit-position-sector">Сектор</label>
                 <select class="modal-input" id="edit-position-sector" style="cursor: pointer;">
                     <option value="Не указан">Не указан</option>
@@ -1358,9 +1380,17 @@
         </div>
         <input type="hidden" id="deal-side" value="buy" />
         <label class="alert-field-label" for="deal-quantity">Количество</label>
-        <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="deal-quantity" placeholder="Количество, шт (например, 10)" />
+        <!-- Числовые поля — как в добавлении позиции (index.html выше):
+             текст + запятая, санитайзер js/portfolio.js -->
+        <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="deal-quantity"
+               placeholder="Количество, шт (например, 10)"
+               pattern="[0-9]+([.,][0-9]+)?"
+               title="Целое или дробное число: дробная часть — через запятую (например, 2,5)" />
         <label class="alert-field-label" for="deal-price">Цена сделки</label>
-        <input type="number" inputmode="decimal" step="any" min="0.000001" required class="modal-input" id="deal-price" placeholder="Цена сделки (например, 250.5)" />
+        <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="deal-price"
+               placeholder="Цена сделки (например, 250,5)"
+               pattern="[0-9]+([.,][0-9]+)?"
+               title="Целое или дробное число: дробная часть — через запятую (например, 250,5). Точка заменяется на запятую" />
         <label class="alert-field-label" for="deal-date">Дата сделки</label>
         <input type="date" class="modal-input" id="deal-date" required />
         <div class="alert-error" id="deals-error" style="display: none;"></div>

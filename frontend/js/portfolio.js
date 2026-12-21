@@ -39,6 +39,76 @@ if (PORTFOLIO_MOBILE_MQL) {
   }
 }
 
+// === ФОРМАТЫ ЧИСЕЛ (единые с таблицей watchlist) ===
+// trimTrailingZeros/autoPriceDecimals живут в ui.js (подключён раньше);
+// в node:vm-тестах стабятся вместе с formatPriceAuto.
+
+// Количество в ru-формате без хвостовых нулей: 230 → «230», 2,5 → «2,5»,
+// 0,0001 → «0,0001» (шаг «any» у поля — дробные лоты крипты). Раньше было
+// quantity.toFixed(2): в одной строке с ценами «42,415 ₽» стояло «230.00»
+// с точкой, а целым лотам приписывались лишние «,00»
+function formatQuantity(q) {
+  const n = Number(q);
+  if (!Number.isFinite(n)) return '—';
+  return window.trimTrailingZeros(n.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 6 }));
+}
+
+// Проценты в ru-формате («-5,53»): toFixed(2) печатал точку — «-5.53%»
+// рядом с ценами через запятую. Нулевому значению хвостовые нули оставляем:
+// голое «+0%» читается хуже (как в formatChange ui.js)
+function formatPctRu(num) {
+  const n = Number(num);
+  if (!Number.isFinite(n)) return '—';
+  const fixed = n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return n === 0 ? fixed : window.trimTrailingZeros(fixed);
+}
+
+// Класс и знак P&L по значению: рост зелёным, падение красным, ноль —
+// нейтральным без знака «+» (ноль — не прибыль: прежде «+0 ₽» горело
+// зелёным, как у позиций без движения цены)
+function pnlClassOf(pnl) {
+  return pnl > 0 ? 'text-green' : pnl < 0 ? 'text-red' : 'text-muted';
+}
+function pnlSignOf(pnl) {
+  return pnl > 0 ? '+' : '';
+}
+
+// === ЧИСЛОВЫЕ ПОЛЯ МОДАЛОК: ЗАПЯТАЯ КАК РАЗДЕЛИТЕЛЬ ===
+// Поля количества/цен в модалках портфеля — текстовые с inputmode="decimal"
+// (index.html, input[data-decimal]): type="number" принимает разделитель по
+// локали браузера, и у en-браузера запятую не ввести вовсе. Санитайзер на
+// вводе оставляет цифры и одну запятую (точку заменяет на запятую), native
+// pattern подстраховывает на сабмите, parseDecimalField даёт число.
+
+// «230.30», «230,30», «2 30» → «230,30»; «12,3,4» → «12,34»; мусор — долой
+function sanitizeDecimalInput(raw) {
+  let s = String(raw || '').replace(/\./g, ',').replace(/[^\d,]/g, '');
+  const first = s.indexOf(',');
+  if (first !== -1) s = s.slice(0, first + 1) + s.slice(first + 1).replace(/,/g, '');
+  return s;
+}
+
+// Значение поля → число для арифметики: в полях запятая, parseFloat
+// понимает только точку (230,30 без замены тихо давал бы «230»)
+function parseDecimalField(raw) {
+  const n = parseFloat(String(raw || '').replace(',', '.'));
+  return Number.isFinite(n) ? n : NaN;
+}
+
+// Привязка санитайзера к полям — один раз при загрузке скрипта (поля в
+// статичном HTML, defer). Живой ввод проверяем на 'input': кривые символы
+// не успевают «прожить» в поле даже до сабмита
+function initDecimalInputs() {
+  document.querySelectorAll('input[data-decimal]').forEach(inp => {
+    if (inp.dataset.decimalWired) return;
+    inp.dataset.decimalWired = '1';
+    inp.addEventListener('input', () => {
+      const clean = sanitizeDecimalInput(inp.value);
+      if (clean !== inp.value) inp.value = clean;
+    });
+  });
+}
+
 window.setChartMode = function(mode) {
   currentChartMode = mode;
 
@@ -48,13 +118,61 @@ window.setChartMode = function(mode) {
   if (btnTicker) btnTicker.classList.toggle('active', mode !== 'sector');
   if (btnSector) btnSector.classList.toggle('active', mode === 'sector');
 
+  // Кнопка автозаполнения секторов — только в режиме «По секторам»
+  updateFillSectorsButton();
+
   if (window.lastPortfolioData && window.lastPortfolioData.positions) {
     renderPieChart(window.lastPortfolioData.positions);
   }
 };
 
-// Загрузка данных портфеля
-window.loadPortfolio = async function() {
+// === АВТОЗАПОЛНЕНИЕ СЕКТОРОВ (режим «По секторам») ===
+// Сектор вводится вручную и по факту никто его не вводит — режим показывал
+// один сплошной «Не указан». Бэкенд (/api/portfolio/fill-sectors) проставляет
+// секторы из справочника отчётности (банки/биржи — финансовый сектор,
+// нефтегаз — энергетика, софт/платформы — ИТ…); тикеры вне справочника
+// остаются «Не указан». Кнопка видна в режиме «По секторам», пока есть
+// незаполненные позиции.
+
+function updateFillSectorsButton() {
+  const btn = document.getElementById('fill-sectors-btn');
+  if (!btn) return;
+  const positions = (window.lastPortfolioData || {}).positions || [];
+  const hasUnspecified = positions.some(p => !p.sector || p.sector === 'Не указан');
+  btn.hidden = !(currentChartMode === 'sector' && hasUnspecified);
+}
+
+window.fillSectors = async function() {
+  try {
+    const res = await window.fetchWithTimeout(API_BASE + '/api/portfolio/fill-sectors', { method: 'POST' }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    const data = await res.json();
+    const updated = Array.isArray(data.updated) ? data.updated : [];
+    const missed = Array.isArray(data.missed) ? data.missed : [];
+    if (updated.length) {
+      await loadPortfolio();
+      log(`Секторы заполнены из справочника: ${updated.map(u => u.symbol).join(', ')}`, 'success');
+    }
+    if (missed.length) {
+      log(`Справочник не знает сектора: ${missed.join(', ')} — укажите вручную`, 'info');
+    }
+    if (!updated.length && !missed.length) {
+      log('Все секторы уже заполнены', 'info');
+    }
+  } catch (error) {
+    console.error('Ошибка заполнения секторов:', error);
+    log('Не удалось заполнить секторы: ' + error.message, 'error');
+  }
+};
+
+// Загрузка данных портфеля. opts.silent — тихий тик авт refresh
+// (refreshPortfolioLive): при сбое сети таблица не затирается «Ошибкой
+// загрузки данных» — на экране остаются последние успешные данные
+window.loadPortfolio = async function(opts) {
+  const silent = !!(opts && opts.silent);
   try {
     const response = await window.fetchWithTimeout(API_BASE + '/api/portfolio', {}, 30000);
     if (!response.ok) throw new Error('Failed to load portfolio');
@@ -66,9 +184,21 @@ window.loadPortfolio = async function() {
     renderPortfolioCharts(data);
   } catch (error) {
     console.error('Ошибка загрузки портфеля:', error);
+    if (silent) return;
     document.getElementById('portfolio-tbody').innerHTML =
       '<tr><td colspan="9" class="empty-state">Ошибка загрузки данных</td></tr>';
   }
+};
+
+// Тихий тик авт refresh — ветка общего таймера цен (main.js, startAutoRefresh;
+// тот же интервал, что у watchlist, по умолчанию 15 с). Работает только пока
+// открыт раздел портфеля; ввод пользователя не прерывается (фокус-гвардия
+// в main.js). Данные на экране всегда «живые», без кнопки «Обновить»
+window.refreshPortfolioLive = function() {
+  const page = document.getElementById('portfolio-page');
+  if (!page || !page.classList.contains('active')) return;
+  if (!window.lastPortfolioData) return; // первая загрузка — не тихая, она уже идёт
+  return loadPortfolio({ silent: true });
 };
 
 // === СВЯЗЬ ПОРТФЕЛЯ С АЛЕРТАМИ (таблица price_alerts связана по symbol) ===
@@ -280,6 +410,7 @@ function initPortfolioSortControls(sortSelect) {
   syncPortfolioSortControls();
 }
 initPortfolioTableSort();
+initDecimalInputs();
 
 // Отрисовка таблицы позиций
 function renderPortfolio(data) {
@@ -291,8 +422,8 @@ function renderPortfolio(data) {
   }
 
   tbody.innerHTML = sortPortfolioPositions(data.positions).map(pos => {
-    const pnlClass = pos.pnl >= 0 ? 'text-green' : 'text-red';
-    const pnlSign = pos.pnl >= 0 ? '+' : '';
+    const pnlClass = pnlClassOf(pos.pnl);
+    const pnlSign = pnlSignOf(pos.pnl);
 
     // === ЛОГИКА ДЛЯ ЛОГОТИПА (как в watchlist) ===
     const parts = pos.symbol.split(':');
@@ -315,15 +446,17 @@ function renderPortfolio(data) {
             <strong>${baseTicker}</strong>
           </div>
         </td>
-        <td class="pos-qty" data-label="Кол-во">${pos.quantity.toFixed(2)}</td>
+        <td class="pos-qty" data-label="Кол-во">${formatQuantity(pos.quantity)}</td>
         <!-- Цены входа/текущая — с адаптивной точностью (formatPriceAuto):
              дешёвая крипта при .toFixed(2) показывалась «0,00 ₽» -->
         <td class="pos-avg" data-label="Средняя"><strong>${formatPriceAuto(pos.avg_price)} ₽</strong></td>
         <td class="pos-price" data-label="Текущая">${formatPriceAuto(pos.current_price)} ₽</td>
         <td class="pos-value" data-label="Стоимость">${formatPriceAuto(pos.quantity * pos.current_price)} ₽</td>
-        <td class="pos-weight" data-label="Доля">${pos.weight_pct != null ? pos.weight_pct.toFixed(2) : '0.00'}%</td>
+        <!-- Вес без данных — «—», не «0,00%»: ноль здесь означал бы «позиция
+             ничего не весит», а не «цена не подтянулась» -->
+        <td class="pos-weight" data-label="Доля">${pos.weight_pct != null ? formatPctRu(pos.weight_pct) : '—'}%</td>
         <td class="pos-pnl ${pnlClass}"><span class="visually-hidden">Прибыль/убыток: </span>${pnlSign}${formatPriceAuto(pos.pnl)} ₽</td>
-        <td class="pos-pnl-pct ${pnlClass}"><span class="visually-hidden">Прибыль/убыток, %: </span>${pnlSign}${pos.pnl_pct.toFixed(2)}%</td>
+        <td class="pos-pnl-pct ${pnlClass}"><span class="visually-hidden">Прибыль/убыток, %: </span>${pnlSign}${formatPctRu(pos.pnl_pct)}%</td>
         <td class="pos-actions">
           <button class="btn-icon deals" onclick="openDealsModal('${pos.symbol}')" title="История сделок">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -350,20 +483,23 @@ function renderPortfolio(data) {
   }).join('');
 }
 
-// Обновление сводной статистики
+// Обновление сводной статистики. Форматы — те же, что в таблице позиций:
+// formatPriceAuto для рублей («69 627,02 ₽» вместо «69627.02 ₽»),
+// formatPctRu для процентов; нулевой P&L — нейтральным без знака
 function updatePortfolioSummary(data) {
-  document.getElementById('total-value').textContent = `${data.total_value.toFixed(2)} ₽`;
-  document.getElementById('total-invested').textContent = `${data.total_invested.toFixed(2)} ₽`;
+  document.getElementById('total-value').textContent = `${formatPriceAuto(data.total_value)} ₽`;
+  document.getElementById('total-invested').textContent = `${formatPriceAuto(data.total_invested)} ₽`;
 
   const pnlEl = document.getElementById('total-pnl');
   const pnlPctEl = document.getElementById('total-pnl-pct');
 
-  const pnlSign = data.total_pnl >= 0 ? '+' : '';
-  pnlEl.textContent = `${pnlSign}${data.total_pnl.toFixed(2)} ₽`;
-  pnlEl.className = `value ${data.total_pnl >= 0 ? 'text-green' : 'text-red'}`;
+  const pnlSign = pnlSignOf(data.total_pnl);
+  const pnlClass = pnlClassOf(data.total_pnl);
+  pnlEl.textContent = `${pnlSign}${formatPriceAuto(data.total_pnl)} ₽`;
+  pnlEl.className = `value ${pnlClass}`;
 
-  pnlPctEl.textContent = `${pnlSign}${data.total_pnl_pct.toFixed(2)}%`;
-  pnlPctEl.className = `sub-value ${data.total_pnl >= 0 ? 'text-green' : 'text-red'}`;
+  pnlPctEl.textContent = `${pnlSign}${formatPctRu(data.total_pnl_pct)}%`;
+  pnlPctEl.className = `sub-value ${pnlClass}`;
 
   document.getElementById('total-positions').textContent = data.positions.length;
 }
@@ -379,6 +515,9 @@ function renderPortfolioCharts(data) {
   }
   renderPieChart(data.positions);
   renderBarChart(data.positions);
+  // Видимость кнопки автозаполнения секторов зависит от свежих данных
+  // (позиции с «Не указан») — режим мог смениться, пока данные грузились
+  updateFillSectorsButton();
 }
 
 // Смена темы: пересобрать диаграммы с палитрой новой темы
@@ -406,13 +545,28 @@ function chartTheme() {
   };
 }
 
+// Цвет сегмента диаграммы — детерминированно из подписи (тикер или сектор):
+// hash → оттенок с шагом «золотого сечения». Фиксированная палитра из 11
+// цветов закольцевалась на 12+ сегментах (X5 и TRNFP получали один синий);
+// хэш различает любое число позиций, соседние тикеры дают далёкие оттенки.
+// Насыщенность/светлота фиксированы — цвет одинаково читается в тёмной и
+// светлой теме и стабилен между рендерами (тикер всегда одного цвета)
+function segmentColor(label) {
+  const s = String(label || '');
+  let hash = 0;
+  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
+  // Подмешиваем старшие биты: короткие тикеры без перемешивания сгущаются
+  // у соседних оттенков (X5/SNGSP получали почти один зелёный)
+  hash ^= hash >>> 15;
+  hash = Math.imul(hash, 2246822519) >>> 0;
+  hash ^= hash >>> 13;
+  const hue = (hash * 137.508) % 360;
+  return `hsl(${hue.toFixed(1)}, 62%, 52%)`;
+}
+
 // Круговая диаграмма распределения
 function renderPieChart(positions) {
   const ctx = document.getElementById('portfolio-pie-chart').getContext('2d');
-
-  if (portfolioPieChart) {
-    portfolioPieChart.destroy();
-  }
 
   let labels = [];
   let values = [];
@@ -423,25 +577,15 @@ function renderPieChart(positions) {
       // Явно проверяем, что сектор существует и не является пустой строкой
       const sec = (pos.sector && pos.sector.trim() !== "") ? pos.sector.trim() : "Не указан";
       const val = (pos.quantity || 0) * (pos.current_price || 0);
-
-      console.log(`   ➕ Обработка: Тикер ${pos.symbol}, Сектор: "${sec}", Стоимость: ${val}`);
-
       sectorMap[sec] = (sectorMap[sec] || 0) + val;
     });
 
     labels = Object.keys(sectorMap);
     values = Object.values(sectorMap);
-
-    console.log("🗂️ Итоговая группировка по секторам:", sectorMap);
     } else {
         labels = positions.map(p => p.symbol.includes(':') ? p.symbol.split(':')[1] : p.symbol);
         values = positions.map(p => (p.quantity || 0) * (p.current_price || 0));
       }
-
-  const colors = [
-    '#2962ff', '#26a69a', '#ffca28', '#ef5350', '#ab47bc',
-    '#ff7043', '#5c6bc0', '#29b6f6', '#66bb6a', '#ffa726', '#787b86'
-  ];
 
   const th = chartTheme();
   // Телефон (≤768px): легенда справа на узком холсте съедает больше половины
@@ -449,13 +593,13 @@ function renderPieChart(positions) {
   // (в строку помещается больше тикеров). Пропорции кольца не трогаем:
   // дефолтный кут-аут и так даёт толстое кольцо, которое легче тапать
   const mobile = isPortfolioMobile();
-  portfolioPieChart = new Chart(ctx, {
+  const config = {
     type: 'doughnut',
     data: {
       labels: labels,
       datasets: [{
         data: values,
-        backgroundColor: colors,
+        backgroundColor: labels.map(segmentColor),
         borderColor: th.surface,
         borderWidth: 2
       }]
@@ -490,7 +634,23 @@ function renderPieChart(positions) {
         }
       }
     }
-  });
+  };
+
+  // Те же подписи на том же брейкпоинте (тик авт refresh, смена темы) —
+  // пересобираем молча (animation: false): иначе каждые 15 с проигрывалась
+  // бы вступительная анимация и кольцо «дёргалось». Смена режима
+  // (тикеры/секторы) или брейкпоинта — новый ключ, пересборка с анимацией.
+  // Подменять chart.options на живом экземпляре ради update-in-place
+  // нельзя: Chart.js при update() перебинчивает слушатели холста и падает
+  // на полузакрытом состоянии — остаётся официальный destroy + new Chart
+  const reuseKey = JSON.stringify([labels, mobile]);
+  const quiet = !!(portfolioPieChart && portfolioPieChart.__reuseKey === reuseKey);
+  if (portfolioPieChart) {
+    portfolioPieChart.destroy();
+  }
+  if (quiet) config.options.animation = false;
+  portfolioPieChart = new Chart(ctx, config);
+  portfolioPieChart.__reuseKey = reuseKey;
 }
 
 // Столбчатая диаграмма P&L
@@ -507,7 +667,8 @@ function renderBarChart(positions) {
 
   // === ЭТА СТРОКА ОБЯЗАТЕЛЬНА: определяем цвета до их использования ===
   const th = chartTheme();
-  const colors = pnlValues.map(pnl => pnl >= 0 ? th.success : th.danger);
+  // Ноль — не прибыль и не убыток: нейтральный серый вместо зелёного
+  const colors = pnlValues.map(pnl => pnl > 0 ? th.success : pnl < 0 ? th.danger : th.muted);
 
   // Телефон (≤768px): вертикальные столбцы уже при 8–10 позициях превращаются
   // в «забор» — Chart.js прореживает подписи оси X, и непонятно, где чей
@@ -522,7 +683,7 @@ function renderBarChart(positions) {
     barWrapper.style.height = mobile ? `${mobileBarChartHeight(positions.length)}px` : '';
   }
 
-  portfolioBarChart = new Chart(ctx, {
+  const config = {
     type: 'bar',
     data: {
       labels: labels,
@@ -544,12 +705,9 @@ function renderBarChart(positions) {
       // столбец длиной в пару пикселей — иначе его не выбрать)
       ...(mobile ? { indexAxis: 'y', interaction: { mode: 'index', intersect: false } } : {}),
       plugins: {
-        legend: {
-          // Одиночная легенда «P&L (₽)» дублирует заголовок карточки — на
-          // телефоне убираем: высота экрана дороже
-          ...(mobile ? { display: false } : {}),
-          labels: { color: th.text }
-        },
+        // Легенда «P&L (₽)» дублирует заголовок карточки на всех брейкпоинтах —
+        // скрыта (на мобильном так и было: высота экрана дороже)
+        legend: { display: false },
         tooltip: {
           backgroundColor: th.surface,
           titleColor: th.text,
@@ -561,7 +719,7 @@ function renderBarChart(positions) {
               // Положенная набок диаграмма (indexAxis 'y') несёт значение
               // в parsed.x, а не в parsed.y
               const value = mobile ? context.parsed.x : context.parsed.y;
-              const sign = value >= 0 ? '+' : '';
+              const sign = value > 0 ? '+' : '';
               return `${sign}${value.toFixed(2)} ₽`;
             }
           }
@@ -589,7 +747,19 @@ function renderBarChart(positions) {
         }
       }
     }
-  });
+  };
+
+  // Тот же quiet-паттерн, что у круговой (см. renderPieChart): тик авт
+  // refresh и смена темы пересобирают диаграмму без анимации, смена
+  // брейкпоинта — с анимацией (опции осей/indexAxis другие)
+  const reuseKey = JSON.stringify([labels, mobile]);
+  const quiet = !!(portfolioBarChart && portfolioBarChart.__reuseKey === reuseKey);
+  if (portfolioBarChart) {
+    portfolioBarChart.destroy();
+  }
+  if (quiet) config.options.animation = false;
+  portfolioBarChart = new Chart(ctx, config);
+  portfolioBarChart.__reuseKey = reuseKey;
 }
 
 // Высота горизонтальной диаграммы P&L (мобильный слой): 30px на позицию +
@@ -648,8 +818,8 @@ window.closeAddPositionModal = function() {
 
 window.savePosition = async function() {
   const symbol = document.getElementById('position-symbol').value.replace(/\s+/g, '').toUpperCase();
-  const quantity = parseFloat(document.getElementById('position-quantity').value);
-  const avgPrice = parseFloat(document.getElementById('position-avg-price').value);
+  const quantity = parseDecimalField(document.getElementById('position-quantity').value);
+  const avgPrice = parseDecimalField(document.getElementById('position-avg-price').value);
   const sector = document.getElementById('position-sector').value;
 
   if (!symbol || isNaN(quantity) || isNaN(avgPrice) || quantity <= 0 || avgPrice <= 0) {
@@ -694,13 +864,14 @@ window.openEditPositionModal = function(symbol) {
   }
   editModalSymbol = symbol;
   document.getElementById('edit-position-symbol-name').textContent = symbol;
-  document.getElementById('edit-position-quantity').value = pos.quantity;
+  // В полях — запятая как разделитель (как вводит пользователь): «2423,71»
+  document.getElementById('edit-position-quantity').value = sanitizeDecimalInput(pos.quantity);
   // Средняя цена — из усреднения сделок, с «хвостом» вещественного деления
-  // (2423.7142857143): в поле показываем 2 знака после точки без хвостовых
-  // нулей (2423.71; 2423.00002 → 2423)
+  // (2423.7142857143): в поле показываем 2 знака после запятой без хвостовых
+  // нулей (2423,71; 2423.00002 → 2423)
   const avgPriceNum = Number(pos.avg_price);
   document.getElementById('edit-position-avg-price').value =
-    Number.isFinite(avgPriceNum) ? String(parseFloat(avgPriceNum.toFixed(2))) : pos.avg_price;
+    Number.isFinite(avgPriceNum) ? sanitizeDecimalInput(parseFloat(avgPriceNum.toFixed(2))) : sanitizeDecimalInput(pos.avg_price);
   // Сектор из справочника; у старых позиций он мог быть свободным текстом —
   // такой вариант добавляем в список, чтобы select не молча показывал первый
   const sectorSelect = document.getElementById('edit-position-sector');
@@ -722,8 +893,8 @@ window.closeEditPositionModal = function() {
 window.savePositionEdit = async function() {
   if (!editModalSymbol) return;
   const symbol = editModalSymbol;
-  const quantity = parseFloat(document.getElementById('edit-position-quantity').value);
-  const avgPrice = parseFloat(document.getElementById('edit-position-avg-price').value);
+  const quantity = parseDecimalField(document.getElementById('edit-position-quantity').value);
+  const avgPrice = parseDecimalField(document.getElementById('edit-position-avg-price').value);
   const sector = document.getElementById('edit-position-sector').value;
 
   if (isNaN(quantity) || quantity <= 0) {
@@ -785,11 +956,9 @@ window.deletePosition = async function(symbol) {
   }
 };
 
-// Обновление портфеля
-window.refreshPortfolio = async function() {
-  await loadPortfolio();
-  log('Портфель обновлен', 'success');
-};
+// Кнопка «Обновить» убрана (index.html): цены обновляет авт refresh
+// refreshPortfolioLive. Полное перечитывание loadPortfolio остаётся
+// единой точкой входа для изменений (сделки, правки позиции, пересчёт).
 
 // Пересборка позиций из журнала сделок (кнопка в шапке таблицы «Позиции»).
 // Лечит расхождения «позиция vs журнал» — например, задвоенный ввод истории,
@@ -971,7 +1140,7 @@ async function loadDealsList() {
     .find(p => p.symbol === dealsModalSymbol);
   if (lineEl) {
     lineEl.innerHTML = pos
-      ? `Позиция: <b>${pos.quantity} шт</b> · средняя <b>${formatPriceAuto(pos.avg_price)} ₽</b>`
+      ? `Позиция: <b>${formatQuantity(pos.quantity)} шт</b> · средняя <b>${formatPriceAuto(pos.avg_price)} ₽</b>`
       : 'Позиции нет — покупка её создаст';
   }
   try {
@@ -992,7 +1161,7 @@ async function loadDealsList() {
       return `<div class="deals-row">
         <span class="deal-pill deal-pill--${cls}">${label}</span>
         <span class="deals-date">${day}</span>
-        <span class="deals-qty">${t.quantity}шт по ${formatPriceAuto(t.price)} ₽</span>
+        <span class="deals-qty">${formatQuantity(t.quantity)}шт по ${formatPriceAuto(t.price)} ₽</span>
         <span class="deals-sum">${formatPriceAuto(t.quantity * t.price)} ₽</span>
         <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
       </div>`;
@@ -1006,8 +1175,8 @@ async function loadDealsList() {
 window.saveDeal = async function() {
   if (!dealsModalSymbol) return;
   const side = (document.getElementById('deal-side') || {}).value === 'sell' ? 'sell' : 'buy';
-  const quantity = parseFloat(document.getElementById('deal-quantity').value);
-  const price = parseFloat(document.getElementById('deal-price').value);
+  const quantity = parseDecimalField(document.getElementById('deal-quantity').value);
+  const price = parseDecimalField(document.getElementById('deal-price').value);
   const dateStr = document.getElementById('deal-date').value;
 
   if (isNaN(quantity) || quantity <= 0) return showDealsError('Введите количество — положительное число.');

@@ -579,12 +579,19 @@ window.startAutoRefresh = function() {
 
   // Real-time: цены всего активного списка забираются одним батч-запросом
   // (/api/prices/batch — на бэкенде это 1 снапшот доски ISS + батч CoinGecko).
+  // Портфель — на том же тике (js/portfolio.js, refreshPortfolioLive):
+  // /api/portfolio на бэкенде батчит те же источники, раздел обновляет цены
+  // сам, без ручного «Обновить».
   autoRefreshTimer = setInterval(() => {
-    if (sessionStorage.getItem('activePage') !== 'watchlist') return;
+    const page = sessionStorage.getItem('activePage');
     // Не рвём ввод (заметки/переименование): пока фокус в текстовом поле — пропускаем тик.
     const el = document.activeElement;
     if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
-    refreshPricesLive();
+    if (page === 'watchlist') {
+      refreshPricesLive();
+    } else if (page === 'portfolio' && typeof window.refreshPortfolioLive === 'function') {
+      window.refreshPortfolioLive();
+    }
   }, AUTO_REFRESH_INTERVAL);
 };
 

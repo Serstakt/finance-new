@@ -74,11 +74,12 @@ sandbox.lastPortfolioData = {
   total_value: 5000,
 };
 
-// --- 1) Длинный «хвост» усреднения — 2 знака после точки ---
+// --- 1) Длинный «хвост» усреднения — 2 знака после запятой ---
+// (поля модалок — текстовые с запятой как разделителем, js/portfolio.js)
 sandbox.openEditPositionModal('MOEX:SBER');
-assert(els.avgPrice.value === '2423.71',
-  `открытие модалки SBER: в поле 2423.71, пришло «${els.avgPrice.value}»`);
-assert(els.quantity.value === 7, 'количество подставляется как есть');
+assert(els.avgPrice.value === '2423,71',
+  `открытие модалки SBER: в поле 2423,71, пришло «${els.avgPrice.value}»`);
+assert(els.quantity.value === '7', 'количество подставляется как есть (строкой)');
 assert(els.sector.value === 'Финансовый сектор', 'сектор подставляется из позиции');
 
 // --- 2) Почти целое (2423.00002) — без дробной части ---
@@ -96,6 +97,18 @@ alerts.length = 0;
 sandbox.openEditPositionModal('MOEX:UNKNOWN');
 assert(alerts.length === 1 && alerts[0].includes('Позиция не найдена'),
   'несуществующий символ: alert «Позиция не найдена»');
+
+// --- 5) Санитайзер числовых полей: запятая единственная, мусора нет ---
+const sanitize = (v) => vm.runInContext('sanitizeDecimalInput', sandbox)(v);
+assert(sanitize('230.30') === '230,30', 'санитайзер: точка → запятая (230.30 → 230,30)');
+assert(sanitize('230,30') === '230,30', 'санитайзер: запятая проходит как есть');
+assert(sanitize('12,3,4') === '12,34', 'санитайзер: вторая запятая убирается');
+assert(sanitize('1 2a3') === '123', 'санитайзер: буквы/пробелы выкидываются');
+assert(sanitize('abc') === '', 'санитайзер: чистый мусор → пусто (required отсечёт)');
+const parse = (v) => vm.runInContext('parseDecimalField', sandbox)(v);
+assert(parse('230,30') === 230.3 && parse('230.30') === 230.3,
+  'парсер: запятая и точка дают одно число (иначе parseFloat срезал бы дробную часть)');
+assert(Number.isNaN(parse('abc')), 'парсер: мусор → NaN (проверка isNaN в save* отсечёт)');
 
 console.log();
 if (failures) {

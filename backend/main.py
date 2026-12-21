@@ -862,6 +862,19 @@ async def recalculate_positions_endpoint():
     return portfolio_service.recalculate_positions_from_journal()
 
 
+@app.post("/api/portfolio/fill-sectors")
+async def fill_portfolio_sectors_endpoint():
+    """Заполняет секторы «Не указан» из справочника отчётности.
+
+    Кнопка «Заполнить секторы» в шапке круговой диаграммы (режим «По
+    секторам»): report_metrics_service знает подтип бизнеса тикера
+    (банк, биржа, нефтегаз, ИТ, сырьё…) — он отображается на название
+    сектора из списка портфеля. Позиции с явно заданным сектором и тикеры
+    вне справочника не трогаются: {"updated": [...], "missed": [...]}.
+    """
+    return portfolio_service.fill_sectors_from_reference()
+
+
 @app.get("/api/portfolio-symbols")
 async def get_portfolio_symbols():
     """Символы позиций без котировок: {"symbols": [...]}.

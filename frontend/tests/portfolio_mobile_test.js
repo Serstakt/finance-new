@@ -147,6 +147,8 @@ const sandbox = {
   // Заглушки рендера строки (реальные живут в ui.js/api.js и тянут DOM);
   // '#' отличает вызов форматтера в подписях оси от «сырого» значения Chart.js
   formatPriceAuto: (v) => '#' + v,
+  // formatQuantity/formatPctRu (js/portfolio.js) срезают хвостовые нули им
+  trimTrailingZeros: (s) => s,
   buildLogoHtml: (_sym, base) => `<span>${base}</span>`,
   getComputedStyle: () => ({ fontFamily: 'Inter' }),
   Chart: FakeChart,
@@ -285,8 +287,8 @@ assert(pie.options.plugins.legend.position === 'right'
   && pie.options.cutout === undefined,
   'десктоп: круговая — легенда справа, отступ 15, пропорции дефолтные');
 assert(bar.options.indexAxis === undefined && bar.options.interaction === undefined
-  && bar.options.plugins.legend.display === undefined,
-  'десктоп: столбцы вертикальные, легенда на месте, взаимодействие дефолтное');
+  && bar.options.plugins.legend.display === false,
+  'десктоп: столбцы вертикальные, легенда скрыта (дублирует заголовок карточки), взаимодействие дефолтное');
 assert(barWrapper.style.height === '',
   'десктоп: inline-высота обёртки снята — действует CSS (.chart-wrapper)');
 assert(bar.options.scales.x.ticks.callback === undefined,
@@ -348,8 +350,8 @@ mql.matches = false;
 fireTierChange();
 [pie, bar] = lastTwoCharts();
 assert(pie.options.plugins.legend.position === 'right' && bar.options.indexAxis === undefined
-  && barWrapper.style.height === '' && bar.options.plugins.legend.display === undefined,
-  'возврат в десктоп: конфигурация диаграмм и высота обёртки как до мобильного режима');
+  && barWrapper.style.height === '' && bar.options.plugins.legend.display === false,
+  'возврат в десктоп: конфигурация диаграмм и высота обёртки как до мобильного режима (легенда скрыта на всех брейкпоинтах)');
 
 // ==========================================================================
 // 6. Без matchMedia (node:vm без заглушки — как остальные тесты портфеля)
