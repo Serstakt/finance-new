@@ -1658,6 +1658,8 @@ const ALERT_ICON_SVG = {
   trash: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/><line x1="10" x2="10" y1="11" y2="17"/><line x1="14" x2="14" y1="11" y2="17"/></svg>', // trash-2
   x: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></svg>',
   plus: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14"/><path d="M12 5v14"/></svg>',
+  // check-circle: иконка сводки «сработало за 7 дней» (renderAlertsList)
+  check: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.801 10A10 10 0 1 1 17 3.335"/><path d="m9 11 3 3L22 4"/></svg>',
 };
 
 // <span> с inline-иконкой lucide (aria-hidden: для скринридеров есть текст).
@@ -2568,6 +2570,31 @@ window.renderAlertsList = function(symbol) {
 
     listWrap.appendChild(card);
   });
+
+  // Сводка «сработало за 7 дней» — тихий итог под историей: колонка с
+  // единственным исполненным алертом не выглядит пустой, а частота
+  // срабатываний видна без чтения дат на карточках. Нет срабатываний за
+  // неделю — строки нет (пустота честнее нуля).
+  const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+  const weekAgo = Date.now() - WEEK_MS;
+  const triggeredWeek = allAlerts.filter((a) => {
+    if (a.status !== 'triggered' || !a.triggered_at) return false;
+    const t = new Date(String(a.triggered_at).trim() + 'Z').getTime();
+    return Number.isFinite(t) && t >= weekAgo;
+  }).length;
+  if (triggeredWeek > 0) {
+    const summary = document.createElement('div');
+    summary.className = 'alerts-week-summary';
+    summary.appendChild(makeAlertIcon('check', 'alerts-week-icon'));
+    const summaryText = document.createElement('span');
+    summaryText.textContent = 'Сработало за 7 дней: ';
+    summary.appendChild(summaryText);
+    const summaryCount = document.createElement('span');
+    summaryCount.className = 'alerts-week-count';
+    summaryCount.textContent = String(triggeredWeek);
+    summary.appendChild(summaryCount);
+    listWrap.appendChild(summary);
+  }
 };
 
 // Отменяет алерт на бэкенде: POST /api/alerts/{id}/cancel (статус 'cancelled',

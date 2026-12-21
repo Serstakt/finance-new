@@ -1428,6 +1428,34 @@ body {
   background: var(--al-surface-3);
 }
 
+/* Сводка «сработало за 7 дней» — тихий итог под историей: заполняет
+   пустоту колонки после единственного алерта и отвечает на вопрос
+   «как часто алерты ловят» без чтения дат на карточках. Рисует
+   ui.js (renderAlertsList), когда среди алертов тикера было срабатывание */
+.alerts-week-summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 10px 2px;
+  padding: 8px 10px;
+  background: var(--al-surface-2);
+  border: 1px dashed var(--al-surface-3);
+  border-radius: var(--al-radius-sm);
+  font-size: 12px;
+  color: var(--al-text-muted);
+}
+.alerts-week-summary .alerts-week-icon {
+  display: inline-flex;
+  color: var(--al-success);
+  flex: none;
+}
+.alerts-week-summary .alerts-week-icon svg { width: 14px; height: 14px; fill: none; stroke: currentColor; }
+.alerts-week-summary .alerts-week-count {
+  font-weight: 700;
+  color: var(--al-text);
+  font-variant-numeric: tabular-nums;
+}
+
 /* Карточка алерта */
 .alert-card {
   background: var(--al-surface-2);
@@ -1770,24 +1798,22 @@ a.news-link { text-decoration: none; -webkit-tap-highlight-color: transparent; }
   cursor: pointer; font-size: 11px; transition: all 0.2s;
 }
 #io-panel > button:not(.admin-trigger):hover { color: var(--text); border-color: var(--muted); }
+/* «Chart» и «News» — внешние ссылки, но не действия уровня «сохранить»:
+   сплошной синий градиент выбивался из quiet-языка интерфейса (soft-accent
+   везде, кроме этих двух кнопок) и требовал каскада !important. Теперь все
+   три кнопки панели — одинаковые тихие кнопки (стиль выше). */
 
-#open-tv-btn, #open-news-btn {
-  background: linear-gradient(135deg, var(--accent) 0%, var(--accent-hover) 100%) !important;
-  color: #fff !important; border: none !important; box-shadow: 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent);
-  transition: all 0.2s ease !important; font-weight: 600;
-}
-#open-tv-btn:hover, #open-news-btn:hover {
-  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 40%, transparent);
-  background: linear-gradient(135deg, #3b7bff 0%, var(--accent) 100%) !important;
-}
-#open-tv-btn:active, #open-news-btn:active { transform: scale(0.98); box-shadow: 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent); }
-
+/* Меню «Настройки» открывается КЛИКОМ по триггеру (класс .open ставит
+   js/main.js, initAdminMenu): hover-открытие было недоступно с клавиатуры
+   и на таче. aria-expanded на триггере ведёт тот же обработчик */
 .admin-dropdown { position: relative; flex: 1; min-width: 70px; }
 .admin-trigger {
   width: 100%; background: var(--surface-2); color: var(--muted); border: 1px solid var(--surface-3);
   padding: 5px; border-radius: var(--radius-xs); cursor: pointer; font-size: 11px; transition: all 0.2s;
 }
 .admin-trigger:hover { color: var(--text); border-color: var(--muted); background: var(--surface-3); }
+.admin-trigger:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.admin-trigger[aria-expanded='true'] { color: var(--text); border-color: var(--muted); background: var(--surface-3); }
 .admin-menu {
   position: absolute; bottom: 100%; left: 0; width: 100%; background: var(--surface);
   border: 1px solid var(--surface-3); border-radius: var(--radius-xs); padding: 4px; display: flex;
@@ -1795,7 +1821,7 @@ a.news-link { text-decoration: none; -webkit-tap-highlight-color: transparent; }
   transform: translateY(10px); transition: all 0.2s ease; z-index: 100;
   margin-bottom: 4px; box-shadow: var(--shadow-2);
 }
-.admin-dropdown:hover .admin-menu { opacity: 1; visibility: visible; transform: translateY(0); }
+.admin-dropdown.open .admin-menu { opacity: 1; visibility: visible; transform: translateY(0); }
 .admin-menu button {
   background: transparent; color: var(--text); border: none; padding: 6px 10px;
   text-align: left; cursor: pointer; border-radius: var(--radius-xs); font-size: 11px; transition: background 0.15s;
@@ -2693,6 +2719,13 @@ dialog.modal-overlay::backdrop {
   scrollbar-width: thin;
 }
 
+/* Центрирование инструментов по вертикали (как в TradingView), но без
+   justify-content: center — при переполнении (низкие экраны, прокрутка)
+   центр обрезал бы верхние кнопки. Авто-отступы первой и последней кнопки
+   дают центр на коротком содержимом и схлопываются в 0 при переполнении */
+.tc-draw-toolbar > button:first-child { margin-top: auto; }
+.tc-draw-toolbar > button:last-child { margin-bottom: auto; }
+
 .tc-draw-toolbar button {
   width: 34px;
   height: 34px;
@@ -2736,6 +2769,53 @@ dialog.modal-overlay::backdrop {
   flex-shrink: 0;
   background: var(--surface-2);
   margin: 4px 0;
+}
+
+/* Пилюля активного инструмента разметки (верхний центр холста, как
+   индикатор режима в редакторах): имя инструмента + «Esc — отмена».
+   Показывает watchlist_chart.js (setToolActive/clearToolActive), пока
+   инструмент ждёт клики по графику; подсказки каждого шага по-прежнему
+   идут в статус-строку (setStatus) */
+.tc-draw-hint {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100% - 90px);
+  padding: 4px 10px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--surface-2) 92%, transparent);
+  border: 1px solid var(--surface-3);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-2);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  box-shadow: var(--shadow-1);
+}
+.tc-draw-hint::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.tc-draw-hint[hidden] { display: none; }
+.tc-draw-hint kbd {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  border: 1px solid var(--surface-3);
+  border-radius: var(--radius-xs);
+  padding: 1px 5px;
 }
 
 .tc-chart-main {
@@ -2877,10 +2957,15 @@ dialog.modal-overlay::backdrop {
 /* Undo/redo разметки (стрелки как в TradingView): пара кнопок в шапке
    рядом с типом графика; стиль — как панель разметки: прозрачные кнопки
    с ховером, на пустом стеке — приглушены */
+/* Undo/redo разметки — прямой ребёнок .tc-symbol-header (не внутри
+   .tc-controls): прижат к правому краю шапки, как undo в TradingView.
+   Смена инструмента и undo/redo — разные группы действий: undo стоит
+   рядом со статусом биржи, а не между типом графика и «Индикаторами» */
 .tc-undo-group {
   display: flex;
   gap: 2px;
 }
+.tc-symbol-header > .tc-undo-group { margin-left: auto; }
 
 .tc-undo-group button {
   width: 28px;
@@ -2991,7 +3076,10 @@ dialog.modal-overlay::backdrop {
 .tc-chart-area.tv-mode #tc-legend,
 .tc-chart-area.tv-mode #tc-ind-legends,
 .tc-chart-area.tv-mode #tc-axis-price-tag,
-.tc-chart-area.tv-mode #tc-scale-dropdown,
+/* Угловой кластер целиком (снимок/fullscreen/шкала): у виджета свои
+   тулбары, снимок PNG собирает canvas'ы только холста KLineChart */
+.tc-chart-area.tv-mode #tc-corner-panel,
+.tc-chart-area.tv-mode #tc-draw-hint,
 .tc-chart-area.tv-mode #tc-draw-settings,
 .tc-chart-area.tv-mode #tc-type-dropdown,
 .tc-chart-area.tv-mode #tc-undo-group,
@@ -3601,11 +3689,65 @@ dialog.modal-overlay::backdrop {
 /* Настройки шкалы цены — кнопка-шестерёнка с дропдауном у правого края
    холста (авто/log/% переехали сюда из столбика кнопок, которые закрывали
    значения оси цены). Прижата к нижнему краю, меню открывается вверх */
-.tc-scale-dropdown {
+/* Угловой кластер холста (как правый нижний угол TradingView): снимок PNG,
+   «во весь экран» и настройки шкалы цены одним столбиком у правого края.
+   Позиционирование тут, а не у .tc-scale-dropdown: шестерёнка — третий
+   элемент кластера (сама .tc-scale-dropdown внутри статична) */
+.tc-corner-panel {
   position: absolute;
   right: 8px;
   bottom: 8px;
   z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+
+.tc-corner-btn {
+  width: 24px;
+  height: 22px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--surface-2) 90%, transparent);
+  border: 1px solid var(--surface-3);
+  border-radius: var(--radius-xs);
+  color: var(--text);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+
+.tc-corner-btn svg {
+  width: 13px;
+  height: 13px;
+  display: block;
+  pointer-events: none;
+}
+
+.tc-corner-btn:hover,
+.tc-corner-btn.active {
+  border-color: var(--surface-3);
+  background: var(--surface-3);
+}
+
+/* Режим «во весь экран» на кнопке — подсветка акцентом (состояние, а не
+   hover): рамка и иконка читаются и в тёмной, и в светлой теме */
+.tc-corner-btn.active {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--surface-3));
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* Полноэкранный режим #wl-chart-area (Fullscreen API, кнопка кластера):
+   фон — палитра темы, иначе браузер рисует чёрный по умолчанию */
+.tc-chart-area:fullscreen {
+  background: var(--bg);
+}
+
+.tc-scale-dropdown {
+  position: static; /* внутри .tc-corner-panel — позиционирует кластер */
 }
 
 .tc-scale-btn {
@@ -3643,7 +3785,9 @@ dialog.modal-overlay::backdrop {
   bottom: calc(100% + 6px);
   right: 0;
   z-index: 60;
-  min-width: 190px;
+  /* 215px: «Логарифмическая шкала» с галочкой активного пункта помещается
+     на одной строке (190px — текст переносился на две) */
+  min-width: 215px;
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--surface-2);
@@ -5232,8 +5376,11 @@ dialog.modal-overlay::backdrop {
 /* Чип прижат к правому краю шапки графика (та же строка, что тикер/ТФ/
    «Индикаторы»/«Сравнить»; при узкой панели переносится flex-wrap'ом
    шапки целиком) */
+/* Чип стоит у правого края шапки графика сразу после undo/redo (правый
+   край занимает .tc-undo-group c margin-left:auto — авто-отступ чипа
+   убран, иначе два auto-отступа делят свободное место пополам) */
 .market-status--chart {
-  margin-left: auto;
+  margin-left: 0;
   padding: 3px 8px;
   font-size: 11px;
   gap: 5px;

@@ -225,8 +225,8 @@
                 <button id="open-news-btn" onclick="openSmartLabNews()">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><path d="M4 22h16a2 2 0 0 0 2-2V4a2 2 0 0 0-2-2H8a2 2 0 0 0-2 2v16a2 2 0 0 1-2 2Zm0 0a2 2 0 0 1-2-2v-9c0-1.1.9-2 2-2h2"></path><path d="M18 14h-8"></path><path d="M15 18h-5"></path><path d="M10 6h8v4h-8V6Z"></path></svg> News
                 </button>
-                <div class="admin-dropdown">
-                    <button class="admin-trigger">
+                <div class="admin-dropdown" id="admin-dropdown">
+                    <button class="admin-trigger" id="admin-trigger" aria-haspopup="menu" aria-expanded="false">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="vertical-align: middle; margin-right: 4px;"><circle cx="12" cy="12" r="3"></circle><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"></path></svg> Настройки
                     </button>
                     <div class="admin-menu">
@@ -368,23 +368,6 @@
                                 <button type="button" id="tc-type-toggle" aria-haspopup="listbox" aria-expanded="false" title="Тип графика"></button>
                                 <div class="tc-type-menu" id="tc-type-menu" role="listbox"></div>
                             </div>
-                            <!-- Undo/redo разметки (стрелки как в TradingView):
-                                 дублируют Ctrl+Z / Ctrl+Y, гаснут на пустом стеке
-                                 (js/watchlist_chart.js: syncUndoButtons) -->
-                            <div class="tc-undo-group" id="tc-undo-group">
-                                <button type="button" id="tc-undo" onclick="tcUndo()" disabled title="Отменить последнюю операцию разметки (Ctrl+Z)">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M9 14 4 9l5-5"/>
-                                        <path d="M4 9h10a5.5 5.5 0 0 1 0 11h-4"/>
-                                    </svg>
-                                </button>
-                                <button type="button" id="tc-redo" onclick="tcRedo()" disabled title="Повторить отменённую операцию разметки (Ctrl+Y)">
-                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="m15 14 5-5-5-5"/>
-                                        <path d="M20 9H10a5.5 5.5 0 0 0 0 11h4"/>
-                                    </svg>
-                                </button>
-                            </div>
                         </div>
                         <!-- Индикаторы — дропдаун с иконкой ƒx (как кнопка
                              «Индикаторы» в TradingView, текст-метка убрана).
@@ -460,6 +443,27 @@
                             </svg>
                             <span>TradingView</span>
                         </button>
+                        <!-- Undo/redo разметки (стрелки как в TradingView):
+                             дублируют Ctrl+Z / Ctrl+Y, гаснут на пустом стеке
+                             (js/watchlist_chart.js: syncUndoButtons). Стоят у
+                             ПРАВОГО края шапки (перед статусом биржи), как
+                             undo в TradingView: undo/redo — работа с историей,
+                             а не выбор инструмента, рядом с типом графика им
+                             не место -->
+                        <div class="tc-undo-group" id="tc-undo-group">
+                            <button type="button" id="tc-undo" onclick="tcUndo()" disabled title="Отменить последнюю операцию разметки (Ctrl+Z)">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M9 14 4 9l5-5"/>
+                                    <path d="M4 9h10a5.5 5.5 0 0 1 0 11h-4"/>
+                                </svg>
+                            </button>
+                            <button type="button" id="tc-redo" onclick="tcRedo()" disabled title="Повторить отменённую операцию разметки (Ctrl+Y)">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="m15 14 5-5-5-5"/>
+                                    <path d="M20 9H10a5.5 5.5 0 0 0 0 11h4"/>
+                                </svg>
+                            </button>
+                        </div>
                         <!-- Статус биржи выбранного тикера — правый угол шапки
                              графика, рядом с ТФ/индикаторами/«Сравнить».
                              Единственный экземпляр индикатора (js/market_status.js):
@@ -512,6 +516,12 @@
                              холста (как сообщения в TradingView), высоты макета
                              не занимает (js/watchlist_chart.js setStatus) -->
                         <div class="wl-chart-status" id="watchlist-chart-status"></div>
+                        <!-- Пилюля активного инструмента разметки: имя +
+                             «Esc — отмена», пока инструмент ждёт клики по
+                             графику. Показ/скрытие — js/watchlist_chart.js
+                             (setToolActive/clearToolActive); в режиме виджета
+                             TradingView скрыта вместе с тулбаром разметки -->
+                        <div class="tc-draw-hint" id="tc-draw-hint" hidden></div>
                         <!-- Легенда OHLCV как в TradingView: имя инструмента
                              (name из candles-ответа бэкенда, applySymbolName),
                              следом подписи Откр/Макс/Мин/Закр и изменение к
@@ -559,7 +569,31 @@
                             <span class="tc-axis-price" id="tc-sym-price"></span>
                             <span class="tc-sym-countdown" id="tc-sym-countdown"></span>
                         </div>
-                        <!-- Настройки шкалы цены — кнопка-шестерёнка с
+                        <!-- Угловой кластер холста (как правый нижний угол
+                             TradingView): снимок PNG, «во весь экран» и
+                             настройки шкалы цены одним столбиком у правого
+                             края. Снимок собирает canvas'ы холста
+                             (js/watchlist_chart.js: takeChartSnapshot, там же
+                             был только в контекстном меню), fullscreen
+                             разворачивает #wl-chart-area (Fullscreen API).
+                             В режиме виджета TradingView кластер скрывается
+                             целиком (css: .tc-chart-area.tv-mode) -->
+                        <div class="tc-corner-panel" id="tc-corner-panel">
+                            <button type="button" class="tc-corner-btn" id="tc-shot-btn" title="Снимок PNG: сохранить изображение графика">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M14.5 4h-5L7.5 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3.5z"/>
+                                    <circle cx="12" cy="13" r="3"/>
+                                </svg>
+                            </button>
+                            <button type="button" class="tc-corner-btn" id="tc-fs-btn" title="Во весь экран">
+                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M8 3H5a2 2 0 0 0-2 2v3"/>
+                                    <path d="M21 8V5a2 2 0 0 0-2-2h-3"/>
+                                    <path d="M3 16v3a2 2 0 0 0 2 2h3"/>
+                                    <path d="M16 21h3a2 2 0 0 0 2-2v-3"/>
+                                </svg>
+                            </button>
+                            <!-- Настройки шкалы цены — кнопка-шестерёнка с
                              дропдауном у правого края холста: «авто»
                              (переключатель автоподгонки), log и % (режимы
                              шкалы, как в TradingView). Раньше все три кнопки
@@ -569,17 +603,18 @@
                              возвращает её (js/watchlist_chart.js:
                              buildScaleDropdown, tcAutoSizeScale,
                              tcSetScaleMode) -->
-                        <div class="tc-scale-dropdown" id="tc-scale-dropdown">
-                            <button type="button" class="tc-scale-btn" id="tc-scale-toggle" aria-haspopup="menu" aria-expanded="false" title="Настройки шкалы цены">
-                                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
-                                    <circle cx="12" cy="12" r="3"/>
-                                </svg>
-                            </button>
-                            <div class="tc-scale-menu" id="tc-scale-menu" role="menu">
-                                <button type="button" class="tc-scale-item" id="tc-scale-auto" onclick="tcAutoSizeScale()" title="Автомасштаб: включить/выключить подгонку шкалы цены по видимой области (снимается и перетаскиванием шкалы)">Автомасштаб</button>
-                                <button type="button" class="tc-scale-item" id="tc-scale-log" onclick="tcSetScaleMode('log')" title="Логарифмическая шкала">Логарифмическая шкала</button>
-                                <button type="button" class="tc-scale-item" id="tc-scale-pct" onclick="tcSetScaleMode('percentage')" title="Проценты: изменение к первой видимой свече">Проценты</button>
+                            <div class="tc-scale-dropdown" id="tc-scale-dropdown">
+                                <button type="button" class="tc-scale-btn" id="tc-scale-toggle" aria-haspopup="menu" aria-expanded="false" title="Настройки шкалы цены">
+                                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                        <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/>
+                                        <circle cx="12" cy="12" r="3"/>
+                                    </svg>
+                                </button>
+                                <div class="tc-scale-menu" id="tc-scale-menu" role="menu">
+                                    <button type="button" class="tc-scale-item" id="tc-scale-auto" onclick="tcAutoSizeScale()" title="Автомасштаб: включить/выключить подгонку шкалы цены по видимой области (снимается и перетаскиванием шкалы)">Автомасштаб</button>
+                                    <button type="button" class="tc-scale-item" id="tc-scale-log" onclick="tcSetScaleMode('log')" title="Логарифмическая шкала">Логарифмическая шкала</button>
+                                    <button type="button" class="tc-scale-item" id="tc-scale-pct" onclick="tcSetScaleMode('percentage')" title="Проценты: изменение к первой видимой свече">Проценты</button>
+                                </div>
                             </div>
                         </div>
                         <!-- Контекстное меню правого клика (как в TradingView):

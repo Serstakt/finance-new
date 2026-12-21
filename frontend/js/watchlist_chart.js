@@ -2261,12 +2261,38 @@
 
   // Активный инструмент на вертикальной панели (иконка подсвечена синим,
   // как выбранный инструмент в TradingView). Снимается после построения
-  // фигуры, её удаления или «Очистить».
+  // фигуры, её удаления или «Очистить». Пока инструмент активен, у верхнего
+  // края холста висит пилюля «Имя · Esc — отмена»: как снять режим, не
+  // догадываясь (клавиша раньше была известна только по title кнопки)
   let activeToolBtn = null;
+  const syncDrawHint = () => {
+    const el = document.getElementById('tc-draw-hint');
+    if (!el) return;
+    if (!activeToolBtn) { el.hidden = true; return; }
+    // «Линия — 2 точки» → «Линия»; «Кисть (свободное рисование) — …» → «Кисть»
+    const name = String(activeToolBtn.title || '')
+      .split('—')[0]
+      .replace(/\s*\(.*?\)\s*$/, '')
+      .trim() || 'Инструмент';
+    // Текст — через createElement: пустой innerHTML безопасен, содержимое
+    // статичное (title кнопки из index.html + клавиша)
+    el.innerHTML = '';
+    const label = document.createElement('span');
+    label.textContent = name;
+    el.appendChild(label);
+    const kbd = document.createElement('kbd');
+    kbd.textContent = 'Esc';
+    el.appendChild(kbd);
+    const tail = document.createElement('span');
+    tail.textContent = '— отмена';
+    el.appendChild(tail);
+    el.hidden = false;
+  };
   const clearToolActive = () => {
     if (activeToolBtn) {
       activeToolBtn.classList.remove('active');
       activeToolBtn = null;
+      syncDrawHint();
     }
   };
   const setToolActive = (btn) => {
@@ -2274,6 +2300,7 @@
     if (btn) {
       btn.classList.add('active');
       activeToolBtn = btn;
+      syncDrawHint();
     }
   };
 
@@ -3228,9 +3255,18 @@
         if (k.timestamp > lastTs) lastTs = k.timestamp;
       }
       if (changed) {
-        const time = new Date().toLocaleTimeString('ru-RU');
-        setStatus(`График ${shownTicker(ticker)} · свечей: ${chartInstance.getDataList().length} · `
-          + `${sourceNote(ticker)} · обновлено ${time}`);
+        // Поллинг не возрождает погасшую статус-строку: «обновлено ЧЧ:ММ:СС»
+        // видно, только пока строка ещё висит после загрузки (TTL 6 c), дальше
+        // данные обновляются молча — иначе строка перезаписывалась каждым
+        // тиком свечи и постоянно лежала поверх гистограммы объёма
+        const statusEl = document.getElementById('watchlist-chart-status');
+        const statusVisible = statusEl && statusEl.textContent
+          && !statusEl.classList.contains('fade-out');
+        if (statusVisible) {
+          const time = new Date().toLocaleTimeString('ru-RU');
+          setStatus(`График ${shownTicker(ticker)} · свечей: ${chartInstance.getDataList().length} · `
+            + `${sourceNote(ticker)} · обновлено ${time}`);
+        }
         // Последняя свеча тикнула — обновить цену в шапке и легенду
         refreshChartReadouts();
       }
@@ -5692,6 +5728,48 @@
     });
   };
 
+  // ---- Угловой кластер холста: снимок PNG и «во весь экран» ----
+  // Снимок дублирует пункт контекстного меню (takeChartSnapshot), fullscreen
+  // разворачивает #wl-chart-area целиком (тулбар разметки + шапка + холст),
+  // как правый нижний угол TradingView. Шестерёнка шкалы живёт в том же
+  // кластере (index.html: #tc-corner-panel), её логика — buildScaleDropdown
+  const bindCornerActions = () => {
+    const shot = document.getElementById('tc-shot-btn');
+    if (shot && !shot.dataset.cornerBound) {
+      shot.dataset.cornerBound = '1';
+      shot.addEventListener('click', () => takeChartSnapshot());
+    }
+    const fs = document.getElementById('tc-fs-btn');
+    if (fs && !fs.dataset.cornerBound) {
+      fs.dataset.cornerBound = '1';
+      fs.addEventListener('click', () => {
+        const area = document.getElementById('wl-chart-area');
+        if (!area) return;
+        if (document.fullscreenElement) {
+          if (typeof document.exitFullscreen === 'function') document.exitFullscreen();
+          return;
+        }
+        if (typeof area.requestFullscreen === 'function') {
+          area.requestFullscreen().catch(() => setStatus('Полноэкранный режим недоступен', true));
+        } else {
+          setStatus('Полноэкранный режим не поддерживается браузером', true);
+        }
+      });
+    }
+    // Вход/выход (в т.ч. по Esc): подсветка кнопки-состояния и переложение
+    // холста под новые габариты контейнера
+    document.addEventListener('fullscreenchange', () => {
+      const area = document.getElementById('wl-chart-area');
+      const fsBtn = document.getElementById('tc-fs-btn');
+      const on = !!(area && document.fullscreenElement === area);
+      if (fsBtn) {
+        fsBtn.classList.toggle('active', on);
+        fsBtn.title = on ? 'Выйти из полноэкранного режима (Esc)' : 'Во весь экран';
+      }
+      resizeChartSoon();
+    });
+  };
+
   document.addEventListener('DOMContentLoaded', () => {
     registerCustomOverlays();
     registerVolumeIndicator();
@@ -5725,6 +5803,9 @@
     // повторного навешивания
     bindResetViewUi();
     bindStageTools();
+    // Угловой кластер холста: снимок PNG и «во весь экран» (рядом с
+    // шестерёнкой шкалы цены)
+    bindCornerActions();
     // Курсор на холсте: плашка последней цены уступает место метке
     // кроссхейра (см. блок onChartPointerMove / syncAxisPriceTag)
     bindChartPointerTracking();
