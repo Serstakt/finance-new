@@ -37,10 +37,64 @@
   --muted-2: #5f6471;       /* максимально притушенный текст (empty-состояния) */
   --accent: #2962ff;        /* фирменный синий */
   --accent-hover: #1e53e5;
+  /* Мягкий акцент активных состояний (раздел 2 и сегмент-контролы):
+     тинт фирменного синего вместо сплошной заливки — активная кнопка
+     выделена, но не «кричит»; текст остаётся акцентным */
+  --accent-soft: color-mix(in srgb, var(--accent) 15%, transparent);
+  --accent-soft-hover: color-mix(in srgb, var(--accent) 24%, transparent);
+  /* Заливка главных кнопок: вертикальный градиент (верх светлее) —
+     «объёмная» кнопка вместо плоского цвета; внутренняя подсветка сверху
+     задаётся рядом box-shadow inset в правилах кнопок */
+  --btn-primary-bg: linear-gradient(180deg, color-mix(in srgb, var(--accent) 90%, #fff), var(--accent));
   --success: #26a69a;
   --danger: #ef5350;
   --danger-bright: #ff8a80; /* danger при наведении (ярче на тёмном) */
   --warn: #ffca28;
+
+  /* Линии сетки canvas-диаграмм (Chart.js читает из js/portfolio.js):
+     полупрозрачный нейтральный — намёк на масштаб вместо плотной решётки */
+  --chart-grid: rgba(255, 255, 255, 0.07);
+
+  /* Шкала радиусов: единые уровни скругления вместо разнобоя 1–20px.
+     xs/sm — контролы и инлайн-элементы; md — меню, тултипы, вложенные блоки;
+     lg — панели и карточки; xl — крупные доки; full — пилюли и круги.
+     Меньшие значения (1–3px: плитки heatmap, волосяные линии) и 50% —
+     осознанно остались литеральными. */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 8px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
+  --radius-full: 999px;
+
+  /* Шкала теней: три уровня «приподнятости» — 1 (баннеры, доки),
+     2 (меню, поповеры, тултипы), 3 (модалки, командная палитра).
+     Многослойные: узкая контактная тень + широкая мягкая, без резких краёв.
+     Светлая тема переопределяет значения ниже (чёрный на белом — «грязь»). */
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --shadow-2: 0 2px 6px rgba(0, 0, 0, 0.3), 0 10px 28px rgba(0, 0, 0, 0.35);
+  --shadow-3: 0 8px 16px rgba(0, 0, 0, 0.35), 0 20px 48px rgba(0, 0, 0, 0.45);
+
+  /* Стекло плавающих слоёв (раздел «22. 🧊» внизу файла): полупрозрачная
+     подложка + backdrop-filter — страница просвечивает под меню, тултипами
+     и модалками. bg-strong/blur-strong — крупные модальные слои.
+     Слои без backdrop-filter остаются просто полупрозрачными; контраст
+     восстанавливает @supports-фолбэк на плотный surface. */
+  --glass-bg: color-mix(in srgb, var(--surface) 85%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface) 90%, transparent);
+  --glass-blur: blur(12px) saturate(1.2);
+  --glass-blur-strong: blur(20px) saturate(1.25);
+
+  /* Шкала отступов (кратна 4px): базовый ритм layout-блоков — паддинги
+     страниц, гэпы сеток. Миграция компонентов — инкрементально. */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-8: 32px;
+  --space-10: 40px;
 
   /* Совместимость: прежний набор токенов алертов/тостов теперь ссылается
      на глобальные значения — потребители (--al-*) менять не нужно */
@@ -54,8 +108,8 @@
   --al-surface-3: var(--surface-3);
   --al-text: var(--text);
   --al-text-muted: var(--muted);
-  --al-radius: 8px;
-  --al-radius-sm: 6px;
+  --al-radius: var(--radius-md);
+  --al-radius-sm: var(--radius-sm);
   --al-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
@@ -64,14 +118,18 @@
 :root[data-theme='light'] {
   color-scheme: light;
 
-  --bg: #ffffff;
-  --bg-deep: #f7f9fd;
-  --surface: #f0f3fa;
-  --surface-2: #e0e3eb;
-  --surface-3: #cfd3dd;
-  --surface-deep: #e8ecf3;
-  --hover: #e9edf4;
-  --border: #e0e3eb;
+  /* Светлая тема 2026: белые карточки на светло-сером фоне — объём
+     создаётся тенью (раздел «23. ☀️» внизу файла), а не тонировкой;
+     границы почти невидимые. Прежняя заливка карточек #f0f3fa давала
+     плоское серо-голубое поле */
+  --bg: #f6f7fa;
+  --bg-deep: #f1f3f7;
+  --surface: #ffffff;
+  --surface-2: #edf0f5;
+  --surface-3: #e2e6ed;
+  --surface-deep: #f4f6fa;
+  --hover: #f0f3f8;
+  --border: #e5e9f0;
   --text: #131722;
   --text-2: #434651;
   --text-strong: #131722;
@@ -83,6 +141,20 @@
   --danger: #f23645;
   --danger-bright: #d84040;
   --warn: #e08e00;
+
+  /* Тени светлой темы: те же три уровня, но в холодном сером и заметно
+     мягче — на белом фоне чёрные тени выглядят грязью */
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.05), 0 2px 8px rgba(15, 23, 42, 0.06);
+  --shadow-2: 0 2px 6px rgba(15, 23, 42, 0.06), 0 10px 24px rgba(15, 23, 42, 0.12);
+  --shadow-3: 0 8px 16px rgba(15, 23, 42, 0.07), 0 20px 48px rgba(15, 23, 42, 0.18);
+
+  /* Стекло светлой темы: на белом полупрозрачный слой сливается с фоном,
+     поэтому подложки плотнее, чем в тёмной */
+  --glass-bg: color-mix(in srgb, var(--surface) 88%, transparent);
+  --glass-bg-strong: color-mix(in srgb, var(--surface) 93%, transparent);
+
+  /* Сетка диаграмм на белом — тёмный нейтральный */
+  --chart-grid: rgba(15, 23, 42, 0.08);
 }
 
 body {
@@ -106,15 +178,18 @@ body {
 #nav-bar {
   position: fixed; top: 0; left: 0; right: 0; height: 50px;
   background: var(--surface); border-bottom: 1px solid var(--border);
-  display: flex; align-items: center; padding: 0 20px; z-index: 1000; gap: 10px;
+  display: flex; align-items: center; padding: 0 var(--space-5); z-index: 1000; gap: 10px;
 }
 .nav-btn {
   background: transparent; border: none; color: var(--muted);
-  padding: 8px 16px; border-radius: 4px; cursor: pointer;
+  padding: 8px 16px; border-radius: var(--radius-full); cursor: pointer;
   font-size: 14px; font-weight: 600; transition: all 0.2s;
 }
 .nav-btn:hover { background: var(--surface-2); color: var(--text); }
-.nav-btn.active { background: var(--accent); color: #fff; }
+/* Активный раздел — «мягкий акцент»: тинт синего + акцентный текст
+   вместо сплошной заливки (Linear/новый TradingView) */
+.nav-btn.active { background: var(--accent-soft); color: var(--accent); }
+.nav-btn.active:hover { background: var(--accent-soft-hover); }
 /* Логотип + название слева от кнопок: кликабельный бренд-блок («на главную»).
    Hover-подложка — как у .nav-btn; отрицательный левый отступ компенсирует
    собственный паддинг, чтобы логотип выравнивался по краю панели (20px). */
@@ -122,7 +197,7 @@ body {
   display: inline-flex; align-items: center; gap: 8px;
   background: transparent; border: none; cursor: pointer;
   padding: 5px 10px; margin-left: -10px;
-  border-radius: 6px; font-family: inherit;
+  border-radius: var(--radius-full); font-family: inherit;
   transition: background 0.2s;
 }
 .nav-brand:hover { background: var(--surface-2); }
@@ -134,7 +209,7 @@ body {
   margin-left: auto;
   width: 34px; height: 34px;
   display: inline-flex; align-items: center; justify-content: center;
-  background: transparent; border: none; border-radius: 6px;
+  background: transparent; border: none; border-radius: var(--radius-full);
   color: var(--muted); cursor: pointer; transition: all 0.2s;
   font-size: 16px; line-height: 1;
 }
@@ -152,7 +227,7 @@ body {
 /* ==========================================================================
    4. 🏠 ГЛАВНАЯ СТРАНИЦА (HOME)
    ========================================================================== */
-#home-page { flex-direction: column; padding: 20px; overflow-y: auto; }
+#home-page { flex-direction: column; padding: var(--space-5); overflow-y: auto; }
 
 /* ==========================================================================
    Тепловая карта списков (treemap как finviz map) — js/heatmap.js
@@ -163,16 +238,16 @@ body {
   margin-bottom: 30px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 15px;
 }
 .heatmap-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: var(--space-3);
   flex-wrap: wrap;
-  margin-bottom: 12px;
+  margin-bottom: var(--space-3);
 }
 .heatmap-header h2 { font-size: 18px; font-weight: 600; color: var(--text); margin: 0; }
 /* Фильтры (период + сортировка) одной группой рядом */
@@ -187,9 +262,11 @@ body {
 .heatmap-sort-switch {
   display: flex;
   gap: 4px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  /* Плоский стиль: дорожка невидимая (только паддинг/гэп группируют
+     кнопки), видна лишь активная пилюля */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   padding: 3px;
 }
 .hm-period-btn,
@@ -200,15 +277,16 @@ body {
   font-size: 12px;
   font-weight: 600;
   padding: 5px 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-full);
   cursor: pointer;
   transition: all 0.15s;
   white-space: nowrap;
 }
 .hm-period-btn:hover,
 .hm-sort-btn:hover { color: var(--text); }
+/* Единый мягкий акцент сегмент-контролов (как у .nav-btn.active) */
 .hm-period-btn.active,
-.hm-sort-btn.active { background: var(--accent); color: #ffffff; }
+.hm-sort-btn.active { background: var(--accent-soft); color: var(--accent); }
 
 /* Высота карты адаптивная и заметно больше прежних фиксированных 380px:
    ~130 тикеров (RUS + USA + крипта) на 380px превращались в мозаику, где
@@ -229,7 +307,7 @@ body {
   position: absolute;
   box-sizing: border-box;
   border: 1px solid var(--bg);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   overflow: hidden;
   background: var(--surface);
 }
@@ -273,6 +351,10 @@ body {
   font-size: 15px;
   font-weight: 700;
   letter-spacing: 0.3px;
+  line-height: 1.15;
+  /* flex-shrink: 0 — без него в коротких плитках flexbox сжимал элементы,
+     и текст резался сверху (высота .hm-ticker падала с 19px до 10px) */
+  flex-shrink: 0;
   max-width: 96%;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -285,8 +367,20 @@ body {
 .hm-change {
   font-size: 13px;
   font-weight: 600;
+  line-height: 1.15;
+  flex-shrink: 0;
   text-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
 }
+/* Короткая плитка (< 57px по высоте, класс ставит updateHeatmapColors):
+   три строки полным шрифтом (15+13px + цена) не влезают в ~51px —
+   компактный ярус 12/11px и ужатые паддинги помещают тикер, % и цену
+   без обрезки (двухстрочная математика: 14+2+13 ≤ 31px внутреннего поля) */
+.hm-tile.hm-short { padding-top: 2px; padding-bottom: 16px; }
+/* Цена скрыта (плитка < 48px): нижний паддинг под неё не нужен —
+   освобождаем, чтобы компактный тикер+% дышали и в 42–48px плитках */
+.hm-tile.hm-short.no-price { padding-bottom: 5px; }
+.hm-tile.hm-short .hm-ticker { font-size: 12px; letter-spacing: 0.2px; }
+.hm-tile.hm-short .hm-change { font-size: 11px; }
 .hm-price {
   position: absolute;
   right: 5px;
@@ -325,11 +419,11 @@ body {
   pointer-events: none;
   background: var(--surface);
   border: 1px solid var(--surface-3);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 10px 12px;
   font-size: 12px;
   color: var(--text);
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-2);
   max-width: 260px;
 }
 .hm-tip-symbol { font-weight: 700; font-size: 13px; margin-bottom: 6px; }
@@ -343,7 +437,7 @@ body {
    ========================================================================== */
 /* overflow-y: auto — страница со скроллом (как #home-page): при большом
    числе позиций таблица уезжает за нижний край экрана (body overflow hidden) */
-#portfolio-page { flex-direction: column; align-items: center; padding: 20px; overflow-y: auto; }
+#portfolio-page { flex-direction: column; align-items: center; padding: var(--space-5); overflow-y: auto; }
 .coming-soon { text-align: center; }
 .coming-soon h2 { font-size: 32px; margin-bottom: 15px; }
 .coming-soon p { color: var(--muted); font-size: 16px; }
@@ -376,7 +470,7 @@ body {
 #show-watchlist-btn {
   position: absolute; right: 0; top: 50%; transform: translateY(-50%);
   background: var(--surface); border: 1px solid var(--border); border-right: none;
-  color: var(--muted); padding: 12px 6px; cursor: pointer; border-radius: 6px 0 0 6px;
+  color: var(--muted); padding: 12px 6px; cursor: pointer; border-radius: var(--radius-sm) 0 0 var(--radius-sm);
   z-index: 100; display: none; writing-mode: vertical-rl; text-orientation: mixed;
   font-size: 11px; font-weight: 600; letter-spacing: 1px; transition: all 0.2s;
 }
@@ -407,7 +501,7 @@ body {
 #list-selector-toggle {
   display: flex; align-items: center; gap: 6px;
   background: var(--surface-2); color: var(--text); border: 1px solid var(--surface-3);
-  padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none; cursor: pointer;
+  padding: 7px 10px; border-radius: var(--radius-xs); font-size: 13px; outline: none; cursor: pointer;
 }
 #list-selector-toggle:focus, #list-selector-toggle:hover { border-color: var(--accent); }
 #list-selector-toggle .list-option-name {
@@ -422,16 +516,16 @@ body {
 .list-selector-menu {
   display: none; position: absolute; top: calc(100% + 4px); left: 0; right: 0; z-index: 100;
   min-width: 220px; /* кнопка узкая (по названию списка) — меню не уже действий внизу */
-  background: var(--surface); border: 1px solid var(--surface-2); border-radius: 4px;
+  background: var(--surface); border: 1px solid var(--surface-2); border-radius: var(--radius-xs);
   /* Без max-height/overflow: меню раскрывается на всю длину содержимого,
      все списки и действия видны сразу, без внутреннего скролла */
   padding: 6px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-2);
 }
 .list-selector-menu.open { display: block; }
 .list-option {
   display: flex; align-items: center; gap: 8px; padding: 5px 12px;
-  font-size: 13px; color: var(--text); cursor: pointer; border-radius: 4px;
+  font-size: 13px; color: var(--text); cursor: pointer; border-radius: var(--radius-xs);
   /* #watchlist-header наследует 600 — в меню TV-стиля все пункты обычные */
   font-weight: 400;
 }
@@ -454,7 +548,7 @@ body {
 }
 .list-action {
   display: flex; align-items: center; gap: 8px; width: 100%;
-  padding: 5px 12px; border: none; border-radius: 4px;
+  padding: 5px 12px; border: none; border-radius: var(--radius-xs);
   background: transparent; color: var(--text); font-size: 13px;
   font-weight: 400; cursor: pointer; text-align: left;
 }
@@ -515,7 +609,7 @@ body {
   cursor: pointer; user-select: none; transition: color 0.2s;
   display: inline-flex; align-items: center; gap: 4px;
   /* увеличенная зона клика: минус компенсация паддинга, чтобы текст не «уезжал» */
-  padding: 4px 6px; margin: -4px -6px; border-radius: 4px;
+  padding: 4px 6px; margin: -4px -6px; border-radius: var(--radius-xs);
 }
 .column-header:hover { color: var(--text); background: var(--surface-2); }
 .column-header.active { color: var(--accent); }
@@ -572,12 +666,12 @@ body {
 #add-form { display: flex; align-items: center; gap: 4px; flex: 1 1 220px; min-width: 0; }
 #add-input {
   flex: 1; min-width: 0; background: var(--surface-2); border: 1px solid var(--surface-3); color: var(--text);
-  padding: 7px 10px; border-radius: 4px; font-size: 13px; outline: none;
+  padding: 7px 10px; border-radius: var(--radius-xs); font-size: 13px; outline: none;
 }
 #add-input:focus { border-color: var(--accent); }
 #add-section-btn {
   background: transparent; border: 1px solid var(--surface-3); color: var(--muted);
-  padding: 7px 10px; border-radius: 4px; cursor: pointer;
+  padding: 7px 10px; border-radius: var(--radius-xs); cursor: pointer;
   font-size: 13px; transition: all 0.2s ease;
 }
 #add-section-btn:hover {
@@ -593,8 +687,8 @@ body {
   z-index: 1200;
   background: var(--surface);
   border: 1px solid var(--surface-3);
-  border-radius: 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-2);
   max-height: 320px;
   overflow-y: auto;
   scrollbar-width: thin;
@@ -653,7 +747,7 @@ body {
 #ticker-list { flex: 1; overflow-y: auto; overflow-x: hidden; scrollbar-width: thin; scrollbar-color: var(--surface-3) transparent; scrollbar-gutter: stable; }
 #ticker-list::-webkit-scrollbar { width: 8px; }
 #ticker-list::-webkit-scrollbar-track { background: transparent; }
-#ticker-list::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 4px; border: 2px solid var(--surface); }
+#ticker-list::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: var(--radius-xs); border: 2px solid var(--surface); }
 #ticker-list::-webkit-scrollbar-thumb:hover { background: var(--surface-3); }
 
 /* --- Базовый элемент тикера (колонки — общие с заголовками, см. .wl-row-grid) ---
@@ -685,8 +779,8 @@ body {
 .favorite-flag.empty:hover { color: var(--muted); }
 .favorite-picker {
   position: absolute; top: 100%; left: 0; background: var(--surface); border: 1px solid var(--surface-3);
-  border-radius: 4px; padding: 4px; display: none; gap: 4px; z-index: 100;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.5); margin-top: 2px;
+  border-radius: var(--radius-xs); padding: 4px; display: none; gap: 4px; z-index: 100;
+  box-shadow: var(--shadow-2); margin-top: 2px;
 }
 .favorite-picker.active { display: flex; }
 .favorite-picker span {
@@ -826,7 +920,7 @@ body {
   color: var(--muted); cursor: pointer; font-size: 13px; line-height: 1;
   transition: opacity 0.15s, visibility 0.15s;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 24px; height: 24px; border-radius: 4px; user-select: none;
+  width: 24px; height: 24px; border-radius: var(--radius-xs); user-select: none;
   position: absolute; right: 8px; top: 50%; transform: translateY(-50%);
   background: var(--surface-2); z-index: 2;
   opacity: 0; visibility: hidden; pointer-events: none;
@@ -858,7 +952,7 @@ body {
 .section-menu-btn {
   color: var(--muted); cursor: pointer; line-height: 1;
   display: inline-flex; align-items: center; justify-content: center;
-  width: 22px; height: 22px; margin: -2px 0; border-radius: 4px; user-select: none;
+  width: 22px; height: 22px; margin: -2px 0; border-radius: var(--radius-xs); user-select: none;
 }
 .section-menu-btn:hover { color: var(--text); background: var(--surface-3); }
 .section-menu-btn svg { width: 14px; height: 14px; display: block; }
@@ -866,13 +960,13 @@ body {
 /* --- Контекстное меню строки/раздела (открывается по «⋯») --- */
 .wl-context-menu {
   position: fixed; z-index: 1200; min-width: 170px;
-  background: var(--surface); border: 1px solid var(--surface-3); border-radius: 4px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); padding: 4px;
+  background: var(--surface); border: 1px solid var(--surface-3); border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-2); padding: 4px;
   display: flex; flex-direction: column; gap: 2px; font-size: 12px;
 }
 .wl-context-menu button {
   background: transparent; border: none; color: var(--text); text-align: left;
-  padding: 6px 10px; border-radius: 4px; cursor: pointer; font-size: 12px;
+  padding: 6px 10px; border-radius: var(--radius-xs); cursor: pointer; font-size: 12px;
   transition: background 0.15s, color 0.15s;
 }
 .wl-context-menu button:hover { background: var(--surface-2); }
@@ -940,7 +1034,7 @@ body {
   font-family: inherit; font-size: 12px;
   background: var(--n-surface);
   border: 1px solid var(--n-border-soft);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   box-shadow: inset 0 1px 0 color-mix(in srgb, var(--text) 2%, transparent);
 }
 #notes-toolbar.ql-toolbar.ql-snow .ql-formats {
@@ -949,7 +1043,7 @@ body {
 #notes-toolbar.ql-toolbar.ql-snow .ql-formats:last-child { margin-right: 0; }
 #notes-toolbar.ql-toolbar.ql-snow button {
   width: 28px; height: 28px; padding: 5px;
-  border: 1px solid transparent; border-radius: 7px;
+  border: 1px solid transparent; border-radius: var(--radius-sm);
   transition: background 0.15s, border-color 0.15s, color 0.15s;
 }
 #notes-toolbar.ql-toolbar.ql-snow button:hover {
@@ -978,7 +1072,7 @@ body {
 }
 #notes-toolbar .ql-picker-label {
   display: flex; align-items: center; gap: 4px;
-  padding: 0 7px; border: 1px solid transparent; border-radius: 7px;
+  padding: 0 7px; border: 1px solid transparent; border-radius: var(--radius-sm);
 }
 #notes-toolbar .ql-picker-label:hover { background: var(--n-surface-2); }
 #notes-toolbar .ql-picker-label.ql-active,
@@ -986,11 +1080,11 @@ body {
 #notes-toolbar .ql-picker-options {
   margin-top: 6px; padding: 6px;
   background: var(--n-surface-2);
-  border: 1px solid var(--n-border); border-radius: 10px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.48);
+  border: 1px solid var(--n-border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
 }
 #notes-toolbar .ql-picker-item {
-  padding: 5px 9px; border-radius: 6px; color: var(--n-text);
+  padding: 5px 9px; border-radius: var(--radius-sm); color: var(--n-text);
 }
 #notes-toolbar .ql-picker-item:hover { background: color-mix(in srgb, var(--text) 6%, transparent); color: #fff; }
 #notes-toolbar .ql-picker-item.ql-selected { color: var(--n-accent); }
@@ -1008,7 +1102,7 @@ body {
 #notes-toolbar .ql-color-picker .ql-picker-options { padding: 6px; }
 #notes-toolbar .ql-color-picker .ql-picker-item {
   width: 18px; height: 18px; padding: 0; margin: 2px;
-  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: 5px;
+  border: 1px solid color-mix(in srgb, var(--text) 14%, transparent); border-radius: var(--radius-sm);
   transition: transform 0.12s, border-color 0.12s, box-shadow 0.12s;
 }
 #notes-toolbar .ql-color-picker .ql-picker-item:hover {
@@ -1031,7 +1125,7 @@ body {
 .notes-canvas::-webkit-scrollbar { width: 10px; }
 .notes-canvas::-webkit-scrollbar-track { background: transparent; }
 .notes-canvas::-webkit-scrollbar-thumb {
-  background: var(--surface-3); border-radius: 999px; border: 3px solid var(--n-bg);
+  background: var(--surface-3); border-radius: var(--radius-full); border: 3px solid var(--n-bg);
 }
 .notes-canvas::-webkit-scrollbar-thumb:hover { background: var(--surface-3); }
 .notes-canvas-inner {
@@ -1044,13 +1138,13 @@ body {
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--text) 1%, transparent), transparent 140px),
     var(--n-surface);
-  border: 1px solid var(--n-border); border-radius: 14px;
-  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  border: 1px solid var(--n-border); border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-1);
   transition: border-color 0.2s, box-shadow 0.2s;
 }
 #notes-editor.ql-container.ql-snow:focus-within {
   border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), 0 10px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), var(--shadow-1);
 }
 #notes-editor .ql-editor {
   flex: 1; height: auto; min-height: 0; overflow: visible;
@@ -1084,13 +1178,13 @@ body {
 #notes-editor .ql-editor a:hover { border-bottom-color: var(--n-accent); }
 #notes-editor .ql-editor blockquote {
   margin: 10px 0; padding: 8px 14px;
-  border-left: 3px solid var(--n-accent); border-radius: 0 8px 8px 0;
+  border-left: 3px solid var(--n-accent); border-radius: 0 var(--radius-md) var(--radius-md) 0;
   background: color-mix(in srgb, var(--accent) 7%, transparent); color: var(--text);
 }
 #notes-editor .ql-editor pre.ql-syntax {
   margin: 10px 0; padding: 13px 16px;
   background: var(--n-bg-deep);
-  border: 1px solid var(--n-border); border-radius: 10px;
+  border: 1px solid var(--n-border); border-radius: var(--radius-lg);
   color: var(--text); font-family: var(--font-mono);
   font-size: 13px; line-height: 1.6; overflow-x: auto;
 }
@@ -1113,15 +1207,15 @@ body {
   display: block; flex: 1; min-height: 0; overflow-y: auto;
   padding: 18px 22px;
   background: var(--n-surface);
-  border: 1px solid var(--n-border); border-radius: 14px;
+  border: 1px solid var(--n-border); border-radius: var(--radius-xl);
   color: var(--n-text);
   font-family: var(--font-main);
   font-size: 15px; line-height: 1.75;
-  outline: none; box-shadow: 0 10px 30px rgba(0, 0, 0, 0.22);
+  outline: none; box-shadow: var(--shadow-1);
 }
 #notes-list.notes-fallback #notes-editor:focus {
   border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), 0 10px 30px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 12%, transparent), var(--shadow-1);
 }
 #notes-list.notes-fallback #notes-editor:empty::before,
 #notes-list.notes-fallback #notes-editor[data-empty="true"]::before {
@@ -1136,8 +1230,8 @@ body {
 #notes-list .ql-snow .ql-tooltip {
   z-index: 5; padding: 7px 10px;
   background: var(--n-surface-2);
-  border: 1px solid var(--n-border); border-radius: 10px;
-  box-shadow: 0 14px 34px rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--n-border); border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-2);
   color: var(--n-text); font-family: inherit; font-size: 12px;
 }
 #notes-list .ql-snow .ql-tooltip::before { color: var(--n-muted); }
@@ -1147,7 +1241,7 @@ body {
 #notes-list .ql-snow .ql-tooltip input[type="text"] {
   height: 26px; padding: 0 8px; font-size: 12px;
   color: var(--n-text); background: var(--n-bg-deep);
-  border: 1px solid var(--n-border); border-radius: 6px;
+  border: 1px solid var(--n-border); border-radius: var(--radius-sm);
 }
 #notes-list .ql-snow .ql-tooltip input[type="text"]:focus {
   outline: none; border-color: var(--n-accent);
@@ -1202,7 +1296,7 @@ body {
   flex-direction: row;
   margin-top: 20px;
   background: var(--surface);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--border);
   overflow: hidden;
 }
@@ -1245,7 +1339,7 @@ body {
   border-bottom: none;
   color: var(--muted);
   padding: 8px 14px;
-  border-radius: 6px 6px 0 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
@@ -1276,7 +1370,7 @@ body {
 .bottom-tabs .tab-actions { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--text); }
 .bottom-tabs .tab-actions button {
   background: var(--surface-2); border: 1px solid var(--surface-3); color: var(--text);
-  padding: 6px 12px; border-radius: 4px; cursor: pointer; font-size: 12px; transition: background 0.2s;
+  padding: 6px 12px; border-radius: var(--radius-xs); cursor: pointer; font-size: 12px; transition: background 0.2s;
 }
 .bottom-tabs .tab-actions button:hover { background: var(--surface-3); }
 
@@ -1304,7 +1398,7 @@ body {
   background: var(--al-surface-2);
   border: 1px solid var(--al-surface-3);
   color: var(--al-text-muted);
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: 11px;
   font-weight: 600;
   padding: 1px 9px;
@@ -1390,7 +1484,7 @@ body {
   font-size: 11px;
   font-weight: 600;
   padding: 2px 9px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   white-space: nowrap;
 }
 .alert-pill::before {
@@ -1412,13 +1506,13 @@ body {
 .alert-progress-track {
   flex: 1;
   height: 4px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: color-mix(in srgb, var(--text) 8%, transparent);
   overflow: hidden;
 }
 .alert-progress-fill {
   height: 100%;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   background: var(--al-accent);
   transition: width 0.4s var(--al-ease);
 }
@@ -1530,7 +1624,7 @@ body {
   justify-content: center;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   padding: 12px;
   min-height: 0;
 }
@@ -1556,7 +1650,7 @@ body {
   align-items: center;
   margin-top: 5px;
   padding: 3px 9px;
-  border-radius: 20px;
+  border-radius: var(--radius-full);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.3px;
@@ -1583,11 +1677,11 @@ body {
 }
 #news-list::-webkit-scrollbar-track {
   background: var(--surface);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 #news-list::-webkit-scrollbar-thumb {
   background: var(--surface-3);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 #news-list::-webkit-scrollbar-thumb:hover {
   background: var(--muted);
@@ -1648,7 +1742,7 @@ a.news-link { text-decoration: none; -webkit-tap-highlight-color: transparent; }
 }
 .news-ticker-badge {
   display: inline-block; margin-right: 6px; padding: 1px 6px;
-  background: var(--surface-3); border-radius: 4px;
+  background: var(--surface-3); border-radius: var(--radius-xs);
   font-size: 10px; font-weight: 600; color: var(--accent); vertical-align: 1px;
 }
 
@@ -1672,7 +1766,7 @@ a.news-link { text-decoration: none; -webkit-tap-highlight-color: transparent; }
 #io-panel { padding: 6px 8px; border-top: 1px solid var(--border); display: flex; gap: 4px; flex-wrap: wrap; }
 #io-panel > button:not(.admin-trigger) {
   flex: 1; min-width: 70px; background: var(--surface-2); color: var(--muted);
-  border: 1px solid var(--surface-3); padding: 5px; border-radius: 4px;
+  border: 1px solid var(--surface-3); padding: 5px; border-radius: var(--radius-xs);
   cursor: pointer; font-size: 11px; transition: all 0.2s;
 }
 #io-panel > button:not(.admin-trigger):hover { color: var(--text); border-color: var(--muted); }
@@ -1683,28 +1777,28 @@ a.news-link { text-decoration: none; -webkit-tap-highlight-color: transparent; }
   transition: all 0.2s ease !important; font-weight: 600;
 }
 #open-tv-btn:hover, #open-news-btn:hover {
-  transform: translateY(-2px); box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 40%, transparent);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--accent) 40%, transparent);
   background: linear-gradient(135deg, #3b7bff 0%, var(--accent) 100%) !important;
 }
-#open-tv-btn:active, #open-news-btn:active { transform: translateY(0); box-shadow: 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent); }
+#open-tv-btn:active, #open-news-btn:active { transform: scale(0.98); box-shadow: 0 2px 4px color-mix(in srgb, var(--accent) 20%, transparent); }
 
 .admin-dropdown { position: relative; flex: 1; min-width: 70px; }
 .admin-trigger {
   width: 100%; background: var(--surface-2); color: var(--muted); border: 1px solid var(--surface-3);
-  padding: 5px; border-radius: 4px; cursor: pointer; font-size: 11px; transition: all 0.2s;
+  padding: 5px; border-radius: var(--radius-xs); cursor: pointer; font-size: 11px; transition: all 0.2s;
 }
 .admin-trigger:hover { color: var(--text); border-color: var(--muted); background: var(--surface-3); }
 .admin-menu {
   position: absolute; bottom: 100%; left: 0; width: 100%; background: var(--surface);
-  border: 1px solid var(--surface-3); border-radius: 4px; padding: 4px; display: flex;
+  border: 1px solid var(--surface-3); border-radius: var(--radius-xs); padding: 4px; display: flex;
   flex-direction: column; gap: 4px; opacity: 0; visibility: hidden;
   transform: translateY(10px); transition: all 0.2s ease; z-index: 100;
-  margin-bottom: 4px; box-shadow: 0 -4px 12px rgba(0,0,0,0.3);
+  margin-bottom: 4px; box-shadow: var(--shadow-2);
 }
 .admin-dropdown:hover .admin-menu { opacity: 1; visibility: visible; transform: translateY(0); }
 .admin-menu button {
   background: transparent; color: var(--text); border: none; padding: 6px 10px;
-  text-align: left; cursor: pointer; border-radius: 4px; font-size: 11px; transition: background 0.15s;
+  text-align: left; cursor: pointer; border-radius: var(--radius-xs); font-size: 11px; transition: background 0.15s;
 }
 .admin-menu button:hover { background: var(--surface-2); color: var(--accent); }
 
@@ -1735,7 +1829,7 @@ a.news-link { text-decoration: none; -webkit-tap-highlight-color: transparent; }
   position: absolute; top: 12px; right: 8px; width: 24px; height: 24px;
   display: flex; align-items: center; justify-content: center; background: transparent;
   border: none; color: var(--muted); font-size: 18px; font-weight: 700; cursor: pointer;
-  border-radius: 4px; transition: all 0.2s; z-index: 12; line-height: 1;
+  border-radius: var(--radius-xs); transition: all 0.2s; z-index: 12; line-height: 1;
 }
 .debug-close-btn:hover { background: var(--danger); color: #fff; }
 
@@ -1767,13 +1861,13 @@ dialog.modal-overlay::backdrop {
   background: rgba(0, 0, 0, 0.7);
 }
 .modal-box {
-  background: var(--surface); border: 1px solid var(--surface-3); border-radius: 8px;
-  padding: 24px; width: 320px; box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+  background: var(--surface); border: 1px solid var(--surface-3); border-radius: var(--radius-lg);
+  padding: 24px; width: 320px; box-shadow: var(--shadow-3);
 }
 .modal-title { font-size: 16px; font-weight: 600; margin-bottom: 16px; color: var(--text); }
 .modal-input, .modal-select {
   width: 100%; background: var(--surface-2); border: 1px solid var(--surface-3); color: var(--text);
-  padding: 8px; border-radius: 4px; font-size: 13px; margin-bottom: 12px; outline: none;
+  padding: 8px; border-radius: var(--radius-xs); font-size: 13px; margin-bottom: 12px; outline: none;
 }
 .modal-input:focus, .modal-select:focus { border-color: var(--accent); }
 /* P8: подписи полей модалок — <label> над инпутом вместо плейсхолдера */
@@ -1786,11 +1880,13 @@ dialog.modal-overlay::backdrop {
 }
 .modal-buttons { display: flex; gap: 8px; margin-top: 16px; }
 .modal-btn {
-  flex: 1; padding: 8px; border-radius: 4px; border: none; cursor: pointer;
-  font-size: 13px; font-weight: 600; transition: background 0.2s;
+  flex: 1; padding: 8px; border-radius: var(--radius-full); border: none; cursor: pointer;
+  font-size: 13px; font-weight: 600; transition: background 0.2s, filter 0.2s, transform 0.15s;
 }
-.modal-btn-save { background: var(--accent); color: #fff; }
-.modal-btn-save:hover { background: var(--accent-hover); }
+.modal-btn:active { transform: scale(0.97); }
+.modal-btn:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }
+.modal-btn-save { background: var(--btn-primary-bg); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18); }
+.modal-btn-save:hover { filter: brightness(1.08); }
 .modal-btn-cancel { background: var(--surface-3); color: var(--text); }
 .modal-btn-cancel:hover { background: var(--surface-3); }
 .modal-btn-delete { background: color-mix(in srgb, var(--danger) 20%, transparent); color: var(--danger); margin-top: 8px; width: 100%; }
@@ -1841,8 +1937,9 @@ dialog.modal-overlay::backdrop {
 .alert-seg {
   display: flex;
   gap: 4px;
-  background: var(--al-surface-2);
-  border: 1px solid var(--al-surface-3);
+  /* Дорожка невидимая (плоский стиль) */
+  background: transparent;
+  border: 1px solid transparent;
   border-radius: var(--al-radius-sm);
   padding: 3px;
   margin-bottom: 12px;
@@ -1855,7 +1952,7 @@ dialog.modal-overlay::backdrop {
   gap: 6px;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--al-text-muted);
   padding: 7px 8px;
   font-size: 13px;
@@ -1893,7 +1990,7 @@ dialog.modal-overlay::backdrop {
   font-size: 12px;
   font-weight: 600;
   padding: 4px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   cursor: pointer;
   transition: all 0.15s var(--al-ease);
 }
@@ -1945,7 +2042,7 @@ dialog.modal-overlay::backdrop {
   border-radius: var(--al-radius-sm);
   padding: 10px 12px;
   font-size: 13px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-2);
   animation: toastIn 0.25s var(--al-ease) both;
 }
 .toast--success { border-left-color: var(--al-success); }
@@ -1992,15 +2089,15 @@ dialog.modal-overlay::backdrop {
   position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%);
   z-index: 10000;
   background: #b71c1c; color: #fff;
-  padding: 8px 14px; border-radius: 6px;
+  padding: 8px 14px; border-radius: var(--radius-sm);
   font-size: 13px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-1);
   display: flex; gap: 10px; align-items: center;
   max-width: min(90vw, 640px);
 }
 #db-offline-banner .db-offline-banner-retry {
   background: rgba(255, 255, 255, 0.15); color: #fff;
-  border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.4); border-radius: var(--radius-xs);
   padding: 3px 10px; cursor: pointer;
   font-size: 12px; white-space: nowrap;
   font-family: inherit;
@@ -2055,12 +2152,12 @@ dialog.modal-overlay::backdrop {
 /* Счётчик инструментов в разделе (заполняется в updateSectionElement) */
 .section-count {
   font-size: 10px; font-weight: 500; color: var(--muted); text-transform: none; letter-spacing: 0;
-  background: var(--surface-2); border-radius: 8px; padding: 1px 6px; flex: none; line-height: 1.4;
+  background: var(--surface-2); border-radius: var(--radius-md); padding: 1px 6px; flex: none; line-height: 1.4;
 }
 /* Рабочая кнопка свернуть/развернуть: SVG-шеврон, поворот через transform,
    увеличенная зона клика (компенсация отрицательным margin — контент не прыгает) */
 .section-collapse-btn {
-  cursor: pointer; padding: 4px; margin: -4px; border-radius: 4px; width: 18px; height: 18px;
+  cursor: pointer; padding: 4px; margin: -4px; border-radius: var(--radius-xs); width: 18px; height: 18px;
   transition: background 0.2s; display: inline-flex; align-items: center; justify-content: center;
   line-height: 1; color: inherit; flex: none;
 }
@@ -2075,7 +2172,7 @@ dialog.modal-overlay::backdrop {
    ========================================================================== */
 .toggle-watchlist-btn {
   background: transparent; border: none; color: var(--muted);
-  cursor: pointer; padding: 4px 6px; border-radius: 4px;
+  cursor: pointer; padding: 4px 6px; border-radius: var(--radius-xs);
   font-size: 14px; font-weight: 500; transition: all 0.2s ease;
   display: flex; align-items: center; justify-content: center;
   min-width: 28px; height: 28px;
@@ -2114,7 +2211,7 @@ dialog.modal-overlay::backdrop {
   align-items: center;
   gap: 8px;
   padding: 10px 16px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
@@ -2122,14 +2219,28 @@ dialog.modal-overlay::backdrop {
   border: none;
 }
 
+/* Главная кнопка: градиент + внутренняя подсветка сверху (объём) и мягкая
+   тень; реакция на нажатие — scale вместо «подпрыгивания» (translateY) */
 .btn-primary {
-  background: var(--accent);
+  background: var(--btn-primary-bg);
   color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--shadow-1);
 }
 
 .btn-primary:hover {
-  background: var(--accent-hover);
-  transform: translateY(-1px);
+  filter: brightness(1.08);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18), var(--shadow-2);
+}
+
+.btn-primary:active {
+  transform: scale(0.98);
+  filter: brightness(0.98);
+}
+
+.btn-primary:focus-visible,
+.btn-secondary:focus-visible {
+  outline: 2px solid color-mix(in srgb, var(--accent) 55%, transparent);
+  outline-offset: 2px;
 }
 
 .btn-secondary {
@@ -2142,18 +2253,22 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-3);
 }
 
+.btn-secondary:active {
+  transform: scale(0.98);
+}
+
 .portfolio-summary {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 16px;
-  margin-bottom: 32px;
+  gap: var(--space-4);
+  margin-bottom: var(--space-8);
 }
 
 .summary-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 20px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
 }
 
 .summary-card h4 {
@@ -2184,15 +2299,15 @@ dialog.modal-overlay::backdrop {
 .portfolio-charts {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(400px, 1fr));
-  gap: 24px;
-  margin-bottom: 32px;
+  gap: var(--space-6);
+  margin-bottom: var(--space-8);
 }
 
 .chart-container {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 20px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
 }
 
 .chart-title {
@@ -2202,19 +2317,32 @@ dialog.modal-overlay::backdrop {
   margin-bottom: 16px;
 }
 
-/* Переключатель «По тикерам / По секторам» в шапке круговой диаграммы */
+/* Переключатель «По тикерам / По секторам» в шапке круговой диаграммы.
+   Дорожка невидимая (плоский стиль): неактивная кнопка прозрачная,
+   видна только активная пилюля */
 .chart-mode-switch {
-  background: var(--surface-2);
-  border-radius: 6px;
-  padding: 4px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 3px;
   display: flex;
   gap: 4px;
 }
-.chart-mode-switch .btn-secondary { padding: 6px 12px; font-size: 12px; }
+.chart-mode-switch .btn-secondary {
+  padding: 5px 12px; font-size: 12px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted);
+  border-radius: var(--radius-full);
+}
+.chart-mode-switch .btn-secondary:hover {
+  background: transparent;
+  color: var(--text);
+}
 .chart-mode-switch .btn-secondary.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--accent);
 }
 
 /* Кнопка автозаполнения секторов (рядом с переключателем). [hidden] гасим
@@ -2230,8 +2358,8 @@ dialog.modal-overlay::backdrop {
 .portfolio-table-container {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 20px;
+  border-radius: var(--radius-lg);
+  padding: var(--space-5);
   overflow-x: auto;
 }
 
@@ -2265,7 +2393,10 @@ dialog.modal-overlay::backdrop {
 
 .portfolio-table {
   width: 100%;
-  border-collapse: collapse;
+  /* separate + spacing 0 — визуально то же, что collapse, но позволяет
+     скруглять углы ячеек (rounded hover-подсветка строки) */
+  border-collapse: separate;
+  border-spacing: 0;
 }
 
 .portfolio-table th,
@@ -2276,16 +2407,50 @@ dialog.modal-overlay::backdrop {
   font-size: 13px;
 }
 
+/* Шапка в обычном регистре (uppercase — паттерн админок 2015-го):
+   те же подписи, но тише — 12px/600 приглушённым цветом */
 .portfolio-table th {
-  background: var(--surface-2);
+  background: transparent;
   color: var(--muted);
   font-weight: 600;
-  text-transform: uppercase;
-  font-size: 11px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--surface-3);
 }
 
-.portfolio-table tr:hover {
-  background: var(--surface-2);
+/* Числовые колонки — строго вправо (тикер слева, действия справа) */
+.portfolio-table th:nth-child(n+2),
+.portfolio-table td.pos-qty,
+.portfolio-table td.pos-avg,
+.portfolio-table td.pos-price,
+.portfolio-table td.pos-value,
+.portfolio-table td.pos-weight,
+.portfolio-table td.pos-pnl,
+.portfolio-table td.pos-pnl-pct,
+.portfolio-table td.pos-actions {
+  text-align: right;
+}
+
+.portfolio-table tbody tr:hover td {
+  background: var(--hover);
+}
+.portfolio-table tbody tr:hover td:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.portfolio-table tbody tr:hover td:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+
+/* P&L % — пилюля-бейдж вместо голого цветного текста (обёртка .pnl-badge
+   ставится в рендере строки, js/portfolio.js). Цвет текста наследуется
+   от .text-red/.text-green на ячейке */
+.portfolio-table td.pos-pnl-pct { padding: 12px 10px; }
+.portfolio-table .pnl-badge {
+  display: inline-block;
+  padding: 3px 10px;
+  border-radius: var(--radius-full);
+  font-variant-numeric: tabular-nums;
+}
+.portfolio-table td.text-red .pnl-badge {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+.portfolio-table td.text-green .pnl-badge {
+  background: color-mix(in srgb, var(--success) 12%, transparent);
 }
 
 .portfolio-table .empty-state {
@@ -2300,7 +2465,7 @@ dialog.modal-overlay::backdrop {
   color: var(--muted);
   width: 28px;
   height: 28px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -2344,7 +2509,7 @@ dialog.modal-overlay::backdrop {
 .portfolio-ticker-cell:focus-visible {
   outline: 1px solid var(--accent);
   outline-offset: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
 }
 
 /* Кнопка «История сделок» в строке портфеля — акцент при наведении */
@@ -2413,7 +2578,7 @@ dialog.modal-overlay::backdrop {
 }
 .deal-pill {
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-full);
   font-size: 11px;
   font-weight: 700;
   flex: none;
@@ -2431,7 +2596,7 @@ dialog.modal-overlay::backdrop {
   padding: 0;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--al-text-muted);
   font-size: 11px;
   line-height: 1;
@@ -2468,7 +2633,7 @@ dialog.modal-overlay::backdrop {
   color: var(--muted);
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 2px 8px;
   pointer-events: none;
   z-index: 6;
@@ -2537,7 +2702,7 @@ dialog.modal-overlay::backdrop {
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   padding: 0;
@@ -2556,8 +2721,8 @@ dialog.modal-overlay::backdrop {
 /* Активный инструмент — фирменный синий TradingView, как у выбранного
    инструмента рисования в TV */
 .tc-draw-toolbar button.active {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .tc-draw-toolbar button.tc-danger:hover {
@@ -2618,7 +2783,7 @@ dialog.modal-overlay::backdrop {
   padding: 0 10px;
   background: transparent;
   border: 1px solid transparent;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13px;
   font-weight: 700;
@@ -2725,7 +2890,7 @@ dialog.modal-overlay::backdrop {
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   padding: 0;
@@ -2909,8 +3074,8 @@ dialog.modal-overlay::backdrop {
   padding: 4px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 6px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-2);
   z-index: 30;
 }
 
@@ -2925,7 +3090,7 @@ dialog.modal-overlay::backdrop {
   padding: 6px 10px;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text);
   font-size: 13px;
   text-align: left;
@@ -2966,8 +3131,8 @@ dialog.modal-overlay::backdrop {
   padding: 4px 6px;
   background: var(--surface);
   border: 1px solid var(--surface-3);
-  border-radius: 8px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
   z-index: 30;
 }
 
@@ -2990,7 +3155,7 @@ dialog.modal-overlay::backdrop {
   padding: 0;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
 }
@@ -3033,8 +3198,8 @@ dialog.modal-overlay::backdrop {
   padding: 4px;
   background: var(--surface);
   border: 1px solid var(--surface-3);
-  border-radius: 8px;
-  box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
 }
 
 .tc-ds-menu.open {
@@ -3080,7 +3245,7 @@ dialog.modal-overlay::backdrop {
   padding: 6px 8px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13px;
   text-align: left;
@@ -3125,7 +3290,7 @@ dialog.modal-overlay::backdrop {
   padding: 0 10px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
 }
@@ -3135,8 +3300,8 @@ dialog.modal-overlay::backdrop {
 }
 
 .tc-ds-opt.active {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .tc-ds-opt svg {
@@ -3169,7 +3334,7 @@ dialog.modal-overlay::backdrop {
   padding: 0;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
 }
@@ -3203,7 +3368,7 @@ dialog.modal-overlay::backdrop {
   padding: 0 10px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -3235,8 +3400,8 @@ dialog.modal-overlay::backdrop {
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--surface-2);
-  border-radius: 4px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-2);
 }
 
 .tc-ind-menu.open {
@@ -3267,7 +3432,7 @@ dialog.modal-overlay::backdrop {
   width: 100%;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -3301,13 +3466,18 @@ dialog.modal-overlay::backdrop {
    кнопки без рамок и перегородок, ховер — подложка, активная — синяя */
 .tc-tf-group {
   display: flex;
-  gap: 2px;
+  gap: 4px;
+  /* Дорожка невидимая (плоский стиль) */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 3px;
 }
 
 .tc-tf-group button {
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   color: var(--text);
   padding: 8px 10px;
   font-size: 13px;
@@ -3319,8 +3489,8 @@ dialog.modal-overlay::backdrop {
 }
 
 .tc-tf-group button.active {
-  background: var(--accent);
-  color: #fff;
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* Сегмент типа графика (свечи/бары/линия/области) — стиль панели разметки */
@@ -3340,7 +3510,7 @@ dialog.modal-overlay::backdrop {
   justify-content: center;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   cursor: pointer;
   padding: 0;
@@ -3369,8 +3539,8 @@ dialog.modal-overlay::backdrop {
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--surface-2);
-  border-radius: 4px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-2);
 }
 
 .tc-type-menu.open {
@@ -3386,7 +3556,7 @@ dialog.modal-overlay::backdrop {
   width: 100%;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -3447,7 +3617,7 @@ dialog.modal-overlay::backdrop {
   justify-content: center;
   background: color-mix(in srgb, var(--surface-2) 90%, transparent);
   border: 1px solid var(--surface-3);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text);
   cursor: pointer;
   transition: all 0.15s;
@@ -3477,8 +3647,8 @@ dialog.modal-overlay::backdrop {
   padding: 6px;
   background: var(--surface);
   border: 1px solid var(--surface-2);
-  border-radius: 4px;
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.25), 0 10px 24px rgba(0, 0, 0, 0.18);
+  border-radius: var(--radius-xs);
+  box-shadow: var(--shadow-2);
 }
 
 .tc-scale-menu.open {
@@ -3493,7 +3663,7 @@ dialog.modal-overlay::backdrop {
   width: 100%;
   background: transparent;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -3622,7 +3792,7 @@ dialog.modal-overlay::backdrop {
   padding: 0 10px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -3651,7 +3821,7 @@ dialog.modal-overlay::backdrop {
   padding: 0 10px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -3685,7 +3855,7 @@ dialog.modal-overlay::backdrop {
   padding: 0 10px;
   background: transparent;
   border: none;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 13px;
   cursor: pointer;
@@ -3748,7 +3918,7 @@ dialog.modal-overlay::backdrop {
   flex: 1;
   background: transparent;
   border: 1px solid var(--surface-3);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   font-size: 12px;
   padding: 6px 8px;
@@ -3762,9 +3932,9 @@ dialog.modal-overlay::backdrop {
 }
 
 .tc-ind-tab.active {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: #fff;
+  background: var(--accent-soft);
+  border-color: color-mix(in srgb, var(--accent) 40%, transparent);
+  color: var(--accent);
 }
 
 .tc-ind-tab-pane {
@@ -3802,7 +3972,7 @@ dialog.modal-overlay::backdrop {
   padding: 1px;
   background: var(--surface-2);
   border: 1px solid var(--surface-3);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   cursor: pointer;
 }
 
@@ -3826,7 +3996,7 @@ dialog.modal-overlay::backdrop {
   gap: 6px;
   background: var(--surface-2);
   border: 1px solid var(--surface-3);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 3px 8px;
   font-size: 12px;
   color: var(--text);
@@ -3924,7 +4094,7 @@ dialog.modal-overlay::backdrop {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 7px 12px;
   font-size: 12px;
   font-weight: 600;
@@ -3958,7 +4128,7 @@ dialog.modal-overlay::backdrop {
   background: var(--surface);
   border: 1px solid var(--border);
   color: var(--text);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   padding: 8px 10px;
   font-size: 13px;
   min-width: 280px;
@@ -3970,9 +4140,10 @@ dialog.modal-overlay::backdrop {
 .futoi-periods {
   display: flex;
   gap: 4px;
-  background: var(--bg);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  /* Дорожка невидимая (плоский стиль) */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   padding: 3px;
 }
 .futoi-periods button {
@@ -3980,14 +4151,14 @@ dialog.modal-overlay::backdrop {
   border: none;
   color: var(--muted);
   padding: 6px 14px;
-  border-radius: 4px;
+  border-radius: var(--radius-full);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
 .futoi-periods button:hover { color: var(--text); background: var(--hover); }
-.futoi-periods button.active { background: var(--accent); color: #fff; }
+.futoi-periods button.active { background: var(--accent-soft); color: var(--accent); }
 
 /* Сводка по последнему торговому дню */
 .futoi-summary {
@@ -3999,7 +4170,7 @@ dialog.modal-overlay::backdrop {
 .futoi-sum-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 12px 14px;
   min-width: 0;
 }
@@ -4040,7 +4211,7 @@ dialog.modal-overlay::backdrop {
 .futoi-card {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -4052,20 +4223,25 @@ dialog.modal-overlay::backdrop {
   display: flex;
   flex-wrap: wrap;
   gap: 4px;
+  /* Дорожка невидимая (плоский стиль) */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 3px;
 }
 .futoi-modes button {
   background: transparent;
   border: 1px solid transparent;
   color: var(--muted);
   padding: 6px 12px;
-  border-radius: 5px;
+  border-radius: var(--radius-full);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
 .futoi-modes button:hover { color: var(--text); background: var(--hover); }
-.futoi-modes button.active { background: var(--accent); color: #fff; }
+.futoi-modes button.active { background: var(--accent-soft); color: var(--accent); }
 
 .futoi-legend {
   display: flex;
@@ -4082,7 +4258,7 @@ dialog.modal-overlay::backdrop {
   color: var(--text);
   font-size: 12px;
   padding: 4px 8px;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   cursor: pointer;
   transition: background 0.2s, color 0.2s;
 }
@@ -4118,10 +4294,10 @@ dialog.modal-overlay::backdrop {
   pointer-events: none;
   background: color-mix(in srgb, var(--surface) 97%, transparent);
   border: 1px solid var(--surface-3);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 8px 10px;
   min-width: 180px;
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+  box-shadow: var(--shadow-2);
   font-size: 12px;
   color: var(--text);
 }
@@ -4231,12 +4407,12 @@ dialog.modal-overlay::backdrop {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  border-radius: 6px;
+  border-radius: var(--radius-full);
   padding: 8px 14px;
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;
-  transition: background 0.2s, border-color 0.2s, opacity 0.2s;
+  transition: background 0.2s, border-color 0.2s, opacity 0.2s, filter 0.2s, transform 0.15s;
 }
 
 .reports-refresh {
@@ -4249,11 +4425,13 @@ dialog.modal-overlay::backdrop {
 .reports-refresh.loading svg { animation: reports-spin 0.9s linear infinite; }
 
 .reports-upload-btn {
-  background: var(--accent);
-  border: 1px solid var(--accent);
+  background: var(--btn-primary-bg);
+  border: 1px solid transparent;
   color: #fff;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.18);
 }
-.reports-upload-btn:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.reports-upload-btn:hover { filter: brightness(1.08); }
+.reports-upload-btn:active { transform: scale(0.98); }
 .reports-upload-btn:disabled { opacity: 0.6; cursor: progress; }
 .reports-upload-btn svg { width: 14px; height: 14px; }
 
@@ -4266,7 +4444,7 @@ dialog.modal-overlay::backdrop {
   padding: 3px;
   background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   overflow-x: auto;
   margin-bottom: 12px;
 }
@@ -4277,7 +4455,7 @@ dialog.modal-overlay::backdrop {
   border: none;
   color: var(--muted);
   padding: 7px 13px;
-  border-radius: 4px;
+  border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 600;
   white-space: nowrap;
@@ -4285,12 +4463,12 @@ dialog.modal-overlay::backdrop {
   transition: background 0.2s, color 0.2s;
 }
 .reports-tab:hover { color: var(--text); background: var(--hover); }
-.reports-tab.active { background: var(--accent); color: #fff; }
+.reports-tab.active { background: var(--accent-soft); color: var(--accent); }
 
 .reports-panel {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 
@@ -4325,7 +4503,9 @@ dialog.modal-overlay::backdrop {
 
 .reports-table {
   width: 100%;
-  border-collapse: collapse;
+  /* separate — для скруглённой hover-подсветки строк */
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: 14px;
 }
 
@@ -4333,7 +4513,10 @@ dialog.modal-overlay::backdrop {
   position: sticky;
   top: 0;
   z-index: 1;
-  background: var(--hover);
+  /* Стеклянная шапка — как у .reports-fin-table */
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   color: var(--text-2);
   font-size: 13px;
   font-weight: 600;
@@ -4353,11 +4536,17 @@ dialog.modal-overlay::backdrop {
   line-height: 1.35;
 }
 
+/* Периоды — числовые колонки, выравнивание вправо (метрика слева) */
+.reports-table th:nth-child(n+2),
+.reports-table td:nth-child(n+2) { text-align: right; }
+
 .reports-table tr:last-child td { border-bottom: none; }
 
 /* Подсветка всей строки при наведении — сплошным цветом, чтобы было
-   видно, где курсор. */
+   видно, где курсор; края скруглены */
 .reports-table tr.reports-row:hover td { background: var(--hover); }
+.reports-table tr.reports-row:hover td:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.reports-table tr.reports-row:hover td:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 
 .reports-row-bold td { font-weight: 700; color: var(--text-strong); }
 
@@ -4395,7 +4584,7 @@ dialog.modal-overlay::backdrop {
   text-align: center;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 .reports-empty-icon { color: var(--muted-2); opacity: 0.8; }
@@ -4421,7 +4610,7 @@ dialog.modal-overlay::backdrop {
   color: var(--muted);
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 .reports-spinner {
@@ -4438,7 +4627,7 @@ dialog.modal-overlay::backdrop {
   padding: 10px 14px;
   background: color-mix(in srgb, var(--warn) 7%, transparent);
   border: 1px solid color-mix(in srgb, var(--warn) 28%, transparent);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
 }
 
 .reports-notes-title {
@@ -4473,7 +4662,7 @@ dialog.modal-overlay::backdrop {
   display: inline-block;
   margin-right: 8px;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: color-mix(in srgb, var(--warn) 16%, transparent);
   border: 1px solid color-mix(in srgb, var(--warn) 40%, transparent);
   color: var(--warn);
@@ -4500,7 +4689,7 @@ dialog.modal-overlay::backdrop {
     url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23787b86' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
     no-repeat right 10px center / 14px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   color: var(--text);
   font-size: 14px;
   font-weight: 600;
@@ -4535,7 +4724,7 @@ dialog.modal-overlay::backdrop {
   padding: 12px 14px;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
 }
 .reports-company-title {
   display: flex;
@@ -4570,9 +4759,10 @@ dialog.modal-overlay::backdrop {
   display: flex;
   gap: 4px;
   padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  /* Дорожка невидимая (плоский стиль, как во всём терминале) */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
   flex-wrap: wrap;
 }
 .reports-filter {
@@ -4580,36 +4770,37 @@ dialog.modal-overlay::backdrop {
   border: none;
   color: var(--muted);
   padding: 7px 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
   white-space: nowrap;
 }
 .reports-filter:hover { color: var(--text); background: var(--hover); }
-.reports-filter.active { background: var(--accent); color: #fff; }
+.reports-filter.active { background: var(--accent-soft); color: var(--accent); }
 .reports-filter:disabled { opacity: 0.4; cursor: default; }
 
 .reports-view-toggle {
   display: flex;
   gap: 4px;
   padding: 3px;
-  background: var(--surface);
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  /* Дорожка невидимая (плоский стиль) */
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
 }
 .reports-view-toggle button {
   background: transparent;
   border: none;
   color: var(--muted);
   padding: 7px 12px;
-  border-radius: 4px;
+  border-radius: var(--radius-full);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
 .reports-view-toggle button:hover { color: var(--text); background: var(--hover); }
-.reports-view-toggle button.active { background: var(--accent); color: #fff; }
+.reports-view-toggle button.active { background: var(--accent-soft); color: var(--accent); }
 
 /* Подпись единиц над таблицей Yahoo-отчётности (акции США). */
 .reports-us-note {
@@ -4643,7 +4834,7 @@ dialog.modal-overlay::backdrop {
 .reports-fin-wrap {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow: auto;
   max-height: calc(100vh - 300px);
   min-height: 180px;
@@ -4666,7 +4857,11 @@ dialog.modal-overlay::backdrop {
   position: sticky;
   top: 0;
   z-index: 2;
-  background: var(--hover);
+  /* Стеклянная шапка: строки просвечивают сквозь неё при вертикальном
+     скролле, blur морозьет их в мягкую подложку (frosted glass) */
+  background: color-mix(in srgb, var(--surface) 72%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
   border-bottom: 1px solid var(--surface-3);
   color: var(--text-2);
   font-size: 13px;
@@ -4690,9 +4885,12 @@ dialog.modal-overlay::backdrop {
   max-width: 400px;
 }
 /* Подсветка всей строки при наведении: сплошной фон, включая липкую
-   первую колонку, чтобы было видно, где курсор. */
+   первую колонку, чтобы было видно, где курсор; края строки скруглены
+   (border-collapse: separate у таблицы это позволяет) */
 .reports-fin-table tbody tr:hover td,
 .reports-fin-table tbody tr:hover td:first-child { background: var(--hover); }
+.reports-fin-table tbody tr:hover td:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.reports-fin-table tbody tr:hover td:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
 .reports-fin-table tbody tr.reports-fin-group:hover td { background: var(--surface-deep); }
 
 .reports-fin-table .reports-period-label {
@@ -4746,7 +4944,7 @@ dialog.modal-overlay::backdrop {
   padding: 3px 10px;
   background: var(--hover);
   border: 1px solid var(--surface-3);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text-2);
   font-size: 12px;
   font-weight: 600;
@@ -4773,7 +4971,7 @@ dialog.modal-overlay::backdrop {
   padding: 0;
   background: var(--hover);
   border: 1px solid var(--surface-3);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   color: var(--text-2);
   cursor: pointer;
   transition: background 0.15s, border-color 0.15s, color 0.15s;
@@ -4811,7 +5009,7 @@ dialog.modal-overlay::backdrop {
 .reports-docs {
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
 }
 .reports-docs-head {
@@ -4856,7 +5054,7 @@ dialog.modal-overlay::backdrop {
   background: var(--hover);
   border: 1px solid var(--border);
   color: var(--text-2);
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   padding: 5px 10px;
   font-size: 12px;
   font-weight: 600;
@@ -4871,7 +5069,7 @@ dialog.modal-overlay::backdrop {
   height: 26px;
   background: transparent;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   cursor: pointer;
 }
@@ -4886,7 +5084,7 @@ dialog.modal-overlay::backdrop {
   height: 26px;
   background: transparent;
   border: none;
-  border-radius: 5px;
+  border-radius: var(--radius-sm);
   color: var(--muted);
   cursor: pointer;
   transition: color 0.15s, background 0.15s;
@@ -4988,7 +5186,7 @@ dialog.modal-overlay::backdrop {
   align-items: center;
   gap: 6px;
   padding: 4px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background: var(--surface-2);
   font-size: 12px;
   font-weight: 600;
@@ -5069,10 +5267,10 @@ dialog.modal-overlay::backdrop {
   align-items: center;
   gap: 10px;
   padding: 16px 22px;
-  border-radius: 10px;
+  border-radius: var(--radius-lg);
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid var(--border);
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  box-shadow: var(--shadow-2);
   z-index: 5;
   pointer-events: none;
 }
@@ -5117,8 +5315,8 @@ dialog.modal-overlay::backdrop {
   width: min(560px, calc(100vw - 32px));
   background: var(--surface);
   border: 1px solid var(--surface-3);
-  border-radius: 10px;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-3);
   overflow: hidden;
   color: var(--text);
 }
@@ -5145,7 +5343,7 @@ dialog.modal-overlay::backdrop {
   justify-content: space-between;
   gap: 10px;
   padding: 8px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   font-size: 13px;
   cursor: pointer;
   color: var(--text-2);
@@ -5159,7 +5357,7 @@ dialog.modal-overlay::backdrop {
   font-size: 11px;
   color: var(--muted);
   border: 1px solid var(--border);
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 1px 6px;
 }
 .cp-item kbd,
@@ -5170,7 +5368,7 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 1px 6px;
   white-space: nowrap;
 }
@@ -5219,7 +5417,7 @@ dialog.modal-overlay::backdrop {
   background: var(--surface-2);
   border: 1px solid var(--border);
   border-bottom-width: 2px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   padding: 1px 6px;
   white-space: nowrap;
 }
@@ -5241,7 +5439,7 @@ dialog.modal-overlay::backdrop {
   appearance: none;
   -webkit-appearance: none;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   overflow: hidden;
   background: var(--surface-2);
 }
@@ -5275,7 +5473,7 @@ dialog.modal-overlay::backdrop {
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   font-size: 12px;
   font-weight: 600;
   color: var(--warn);
@@ -5296,7 +5494,7 @@ dialog.modal-overlay::backdrop {
   align-items: center;
   gap: 6px;
   padding: 3px 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
@@ -5454,7 +5652,7 @@ dialog.modal-overlay::backdrop {
   .portfolio-summary {
     display: flex; flex-direction: column; gap: 0;
     margin-bottom: 16px;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
   }
   .summary-card {
     display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
@@ -5536,7 +5734,7 @@ dialog.modal-overlay::backdrop {
       url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23787b86' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
       no-repeat right 10px center / 14px;
     border: 1px solid var(--border);
-    border-radius: 6px;
+    border-radius: var(--radius-sm);
     color: var(--text); font-family: inherit; font-size: 16px; font-weight: 600;
     text-overflow: ellipsis;
     cursor: pointer;
@@ -5546,7 +5744,7 @@ dialog.modal-overlay::backdrop {
   .portfolio-sort-dir {
     flex: none; width: 40px; height: 40px;
     display: inline-flex; align-items: center; justify-content: center;
-    background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm);
     color: var(--text); cursor: pointer;
   }
   .portfolio-sort-dir svg { width: 16px; height: 16px; }
@@ -5575,7 +5773,7 @@ dialog.modal-overlay::backdrop {
     margin-bottom: 10px;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: 8px;
+    border-radius: var(--radius-lg);
   }
   .portfolio-table tr:hover { background: var(--surface); }
   /* Пары «подпись слева — значение справа». Подписи в обычном регистре, а не
@@ -5606,7 +5804,7 @@ dialog.modal-overlay::backdrop {
      самом узком экране (320px) колонка уже блока кнопок — flex-wrap
      переносит лишнюю кнопку на вторую строку */
   .portfolio-table td.pos-actions { grid-column: 2; grid-row: 5; justify-content: flex-end; align-items: center; gap: 4px; }
-  .portfolio-table .btn-icon { width: 44px; height: 44px; margin-right: 0; border-radius: 6px; }
+  .portfolio-table .btn-icon { width: 44px; height: 44px; margin-right: 0; border-radius: var(--radius-sm); }
   .portfolio-table .btn-icon svg { width: 18px; height: 18px; }
   /* Пустой портфель / ошибка загрузки — карточка с сообщением */
   .portfolio-table td.empty-state { grid-column: 1 / -1; justify-content: center; padding: 32px 12px; }
@@ -5675,7 +5873,111 @@ dialog.modal-overlay::backdrop {
    с мышью блок не действует */
 @media (max-width: 768px) and (hover: none) {
   .portfolio-table .btn-icon:hover { background: transparent; color: var(--muted); border-color: var(--surface-3); }
-  .chart-mode-switch .btn-secondary:hover:not(.active) { background: var(--surface-2); }
+  .chart-mode-switch .btn-secondary:hover:not(.active) { background: transparent; }
   .table-header-row .btn-small:hover { background: var(--surface-2); }
   .deals-del:hover { background: transparent; color: var(--al-text-muted); }
+}
+
+/* ==========================================================================
+   22. 🧊 СТЕКЛО ПЛАВАЮЩИХ СЛОЁВ (backdrop-filter)
+   ========================================================================== */
+/* Меню, тултипы, модалки и палитра команд — полупрозрачные с блюром:
+   страница просвечивает, слой читается как «стеклянный» (глубина вместо
+   плоских панелей). Токены --glass-* в :root.
+   Секция стоит в конце файла: перекрывает исходные фоны по порядку
+   каскада при совпадающей специфичности (включая #notes-* правила). */
+.modal-box,
+.cp-box,
+.heatmap-tooltip,
+.futoi-tooltip,
+.list-selector-menu,
+.symbol-search-menu,
+.wl-context-menu,
+.favorite-picker,
+.admin-menu,
+.toast,
+.tc-ctx-menu,
+.tc-draw-settings,
+.tc-ds-menu,
+.tc-ind-menu,
+.tc-type-menu,
+.tc-scale-menu,
+.wl-chart-spinner {
+  background: var(--glass-bg);
+  border-color: color-mix(in srgb, var(--border) 65%, transparent);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* Крупные модальные слои: подложка плотнее и блюр сильнее — за диалогом
+   больше контента, лёгкое стекло хуже читается */
+.modal-box,
+.cp-box {
+  background: var(--glass-bg-strong);
+  -webkit-backdrop-filter: var(--glass-blur-strong);
+  backdrop-filter: var(--glass-blur-strong);
+}
+
+/* Выпадашки Quill в доке заметок: стеклянная подложка без смены рамки —
+   своя --n-* схема нот остаётся */
+#notes-toolbar .ql-picker-options,
+#notes-list .ql-snow .ql-tooltip {
+  background: var(--glass-bg);
+  -webkit-backdrop-filter: var(--glass-blur);
+  backdrop-filter: var(--glass-blur);
+}
+
+/* Подложка модалок: страница за диалогом размывается и затемняется —
+   фокус на диалоге, содержимое под ним не отвлекает */
+dialog.modal-overlay::backdrop,
+.cp-dialog::backdrop {
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+
+/* Фолбэк: без backdrop-filter полупрозрачная подложка теряет контраст —
+   возвращаем плотный surface (слой остаётся просто без стекла) */
+@supports not (backdrop-filter: blur(1px)) {
+  .modal-box,
+  .cp-box,
+  .heatmap-tooltip,
+  .futoi-tooltip,
+  .list-selector-menu,
+  .symbol-search-menu,
+  .wl-context-menu,
+  .favorite-picker,
+  .admin-menu,
+  .toast,
+  .tc-ctx-menu,
+  .tc-draw-settings,
+  .tc-ds-menu,
+  .tc-ind-menu,
+  .tc-type-menu,
+  .tc-scale-menu,
+  .wl-chart-spinner,
+  #notes-toolbar .ql-picker-options,
+  #notes-list .ql-snow .ql-tooltip {
+    background: var(--surface);
+  }
+}
+
+/* ==========================================================================
+   23. ☀️ СВЕТЛАЯ ТЕМА: КАРТОЧКИ С ТЕНЬЮ
+   ========================================================================== */
+/* Белые карточки на светло-сером фоне читаются объёмом, а не заливкой:
+   мягкая тень приподнимает карточку, граница дополнительно притушена
+   (border через color-mix). В тёмной теме карточки остаются плоскими —
+   глубину там дают surface-слои и стекло */
+:root[data-theme='light'] .heatmap-section,
+:root[data-theme='light'] .summary-card,
+:root[data-theme='light'] .chart-container,
+:root[data-theme='light'] .portfolio-table-container,
+:root[data-theme='light'] .futoi-card,
+:root[data-theme='light'] .futoi-sum-card,
+:root[data-theme='light'] .reports-panel,
+:root[data-theme='light'] .reports-fin-wrap,
+:root[data-theme='light'] .reports-docs,
+:root[data-theme='light'] .reports-notes {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05), 0 4px 16px rgba(15, 23, 42, 0.07);
+  border-color: color-mix(in srgb, var(--border) 70%, transparent);
 }

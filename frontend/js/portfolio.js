@@ -531,7 +531,7 @@ function renderPortfolio(data) {
              ничего не весит», а не «цена не подтянулась» -->
         <td class="pos-weight" data-label="Доля">${pos.weight_pct != null ? formatPctRu(pos.weight_pct) : '—'}%</td>
         <td class="pos-pnl ${pnlClass}"><span class="visually-hidden">Прибыль/убыток: </span>${pnlSign}${formatPriceAuto(pos.pnl)} ₽</td>
-        <td class="pos-pnl-pct ${pnlClass}"><span class="visually-hidden">Прибыль/убыток, %: </span>${pnlSign}${formatPctRu(pos.pnl_pct)}%</td>
+        <td class="pos-pnl-pct ${pnlClass}"><span class="visually-hidden">Прибыль/убыток, %: </span><span class="pnl-badge">${pnlSign}${formatPctRu(pos.pnl_pct)}%</span></td>
         <td class="pos-actions">
           <button class="btn-icon deals" onclick="openDealsModal('${pos.symbol}')" title="История сделок">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -613,30 +613,30 @@ function chartTheme() {
     text: v('--text', '#d1d4dc'),
     surface: v('--surface', '#1e222d'),
     surface3: v('--surface-3', '#363a45'),
-    grid: v('--surface-2', '#2a2e39'),
+    // Линии сетки: полупрозрачный нейтральный токен --chart-grid вместо
+    // плотного surface-2 — сетка намекает на масштаб, а не режет взгляд
+    grid: v('--chart-grid', 'rgba(255, 255, 255, 0.07)'),
     muted: v('--muted', '#787b86'),
     success: v('--success', '#26a69a'),
     danger: v('--danger', '#ef5350'),
   };
 }
 
-// Цвет сегмента диаграммы — детерминированно из подписи (тикер или сектор):
-// hash → оттенок с шагом «золотого сечения». Фиксированная палитра из 11
-// цветов закольцевалась на 12+ сегментах (X5 и TRNFP получали один синий);
-// хэш различает любое число позиций, соседние тикеры дают далёкие оттенки.
-// Насыщенность/светлота фиксированы — цвет одинаково читается в тёмной и
-// светлой теме и стабилен между рендерами (тикер всегда одного цвета)
-function segmentColor(label) {
-  const s = String(label || '');
-  let hash = 0;
-  for (let i = 0; i < s.length; i++) hash = (hash * 31 + s.charCodeAt(i)) >>> 0;
-  // Подмешиваем старшие биты: короткие тикеры без перемешивания сгущаются
-  // у соседних оттенков (X5/SNGSP получали почти один зелёный)
-  hash ^= hash >>> 15;
-  hash = Math.imul(hash, 2246822519) >>> 0;
-  hash ^= hash >>> 13;
-  const hue = (hash * 137.508) % 360;
-  return `hsl(${hue.toFixed(1)}, 62%, 52%)`;
+// Цвет сегмента диаграммы — курируемая палитра: 12 согласованно
+// приглушённых оттенков (единая насыщенность/светлота, тёплые и холодные
+// чередуются) вместо полного круга hsl-«радуги», которая выглядела пёстро
+// и «дёшево». Цвета назначаются по порядку позиций: соседние сегменты
+// гарантированно разные; на 13+ второй проход теми же цветами с
+// прозрачностью 70% — повторы читаются мягко, а рамки из surface всё
+// равно разделяют сегменты. Детерминированность между рендерами
+// сохраняется: порядок позиций стабилен, тикер всегда одного цвета.
+const SEGMENT_PALETTE = [
+  '#5b9bee', '#4cc396', '#f2b64c', '#ec7a92', '#9e8bec', '#4cc0d9',
+  '#96cc5c', '#ec8467', '#cd87db', '#71b46e', '#8aa1e4', '#e7d254',
+];
+function segmentColor(label, index) {
+  const base = SEGMENT_PALETTE[index % SEGMENT_PALETTE.length];
+  return index < SEGMENT_PALETTE.length ? base : `${base}b3`;
 }
 
 // Круговая диаграмма распределения
@@ -676,7 +676,9 @@ function renderPieChart(positions) {
         data: values,
         backgroundColor: labels.map(segmentColor),
         borderColor: th.surface,
-        borderWidth: 2
+        borderWidth: 2,
+        // Сегмент слегка «выезжает» при наведении — современный отклик
+        hoverOffset: 6
       }]
     },
     options: {
@@ -698,6 +700,8 @@ function renderPieChart(positions) {
           bodyColor: th.text,
           borderColor: th.surface3,
           borderWidth: 1,
+          cornerRadius: 8,
+          padding: 10,
           callbacks: {
             label: function(context) {
               const value = context.parsed;
@@ -771,6 +775,9 @@ function renderBarChart(positions) {
         backgroundColor: colors, // Теперь переменная colors существует
         borderColor: colors,
         borderWidth: 1,
+        // Скруглённые концы столбцов (основание у нулевой оси остаётся
+        // прямым — borderSkipped: 'start' по умолчанию)
+        borderRadius: 6,
         // Горизонтальный вариант: 1–3 позиции не должны вырастать в «брёвна»
         ...(mobile ? { maxBarThickness: 28 } : {})
       }]
@@ -792,6 +799,8 @@ function renderBarChart(positions) {
           bodyColor: th.text,
           borderColor: th.surface3,
           borderWidth: 1,
+          cornerRadius: 8,
+          padding: 10,
           callbacks: {
             label: function(context) {
               // Положенная набок диаграмма (indexAxis 'y') несёт значение
@@ -809,19 +818,23 @@ function renderBarChart(positions) {
         // тикеры — по Y
         x: {
           grid: { color: th.grid },
+          border: { display: false },
           ticks: { color: th.muted, callback: (value) => formatPriceAuto(value) }
         },
         y: {
           grid: { display: false },
+          border: { display: false },
           ticks: { color: th.muted }
         }
       } : {
         y: {
           grid: { color: th.grid },
+          border: { display: false },
           ticks: { color: th.muted }
         },
         x: {
           grid: { display: false },
+          border: { display: false },
           ticks: { color: th.muted }
         }
       }
