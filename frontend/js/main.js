@@ -1118,6 +1118,38 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
   });
 })();
 
+// Меню «Настройки» в io-panel: клик по триггеру открывает/закрывает, клик
+// мимо, выбор пункта и Escape закрывают. Раньше меню открывалось только
+// по CSS-hover — с клавиатуры и на таче оно было недоступно. Паттерн тот
+// же, что у селектора списков (initListSelector выше); состояние держит
+// класс .open на .admin-dropdown, aria-expanded ведёт скринридер
+(function initAdminMenu() {
+  const wrap = document.getElementById('admin-dropdown');
+  const trigger = document.getElementById('admin-trigger');
+  if (!wrap || !trigger || trigger.dataset.adminMenuBound) return;
+  trigger.dataset.adminMenuBound = '1';
+  const setOpen = (open) => {
+    wrap.classList.toggle('open', open);
+    trigger.setAttribute('aria-expanded', String(open));
+  };
+  trigger.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setOpen(!wrap.classList.contains('open'));
+  });
+  // Выбор пункта (Экспорт/Импорт/Debug — inline onclick) закрывает меню
+  const menu = wrap.querySelector('.admin-menu');
+  if (menu) menu.addEventListener('click', () => setOpen(false));
+  document.addEventListener('click', (e) => {
+    if (!wrap.classList.contains('open')) return;
+    const inside = e.target && typeof e.target.closest === 'function'
+      && e.target.closest('#admin-dropdown');
+    if (!inside) setOpen(false);
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && wrap.classList.contains('open')) setOpen(false);
+  });
+})();
+
 // Кнопки управления списками (+/✎/× и «Добавить секцию») переехали в
 // дропдаун выбора списка — клики ведёт initListSelector (.list-action)
 // Отдельной кнопки «+» у поля добавления нет: Enter в поле зовёт addTicker()
