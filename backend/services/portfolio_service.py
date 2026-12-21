@@ -226,7 +226,24 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
         sector = portfolio_sector_for_symbol(clean_symbol) or SECTOR_UNSPECIFIED
     try:
         with get_session() as db:
-            existing = db.query(Position).filter_by(symbol=clean_symbol).first()
+            positions = sorted(db.query(Position).all(), key=lambda p: p.symbol)
+            # Дубли написания: 'SBER' и 'MOEX:SBER' — один тикер (base_ticker),
+            # но разные строки в БД (PK — строка символа). Целимся в точный
+            # символ; если его нет, а базовый тикер уже в портфеле в другом
+            # написании — объединяем в существующую позицию: количество
+            # суммируется, средняя пересчитывается средневзвешенно, второй
+            # строки не появляется. Фронтенд перед этим спрашивает confirm'ом
+            # (js/portfolio.js savePosition) — здесь склейка выполняется всегда,
+            # как защита от клиентов без диалога. Несколько вариантов уже в БД
+            # лечит пересчёт по журналу (recalculate_positions_from_journal).
+            existing = next((p for p in positions if p.symbol == clean_symbol), None)
+            merged_from = None
+            if existing is None:
+                base = base_ticker(clean_symbol)
+                existing = next(
+                    (p for p in positions if base_ticker(p.symbol) == base), None)
+                if existing is not None:
+                    merged_from = clean_symbol
 
             if existing:
                 total_qty = existing.quantity + quantity
@@ -243,12 +260,18 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
 
             # Добавление позиции через форму — это покупка: фиксируем в журнале
             # сделок (история должна быть полной, кем бы ни была записана
-            # сделка — формой «Добавить позицию» или модалкой сделок)
-            db.add(PortfolioTransaction(symbol=clean_symbol, side="buy",
+            # сделка — формой «Добавить позицию» или модалкой сделок).
+            # При мердже пишем под оставшимся написанием — история тикера
+            # остаётся в одном месте (модалка сделок фильтрует exact-match)
+            txn_symbol = existing.symbol if existing else clean_symbol
+            db.add(PortfolioTransaction(symbol=txn_symbol, side="buy",
                                         quantity=quantity, price=avg_price))
 
             db.commit()
-            return {"status": "ok", "symbol": clean_symbol}
+            result = {"status": "ok", "symbol": txn_symbol}
+            if merged_from:
+                result["merged_from"] = merged_from
+            return result
     except Exception as e:
         return {"status": "error", "message": str(e)}
 
@@ -468,7 +491,7 @@ def delete_transaction(txn_id: int) -> dict:
 def recalculate_positions_from_journal() -> dict:
     """Пересобирает позиции из журнала сделок (кнопка «Пересчитать по журналу»).
 
-    Сделки каждого тикера переигрываются подряд (по traded_at, затем id —
+    Сделки каждого ТИКЕРА переигрываются подряд (по traded_at, затем id —
     та же семантика, что у синхронного обновления в add_transaction):
     покупка доливает по средневзвешенной цене, продажа уменьшает количество
     со средней без изменений; ноль в моменте закрывает позицию — покупки
@@ -478,50 +501,140 @@ def recalculate_positions_from_journal() -> dict:
     удаляется (полный выход). Тикер с положительным нетто, которого нет
     в позициях, создаётся (сектор «Не указан»).
 
-    Позиции без записей в журнале не трогаются: по тикерам, заведённым
-    до появления журнала, он неполон — пересчёт стёр бы их историю.
+    Тикер группируется по базовому написанию (base_ticker): 'SBER' и
+    'MOEX:SBER' — один тикер, сделки обоих написаний идут в общий стакан.
+    Каноническое написание группы — существующая позиция (при нескольких —
+    с наибольшим числом сделок в журнале, иначе лексикографически первое
+    из журнала). Позиции-варианты другого написания удаляются: их история
+    и так в стакане, а записи журнала переписываются на канонический
+    символ (модалка сделок фильтрует exact-match). Вариант БЕЗ записей
+    в журнале (заведён напрямую в БД, мимо формы) документируется
+    синтетической покупкой в журнале от текущего момента — иначе стакан
+    о нём не знал бы, и следующее пересчитывание «съело» бы его количество,
+    приведя позицию к нетто журнала. Это явное исключение из принципа
+    «без журнала не трогаем»: оно срабатывает только при дубле базового
+    тикера (два написания одной бумаги в таблице — всегда ошибка ввода).
+    Ординарная позиция без записей в журнале по-прежнему не трогается.
 
     Returns:
         Сводка для лога: updated (символ/новые количество и средняя +
-        прежние значения), created, deleted — списки изменённых тикеров.
+        прежние значения), created, deleted — списки изменённых тикеров;
+        merged — [{symbol: каноническое, merged: [склеенные варианты]}].
     """
     with get_session() as db:
-        # Переигрывание сделок: {symbol: (quantity, avg_price)}. Порядок —
-        # момент сделки, затем id (как в list_transactions, только вверх)
-        replay: dict[str, tuple[float, float]] = {}
         txns = (db.query(PortfolioTransaction)
                 .order_by(PortfolioTransaction.traded_at,
                           PortfolioTransaction.id)
                 .all())
+        positions = {p.symbol: p for p in db.query(Position).all()}
+
+        # Написания и число сделок в журнале по каждому — по ним выбирается
+        # канонический символ группы; все написания позиций — кандидаты
+        # на склейку
+        journal_counts: dict[str, int] = {}
+        journal_variants: dict[str, set[str]] = {}
         for t in txns:
-            qty, avg = replay.get(t.symbol, (0.0, 0.0))
+            journal_counts[t.symbol] = journal_counts.get(t.symbol, 0) + 1
+            journal_variants.setdefault(base_ticker(t.symbol), set()).add(t.symbol)
+        position_variants: dict[str, list[str]] = {}
+        for sym in positions:
+            position_variants.setdefault(base_ticker(sym), []).append(sym)
+
+        updated: list[dict] = []
+        created: list[dict] = []
+        deleted: list[str] = []
+        merged: list[dict] = []
+        canonical_by_base: dict[str, str] = {}
+        # Секторы для канонических позиций, которых ещё нет: пересчёт создаст
+        # их из журнала, а реальный сектор возьмёт из склеенного варианта
+        synthetic_sectors: dict[str, str] = {}
+
+        # Склейка дублей написания — только у тикеров, которые и так
+        # пересчитываются по журналу (базы journal_variants). Вариант без
+        # своих записей документируется синтетической покупкой: стакан
+        # становится полным, повторный пересчёт ничего не теряет
+        for base in sorted(journal_variants):
+            journal_syms = sorted(journal_variants[base])
+            existing_syms = [s for s in journal_syms if s in positions]
+            # Каноническое написание: существующая позиция; при нескольких —
+            # с наибольшим числом сделок в журнале (ничья — алфавит);
+            # позиций нет — лексикографически первое из журнала
+            pool = existing_syms or journal_syms
+            canonical = sorted(
+                pool, key=lambda s: (-journal_counts.get(s, 0), s))[0]
+            canonical_by_base[base] = canonical
+
+            fold_syms = [s for s in position_variants.get(base, [])
+                         if s != canonical and s in positions]
+            if not fold_syms:
+                continue
+            merged.append({"symbol": canonical, "merged": sorted(fold_syms)})
+            sector_candidates = [positions[s] for s in fold_syms
+                                 if (positions[s].sector or "").strip()
+                                 and positions[s].sector != SECTOR_UNSPECIFIED]
+            canonical_pos = positions.get(canonical)
+            # Сектор канонической позиции сохраняется; если там «Не указан»,
+            # а у склеенного варианта он указан — берём реальный
+            if (canonical_pos is not None and sector_candidates
+                    and ((canonical_pos.sector or "").strip() == SECTOR_UNSPECIFIED)):
+                canonical_pos.sector = sector_candidates[0].sector
+            elif canonical_pos is None and sector_candidates:
+                # Каноническую позицию создаст пересчёт — сектор берём
+                # из варианта, запоминая его для шага пересчёта ниже
+                synthetic_sectors[canonical] = sector_candidates[0].sector
+            for s in fold_syms:
+                variant = positions[s]
+                if s in journal_variants[base]:
+                    continue  # история варианта уже в стакане
+                if variant.quantity > 0 and variant.avg_price > 0:
+                    # Документируем ручной остаток покупкой от текущего
+                    # момента (журнал только пополняется; в модалке сделок
+                    # и метках на графике это будет честная покупка)
+                    db.add(PortfolioTransaction(
+                        symbol=canonical, side="buy",
+                        quantity=variant.quantity, price=variant.avg_price))
+
+        # Переигрывание сделок по базовому тикеру: {base: (quantity, avg_price)}.
+        # Перечитываем журнал: в него могли добавиться синтетические покупки
+        # склейки — они тоже должны попасть в стакан
+        db.flush()
+        txns = (db.query(PortfolioTransaction)
+                .order_by(PortfolioTransaction.traded_at,
+                          PortfolioTransaction.id)
+                .all())
+        replay: dict[str, tuple[float, float]] = {}
+        for t in txns:
+            base = base_ticker(t.symbol)
+            qty, avg = replay.get(base, (0.0, 0.0))
             if t.side == "buy":
                 total = qty + t.quantity
                 if t.price > 0:  # защитно: валидация сделки требует price > 0
                     avg = (qty * avg + t.quantity * t.price) / total
-                replay[t.symbol] = (total, avg)
+                replay[base] = (total, avg)
             elif t.side == "sell":
                 qty -= t.quantity
                 if qty <= 1e-9:
                     # Полный выход в моменте: средняя обнуляется, следующие
                     # покупки начинают позицию с чистого листа
                     qty, avg = 0.0, 0.0
-                replay[t.symbol] = (qty, avg)
+                replay[base] = (qty, avg)
 
-        positions = {p.symbol: p for p in db.query(Position).all()}
-        updated: list[dict] = []
-        created: list[dict] = []
-        deleted: list[str] = []
-
-        for symbol in sorted(replay):
-            quantity = round(replay[symbol][0], 10)
-            avg_price = round(replay[symbol][1], 10)
-            position = positions.get(symbol)
+        for base in sorted(replay):
+            canonical = canonical_by_base[base]
+            quantity = round(replay[base][0], 10)
+            avg_price = round(replay[base][1], 10)
+            position = positions.get(canonical)
+            fold_syms = [s for s in position_variants.get(base, [])
+                         if s != canonical and s in positions]
 
             if quantity <= 1e-9:
-                if position is not None:
-                    db.delete(position)
-                    deleted.append(symbol)
+                # Полный выход в моменте: удаляется каноническая позиция,
+                # вместе с ней — варианты-дубли (влиты в стакан)
+                for s in position_variants.get(base, []):
+                    if s in positions:
+                        db.delete(positions[s])
+                        if s == canonical:
+                            deleted.append(s)
                 continue
 
             if avg_price <= 0:
@@ -530,18 +643,22 @@ def recalculate_positions_from_journal() -> dict:
                 # создавать позицию не с чем, а у существующей оставляем
                 # её текущую среднюю
                 if position is None:
+                    for s in fold_syms:
+                        db.delete(positions[s])
                     continue
                 avg_price = position.avg_price
 
             if position is None:
-                db.add(Position(symbol=symbol, quantity=quantity,
-                                avg_price=avg_price, sector="Не указан"))
-                created.append({"symbol": symbol, "quantity": quantity,
+                db.add(Position(symbol=canonical, quantity=quantity,
+                                avg_price=avg_price,
+                                sector=synthetic_sectors.get(
+                                    canonical, SECTOR_UNSPECIFIED)))
+                created.append({"symbol": canonical, "quantity": quantity,
                                 "avg_price": avg_price})
             elif (abs(position.quantity - quantity) > 1e-9
                     or abs(position.avg_price - avg_price) > 1e-9):
                 updated.append({
-                    "symbol": symbol,
+                    "symbol": canonical,
                     "old_quantity": position.quantity,
                     "old_avg_price": position.avg_price,
                     "quantity": quantity,
@@ -550,9 +667,23 @@ def recalculate_positions_from_journal() -> dict:
                 position.quantity = quantity
                 position.avg_price = avg_price
 
+            # Варианты-дубли удаляются: их история влита в общий стакан,
+            # а остаток (если не был в журнале) — задокументирован покупкой
+            for s in fold_syms:
+                db.delete(positions[s])
+
+        # Журнал приводится к каноническим написаниям: история тикера
+        # остаётся в одном месте — модалка сделок и метки на графике
+        # фильтруют по exact-match символа позиции
+        for t in txns:
+            canonical = canonical_by_base.get(base_ticker(t.symbol))
+            if canonical and t.symbol != canonical:
+                t.symbol = canonical
+
         db.commit()
         return {"status": "ok", "updated": updated,
-                "created": created, "deleted": deleted}
+                "created": created, "deleted": deleted,
+                "merged": merged}
 
 
 def list_position_symbols() -> list[str]:

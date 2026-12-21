@@ -251,6 +251,75 @@ window.updateAlertPortfolioBadge = async function(symbol) {
   badgeNow.hidden = !window.isInPortfolio(symbol);
 };
 
+// === КРОСС-ССЫЛКИ С ДРУГИМИ РАЗДЕЛАМИ ===
+// Портфель ↔ Watchlist ↔ алерты: клик по тикеру из таблицы портфеля
+// открывает его график в watchlist, из строки позиции создаётся алерт,
+// из watchlist тикер отправляется в форму добавления позиции. Паттерн —
+// openHeatmapSymbol (js/heatmap.js) и openReportsForTicker (js/reports.js).
+
+// Клик по тикеру в таблице портфеля → график в Watchlist. Отличие от
+// теплокарты: портфель хранит символы как их ввели (часто без префикса
+// 'MOEX:'), а watchlist — с префиксом, поэтому списки ищем по базовому
+// тикеру (portfolioBaseTicker), а в график открываем найденное написание
+// списка. Активный список проверяется первым (как openHeatmapSymbol).
+window.openPortfolioTickerInWatchlist = function(symbol) {
+  const base = window.portfolioBaseTicker(symbol);
+  if (!base) return;
+  window.navigateTo('watchlist');
+  const lists = (window.appState && window.appState.lists) || {};
+  const findInList = (listId) => {
+    const list = lists[listId];
+    if (!list || !Array.isArray(list.tickers)) return null;
+    return list.tickers.find(t => window.portfolioBaseTicker(t) === base) || null;
+  };
+  const activeId = window.appState && window.appState.activeListId;
+  let matched = activeId ? findInList(activeId) : null;
+  let listId = matched ? activeId : null;
+  if (!matched) {
+    for (const id of Object.keys(lists)) {
+      if (id.startsWith('fav_')) continue; // избранные — виртуальные списки
+      const m = findInList(id);
+      if (m) { matched = m; listId = id; break; }
+    }
+  }
+  if (!matched || !listId) {
+    log(`Тикер ${base} не найден в списках watchlist`, 'error');
+    return;
+  }
+  if (listId !== window.appState.activeListId) {
+    window.switchList(listId);
+    // Выбор переустанавливается после sync-ответа: переключение могло
+    // вернуть активный тикер списка из БД (race-guard теплокарты)
+    Promise.resolve(window.syncListWithDb(listId)).then(() => {
+      const l = window.appState.lists[listId];
+      if (l && window.appState.activeListId === listId) l.activeSymbol = matched;
+    });
+  } else {
+    const l = window.appState.lists[listId];
+    if (l) l.activeSymbol = matched;
+  }
+  // immediate=true — без дебаунса 400 мс: выбор должен успеть до sync-ответа
+  window.setActiveSymbolInDb(listId, matched, true);
+  if (typeof window.createChart === 'function') window.createChart(matched);
+};
+
+// «Добавить в портфель» из контекстного меню watchlist (ui.js rowMenuItems):
+// переход в раздел и открытая форма с подставленным тикером (написание
+// watchlist с префиксом — оно и останется в портфеле; дубли написания
+// отсечёт confirm в savePosition). Паттерн — openReportsForTicker
+// (js/reports.js), но pending-трюк не нужен: форма не зависит от загрузки
+// данных раздела. Фокус — на количестве: тикер вводить не нужно.
+window.openPortfolioAddForTicker = function(symbol) {
+  const clean = String(symbol || '').replace(/\s+/g, '').toUpperCase();
+  if (!clean) return;
+  window.navigateTo('portfolio');
+  window.openAddPositionModal();
+  const field = document.getElementById('position-symbol');
+  if (field) field.value = clean;
+  const qty = document.getElementById('position-quantity');
+  if (qty && typeof qty.focus === 'function') qty.focus();
+};
+
 // === СОРТИРОВКА ТАБЛИЦЫ ПОЗИЦИЙ ===
 // Клик по заголовку (th[data-sort]) переключает asc → desc → asc. Состояние
 // — модульная переменная: loadPortfolio перерисовывает tbody при каждом
@@ -441,7 +510,13 @@ function renderPortfolio(data) {
     return `
       <tr data-symbol="${pos.symbol}">
         <td class="pos-ticker">
-          <div class="portfolio-ticker-cell">
+          <!-- Клик по тикеру открывает график в Watchlist (как клик по плитке
+               теплокарты): openPortfolioTickerInWatchlist ищет тикер по
+               базовому написанию и открывает написание списка -->
+          <div class="portfolio-ticker-cell" role="button" tabindex="0"
+               onclick="openPortfolioTickerInWatchlist('${pos.symbol}')"
+               onkeydown="if(event.key==='Enter')openPortfolioTickerInWatchlist('${pos.symbol}')"
+               title="Открыть график в Watchlist">
             <div class="ticker-logo-container">${logoInnerHtml}</div>
             <strong>${baseTicker}</strong>
           </div>
@@ -627,8 +702,11 @@ function renderPieChart(positions) {
             label: function(context) {
               const value = context.parsed;
               const total = context.dataset.data.reduce((a, b) => a + b, 0);
-              const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : 0;
-              return `${context.label}: ${value.toFixed(2)} ₽ (${percentage}%)`;
+              const pct = total > 0 ? (value / total) * 100 : 0;
+              // Единый ru-формат с таблицей позиций: formatPriceAuto и
+              // formatPctRu дают запятую и разделители разрядов
+              // («69 627,02 ₽ (25,4%)»), toFixed печатал точку
+              return `${context.label}: ${formatPriceAuto(value)} ₽ (${formatPctRu(pct)}%)`;
             }
           }
         }
@@ -720,7 +798,8 @@ function renderBarChart(positions) {
               // в parsed.x, а не в parsed.y
               const value = mobile ? context.parsed.x : context.parsed.y;
               const sign = value > 0 ? '+' : '';
-              return `${sign}${value.toFixed(2)} ₽`;
+              // ru-формат как в таблице позиций и тултипе круговой
+              return `${sign}${formatPriceAuto(value)} ₽`;
             }
           }
         }
@@ -827,6 +906,22 @@ window.savePosition = async function() {
     return;
   }
 
+  // Дубли написания: 'SBER' и 'MOEX:SBER' — один тикер (base_ticker), но
+  // разные строки БД — позиции задвоились бы и сломали суммы. Предупреждаем
+  // и объединяем в существующее написание: сам мердж делает бэкенд
+  // (add_position — средневзвешенная, журнал под её символом), диалог лишь
+  // согласует действие. Отказ — добавление отменяется целиком.
+  await window.loadPortfolioSymbols();
+  const base = window.portfolioBaseTicker(symbol);
+  const existingVariant = (window.portfolioSymbols || [])
+    .find(s => s !== symbol && window.portfolioBaseTicker(s) === base);
+  if (existingVariant && !confirm(
+      `Тикер ${symbol} уже есть в портфеле как ${existingVariant}.\n\n`
+      + `Объединить: количество суммируется, средняя пересчитывается `
+      + `средневзвешенно, в портфеле останется написание ${existingVariant}.`)) {
+    return;
+  }
+
   try {
     const response = await window.fetchWithTimeout(API_BASE + '/api/portfolio', {
       method: 'POST',
@@ -835,11 +930,16 @@ window.savePosition = async function() {
     });
 
     if (!response.ok) throw new Error('Failed to add position');
+    const data = await response.json().catch(() => ({}));
 
     closeAddPositionModal();
     await loadPortfolio();
     window.loadPortfolioSymbols(true); // состав позиций сменился — кеш для бейджа «в портфеле»
-    log(`Добавлена позиция: ${symbol}`, 'success');
+    if (data.merged_from) {
+      log(`Объединено: ${data.merged_from} → ${data.symbol} (средняя пересчитана)`, 'success');
+    } else {
+      log(`Добавлена позиция: ${symbol}`, 'success');
+    }
   } catch (error) {
     console.error('Ошибка добавления позиции:', error);
     alert('Ошибка при добавлении позиции');
@@ -973,7 +1073,9 @@ window.recalculateFromJournal = async function() {
       + 'Количество = нетто сделок, средняя = средневзвешенная с учётом продаж.\n'
       + 'Полное закрытие сбрасывает среднюю — новые покупки начинают её заново.\n'
       + 'Ноль по тикеру — позиция удаляется.\n'
-      + 'Позиции без сделок в журнале останутся без изменений.')) {
+      + 'Позиции без сделок в журнале останутся без изменений.\n'
+      + 'Дубли написания (SBER и MOEX:SBER) склеиваются в одну позицию — '
+      + 'ручной остаток без сделок добавится в журнал покупкой.')) {
     return;
   }
   try {
@@ -988,9 +1090,10 @@ window.recalculateFromJournal = async function() {
     const updated = Array.isArray(data.updated) ? data.updated : [];
     const created = Array.isArray(data.created) ? data.created : [];
     const deleted = Array.isArray(data.deleted) ? data.deleted : [];
+    const merged = Array.isArray(data.merged) ? data.merged : [];
     await loadPortfolio();
     window.loadPortfolioSymbols(true); // состав позиций мог смениться — кеш бейджа «в портфеле»
-    const changed = updated.length + created.length + deleted.length;
+    const changed = updated.length + created.length + deleted.length + merged.length;
     if (changed === 0) {
       log('Пересчёт по журналу: позиции уже соответствуют сделкам', 'success');
       return;
@@ -999,7 +1102,12 @@ window.recalculateFromJournal = async function() {
     if (updated.length) parts.push(`обновлено ${updated.length}`);
     if (created.length) parts.push(`создано ${created.length}`);
     if (deleted.length) parts.push(`удалено ${deleted.length}`);
+    if (merged.length) parts.push(`склеено дублей ${merged.length}`);
     log(`Позиции пересчитаны по журналу: ${parts.join(', ')}`, 'success');
+    // Детали склейки: MOEX:SBER → SBER (дубли написания)
+    if (merged.length) {
+      log(`Склеены дубли написания: ${merged.map(m => `${m.merged.join(', ')} → ${m.symbol}`).join('; ')}`, 'success');
+    }
     // Детали изменений — в консоль: тикер, прежние и новые значения
     if (updated.length && console.table) {
       console.table(updated.map(u => ({

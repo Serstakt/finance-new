@@ -116,7 +116,9 @@ const POSITIONS = [
 const lastData = { positions: POSITIONS, total_value: 5000 };
 
 function rowOrder() {
-  return [...tbody.innerHTML.matchAll(/data-symbol="([^"]+)"/g)].map(m => m[1]);
+  // Только атрибут строки <tr data-symbol>: у колокольчика алерта
+  // в ячейке действий свой data-symbol с тем же значением
+  return [...tbody.innerHTML.matchAll(/<tr data-symbol="([^"]+)"/g)].map(m => m[1]);
 }
 function headerByField(field) {
   const th = theads.find(t => t.dataset.sort === field);
@@ -158,6 +160,16 @@ const lossRow = rowHtmlBySymbol('MOEX:GAZP');
 assert(lossRow.includes('class="pos-pnl text-red"'),
   'убыток: красный, как раньше');
 
+// --- 2.2) Кросс-ссылки в строке: клик по тикеру открывает график ---
+// Кнопки алертов в портфеле нет: алерты живут в колонке «Алерты» watchlist
+const sberRow2 = rowHtmlBySymbol('MOEX:SBER');
+assert(sberRow2.includes(`onclick="openPortfolioTickerInWatchlist('MOEX:SBER')"`),
+  'тикер-ячейка кликабельна: openPortfolioTickerInWatchlist');
+assert(sberRow2.includes('title="Открыть график в Watchlist"'),
+  'тикер-ячейка: подсказка «Открыть график в Watchlist»');
+assert(!sberRow2.includes('openAlertModal'),
+  'кнопки алерта в строке портфеля нет (алерты — только в watchlist)');
+
 // --- 3) Клик по P&L: asc, подсветка на своей колонке ---
 headerByField('pnl').click();
 assert(rowOrder().join(',') === 'MOEX:GAZP,MOEX:RTKM,MOEX:NOPRICE,MOEX:SBER,BINANCE:BTCUSDT',
@@ -198,6 +210,57 @@ assert(rowOrder().join(',') === 'BINANCE:BTCUSDT,MOEX:GAZP,MOEX:NOPRICE,MOEX:RTK
 sandbox.renderPortfolio({ positions: [] });
 assert(tbody.innerHTML.includes('colspan="9"') && tbody.innerHTML.includes('Портфель пуст'),
   'пустой портфель: empty-state на все 9 колонок');
+
+// --- 9) Кросс-ссылка: клик по тикеру открывает график в watchlist ---
+// Паттерн openHeatmapSymbol: переход, поиск списка по базовому тикеру
+// (портфель хранит 'SBER', watchlist — 'MOEX:SBER'), immediate-выбор.
+const navCalls = [], chartCalls = [], activeCalls = [], switchCalls = [], linkLogs = [];
+sandbox.appState = {
+  activeListId: 'default',
+  lists: {
+    default: { tickers: ['MOEX:GAZP', 'MOEX:RTKM'] },
+    second: { tickers: ['MOEX:SBER'] },
+    fav_red: { tickers: ['MOEX:SBER'] }, // виртуальный список — не кандидат
+  },
+};
+sandbox.navigateTo = (p) => navCalls.push(p);
+sandbox.switchList = (id) => { switchCalls.push(id); sandbox.appState.activeListId = id; };
+sandbox.syncListWithDb = async () => {};
+sandbox.setActiveSymbolInDb = (listId, sym, immediate) => {
+  activeCalls.push([listId, sym, !!immediate]);
+  return Promise.resolve(true);
+};
+sandbox.createChart = (sym) => chartCalls.push(sym);
+sandbox.log = (msg) => linkLogs.push(String(msg));
+
+// 9.1. Тикера нет в активном списке — ищем по базовому тикеру в других
+//      (fav_-списки пропускаются), график открывается по написанию списка
+sandbox.openPortfolioTickerInWatchlist('SBER');
+assert(navCalls.includes('watchlist'), 'клик по тикеру: переход на watchlist');
+assert(switchCalls.includes('second'), 'клик по тикеру: переключение на список с тикером');
+assert(chartCalls.includes('MOEX:SBER'),
+  'клик по тикеру: график открыт по написанию списка (MOEX:SBER, не SBER)');
+assert(activeCalls.some(c => c[0] === 'second' && c[1] === 'MOEX:SBER' && c[2] === true),
+  'клик по тикеру: activeSymbol сохранён immediate=true (без дебаунса)');
+assert(!linkLogs.some(m => m.includes('не найден')), 'клик по тикеру: без ложной ошибки');
+
+// 9.2. Тикер в активном списке — без переключения
+navCalls.length = 0; chartCalls.length = 0; activeCalls.length = 0; switchCalls.length = 0;
+sandbox.appState.activeListId = 'default';
+sandbox.appState.lists.default.tickers = ['MOEX:SBER', 'MOEX:GAZP'];
+sandbox.openPortfolioTickerInWatchlist('MOEX:SBER');
+assert(!switchCalls.length, 'тикер в активном списке: без switchList');
+assert(chartCalls.includes('MOEX:SBER'), 'тикер в активном списке: график открыт');
+
+// 9.3. Тикер только в fav_-списке — не кандидат, «не найден»
+navCalls.length = 0; chartCalls.length = 0; linkLogs.length = 0;
+sandbox.appState.lists = { default: { tickers: ['MOEX:LKOH'] }, fav_red: { tickers: ['MOEX:SBER'] } };
+sandbox.appState.activeListId = 'default';
+sandbox.openPortfolioTickerInWatchlist('SBER');
+assert(navCalls.includes('watchlist') && !chartCalls.length,
+  'только fav_-список: переход есть, график не открывается');
+assert(linkLogs.some(m => m.includes('SBER не найден в списках')),
+  'только fav_-список: сообщение «не найден» в журнале');
 
 console.log();
 if (failures) {

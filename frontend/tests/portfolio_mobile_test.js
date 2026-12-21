@@ -185,7 +185,9 @@ const PNL_ASC = `MOEX:GAZP,MOEX:RTKM,${FILLERS_ASC},MOEX:SBER,BINANCE:BTCUSDT`;
 const PNL_DESC = `MOEX:SBER,BINANCE:BTCUSDT,${FILLERS_DESC},MOEX:RTKM,MOEX:GAZP`;
 const TICKER_ASC = `BINANCE:BTCUSDT,MOEX:GAZP,${FILLERS_ASC},MOEX:RTKM,MOEX:SBER`;
 
-const rowOrder = () => [...tbody.innerHTML.matchAll(/data-symbol="([^"]+)"/g)].map(m => m[1]).join(',');
+// Только атрибут строки <tr data-symbol>: у колокольчика алерта
+// в ячейке действий свой data-symbol с тем же значением
+const rowOrder = () => [...tbody.innerHTML.matchAll(/<tr data-symbol="([^"]+)"/g)].map(m => m[1]).join(',');
 const isMobile = () => vm.runInContext('isPortfolioMobile()', sandbox);
 const lastTwoCharts = () => charts.slice(-2);                 // [круговая, столбцы] после renderPortfolioCharts
 const fireTierChange = () => mql.listeners.slice().forEach(fn => fn());
@@ -293,7 +295,7 @@ assert(barWrapper.style.height === '',
   'десктоп: inline-высота обёртки снята — действует CSS (.chart-wrapper)');
 assert(bar.options.scales.x.ticks.callback === undefined,
   'десктоп: подписи оси без форматтера (как раньше)');
-assert(bar.options.plugins.tooltip.callbacks.label({ parsed: { x: 0, y: -100 } }) === '-100.00 ₽',
+assert(bar.options.plugins.tooltip.callbacks.label({ parsed: { x: 0, y: -100 } }) === '#-100 ₽',
   'десктоп: подсказка столбцов читает parsed.y');
 
 // ==========================================================================
@@ -332,7 +334,7 @@ assert(JSON.stringify(bar.options.interaction) === '{"mode":"index","intersect":
 assert(bar.options.plugins.legend.display === false, 'телефон: легенда столбцов скрыта');
 assert(barWrapper.style.height === '476px', 'телефон: высота по числу позиций (14 × 30 + 56 = 476px)');
 assert(bar.config.data.datasets[0].maxBarThickness === 28, 'телефон: столбцы не толще 28px');
-assert(bar.options.plugins.tooltip.callbacks.label({ parsed: { x: 1234.5, y: 0 } }) === '+1234.50 ₽',
+assert(bar.options.plugins.tooltip.callbacks.label({ parsed: { x: 1234.5, y: 0 } }) === '+#1234.5 ₽',
   'телефон: подсказка читает parsed.x');
 assert(bar.options.scales.x.ticks.callback(1500) === '#1500',
   'телефон: подписи оси значений форматируются (разделители разрядов)');
