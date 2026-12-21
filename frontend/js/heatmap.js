@@ -71,6 +71,12 @@
   const HIDE_PRICE_W = 70, HIDE_PRICE_H = 48;
   const HIDE_CHANGE_W = 62, HIDE_CHANGE_H = 42;
   const HIDE_LABEL_W = 42, HIDE_LABEL_H = 26;
+  // Ниже этой высоты плитка «короткая»: тикер/%/цена полным шрифтом (15+13px)
+  // не помещаются в 2 ряда раскладки — включается компактный ярус 12/11px
+  // (css .hm-short). Полный ярус требует 57.2px (строки+паддинги+рамки),
+  // порог 58 оставляет зазор: на экранах с масштабом 125% (DPR 1.25)
+  // субпиксельное округление превратило бы точное совпадение в срез 1px.
+  const SHORT_TILE_H = 58;
 
   // Мобильное упрощение карты (≤768px — тот же брейкпоинт, что в css/styles.css
   // раздел «21. Мобильная адаптация» и в inline-виджетах index.html): ~90
@@ -744,6 +750,7 @@
       tile.classList.toggle('no-price', tw < HIDE_PRICE_W || th < HIDE_PRICE_H);
       tile.classList.toggle('no-change', tw < HIDE_CHANGE_W || th < HIDE_CHANGE_H);
       tile.classList.toggle('no-label', tw < HIDE_LABEL_W || th < HIDE_LABEL_H);
+      tile.classList.toggle('hm-short', th < SHORT_TILE_H);
       const rec = hmPeriodChanges[sym];
       tile.classList.toggle('hm-partial', hmPeriod !== 'day' && !!(rec && rec.partial));
     }
