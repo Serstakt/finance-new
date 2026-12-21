@@ -111,10 +111,20 @@ with get_session() as db:
 #    20 @ 76, продажа 5 → 15 @ 76. Канон — MERGAB (сделок в журнале
 #    поровну, алфавит ставит его первым); позиция MOEX:MERGAB удаляется,
 #    её записи журнала переписываются на MERGAB.
+#    Вариант MOEX:MERGAB — «легаси»-строки: пишутся напрямую в БД, мимо
+#    нормализующего add_transaction/add_transaction (сейчас акции РФ
+#    сохраняются без 'MOEX:', префиксные строки остались в старых базах —
+#    ровно их и должен склеивать пересчёт).
 svc.add_transaction("MERGAB", "buy", 4, 50, traded_at=datetime(2026, 2, 1))
 svc.add_transaction("MERGAB", "buy", 6, 70, traded_at=datetime(2026, 2, 2))
-svc.add_transaction("MOEX:MERGAB", "buy", 10, 90, traded_at=datetime(2026, 2, 3))
-svc.add_transaction("MOEX:MERGAB", "sell", 5, 95, traded_at=datetime(2026, 2, 4))
+with get_session() as db:
+    db.add(PortfolioTransaction(symbol="MOEX:MERGAB", side="buy", quantity=10,
+                                price=90, traded_at=datetime(2026, 2, 3)))
+    db.add(PortfolioTransaction(symbol="MOEX:MERGAB", side="sell", quantity=5,
+                                price=95, traded_at=datetime(2026, 2, 4)))
+    db.add(Position(symbol="MOEX:MERGAB", quantity=15, avg_price=76,
+                    sector="Не указан"))
+    db.commit()
 
 
 # --- Пересчёт ---------------------------------------------------------------

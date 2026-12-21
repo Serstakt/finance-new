@@ -33,6 +33,8 @@ class PositionCreate(BaseModel):
     quantity: float
     avg_price: float
     sector: str = "Не указан"
+    # Портфель позиции; старые клиенты (и запросы без поля) попадают в дефолтный
+    portfolio_id: str = "default"
 
 
 class PositionUpdate(BaseModel):
@@ -44,6 +46,7 @@ class PositionUpdate(BaseModel):
     quantity: float | None = None
     avg_price: float | None = None
     sector: str | None = None
+    portfolio_id: str = "default"
 
 
 class TransactionCreate(BaseModel):
@@ -61,6 +64,26 @@ class TransactionCreate(BaseModel):
     quantity: float
     price: float
     traded_at: Optional[datetime] = None
+    portfolio_id: str = "default"
+
+
+class PortfolioCreate(BaseModel):
+    """Создание портфеля (POST /api/portfolios) — upsert названия, как у watchlist.
+
+    id генерирует фронтенд (pf_<timestamp>); не передан — генерирует бэкенд.
+    """
+    id: Optional[str] = None
+    name: str
+
+
+class PortfolioRename(BaseModel):
+    portfolio_id: str
+    name: str
+
+
+class PortfolioReorder(BaseModel):
+    """Новый порядок портфелей в селекторе (id в порядке отображения)."""
+    order: List[str]
 
 
 class WatchlistAdd(BaseModel):

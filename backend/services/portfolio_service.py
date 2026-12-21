@@ -1,14 +1,40 @@
 import asyncio
+import sqlite3
 from datetime import datetime
 
-from sqlalchemy import Column, String, Float, Integer, DateTime
-from backend.database.database import Base, engine, get_session, safe_create_all
+from sqlalchemy import Column, String, Float, Integer, DateTime, func
+from backend.database.database import Base, DB_PATH, get_session, safe_create_all
 from backend.services import moex_service, crypto_service, us_service
 from backend.services.report_metrics_service import sector_for_symbol
 
 
+# Портфель, в который попадают позиции/сделки без явного portfolio_id
+# (все старые клиенты и данные после миграции). Название меняется
+# фронтендом как у любого другого портфеля.
+DEFAULT_PORTFOLIO_ID = "default"
+DEFAULT_PORTFOLIO_NAME = "Портфель РФ"
+
+
+class Portfolio(Base):
+    """Именованный портфель (например «Портфель РФ», «Крипта»).
+
+    Аналог Watchlist: строковый id генерирует фронтенд (pf_<timestamp>),
+    название и порядок в селекторе хранятся в БД. Позиции и журнал сделок
+    ссылаются на портфель строкой portfolio_id — FK в SQLite всё равно
+    не enforced, каскад удаления делает delete_portfolio вручную.
+    """
+    __tablename__ = 'portfolios'
+    id = Column(String, primary_key=True)
+    name = Column(String, nullable=False)
+    position = Column(Integer, nullable=True)   # порядок в селекторе (как watchlists.position)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 class Position(Base):
     __tablename__ = 'positions'
+    # Составной PK (portfolio_id, symbol): один тикер может жить в нескольких
+    # портфелях. Все запросы позиций идут через фильтр по portfolio_id.
+    portfolio_id = Column(String, primary_key=True, default=DEFAULT_PORTFOLIO_ID)
     symbol = Column(String, primary_key=True)
     quantity = Column(Float, nullable=False)
     avg_price = Column(Float, nullable=False)
@@ -41,9 +67,91 @@ class PortfolioTransaction(Base):
     price = Column(Float, nullable=False)
     traded_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
+    # Портфель сделки (см. Portfolio). None-фильтр в list_transactions
+    # оставлен для меток на графике watchlist — они собираются по ВСЕМ
+    # портфелям, чтобы сделка была видна на графике тикера независимо
+    # от того, в каком портфеле она записана.
+    portfolio_id = Column(String, nullable=False, default=DEFAULT_PORTFOLIO_ID)
 
 
 safe_create_all()
+
+
+def _migrate_multi_portfolio() -> None:
+    """Миграция одной глобальной БД на несколько именованных портфелей.
+
+    create_all не изменяет существующие таблицы, а составной PK
+    (portfolio_id, symbol) в SQLite нельзя добавить через ALTER TABLE —
+    только пересборкой (rename → create → copy → drop). Идемпотентно,
+    вызывается при импорте модуля; паттерн — migrate_columns()
+    из watchlist_service.py.
+
+    - positions: пересборка с колонкой portfolio_id; все старые строки
+      получают 'default' («Портфель РФ»);
+    - portfolio_transactions: просто ADD COLUMN с DEFAULT 'default'
+      (SQLite разрешает ADD COLUMN NOT NULL только с константным default —
+      это наш случай);
+    - индекс по journal-колонке создаётся отдельно: ALTER TABLE не
+      переносит индексы из метаданных SQLAlchemy.
+    """
+    try:
+        con = sqlite3.connect(str(DB_PATH))
+        try:
+            cols = {row[1] for row in con.execute("PRAGMA table_info(positions)")}
+            if cols and "portfolio_id" not in cols:
+                con.execute("ALTER TABLE positions RENAME TO positions_legacy_pf")
+                con.execute("""
+                    CREATE TABLE positions (
+                        portfolio_id VARCHAR NOT NULL DEFAULT 'default',
+                        symbol VARCHAR NOT NULL,
+                        quantity FLOAT NOT NULL,
+                        avg_price FLOAT NOT NULL,
+                        sector VARCHAR,
+                        PRIMARY KEY (portfolio_id, symbol)
+                    )
+                """)
+                con.execute(
+                    "INSERT INTO positions (portfolio_id, symbol, quantity, avg_price, sector) "
+                    "SELECT 'default', symbol, quantity, avg_price, sector FROM positions_legacy_pf"
+                )
+                con.execute("DROP TABLE positions_legacy_pf")
+            tx_cols = {row[1] for row in con.execute("PRAGMA table_info(portfolio_transactions)")}
+            if tx_cols and "portfolio_id" not in tx_cols:
+                con.execute(
+                    "ALTER TABLE portfolio_transactions "
+                    "ADD COLUMN portfolio_id VARCHAR NOT NULL DEFAULT 'default'"
+                )
+            con.execute(
+                "CREATE INDEX IF NOT EXISTS ix_portfolio_transactions_portfolio_id "
+                "ON portfolio_transactions (portfolio_id)"
+            )
+            con.commit()
+        finally:
+            con.close()
+    except sqlite3.Error:
+        # Таблиц ещё нет (создастся create_all со всеми колонками) или база
+        # недоступна (в т.ч. пересоздана после corruption-recovery — там
+        # create_all уже поднял свежую схему) — не роняем приложение.
+        pass
+
+
+_migrate_multi_portfolio()
+
+
+def ensure_default_portfolio() -> None:
+    """Гарантирует строку портфеля 'default' (миграция старых данных).
+
+    Название «Портфель РФ» ставится только при СОЗДАНИИ строки: если
+    пользователь его переименовал — переименование не перезатирается
+    при следующих стартах.
+    """
+    with get_session() as db:
+        if db.get(Portfolio, DEFAULT_PORTFOLIO_ID) is None:
+            db.add(Portfolio(id=DEFAULT_PORTFOLIO_ID, name=DEFAULT_PORTFOLIO_NAME))
+            db.commit()
+
+
+ensure_default_portfolio()
 
 
 VALID_SIDES = {"buy", "sell"}
@@ -93,13 +201,74 @@ def portfolio_sector_for_symbol(symbol: str) -> str | None:
 def base_ticker(symbol: str) -> str:
     """Базовый тикер без префикса источника ('MOEX:SBER' -> 'SBER').
 
-    Портфель хранит символы как их ввёл пользователь (часто без 'MOEX:'),
-    а watchlist/алерты — с префиксом. Связки «в позиции есть алерт» /
+    Акции РФ хранятся в позициях/журнале БЕЗ префикса 'MOEX:' (_strip_moex_prefix),
+    watchlist/алерты — с префиксом. Связки «в позиции есть алерт» /
     «тикер есть в портфеле» и метки сделок на графике сравнивают базовые
-    тикеры, поэтому работают без миграции данных.
+    тикеры, поэтому работают независимо от написания.
     """
     s = (symbol or "").replace(" ", "").upper()
     return s.rsplit(":", 1)[-1]
+
+
+def _strip_moex_prefix(symbol: str) -> str:
+    """Нормализация символа позиции/сделки: акции РФ — без префикса 'MOEX:'.
+
+    Голый тикер и так маршрутизируется на Мосбиржу (_fetch_position_prices:
+    всё, что не BINANCE:/US:/USIDX:, идёт в MOEX-батч), поэтому префикс
+    'MOEX:' в позиции избыточен — храним чистый тикер ('MOEX:SBER' -> 'SBER').
+    Префиксы других источников сохраняются: там он выбирает источник
+    котировок (BINANCE:BTCUSDT, US:AAPL).
+    """
+    s = (symbol or "").replace(" ", "").upper()
+    return s[5:] if s.startswith("MOEX:") else s
+
+
+def _normalize_moex_prefixes() -> None:
+    """Миграция легаси-данных: убирает префикс 'MOEX:' из позиций и журнала.
+
+    До появления _strip_moex_prefix позиции могли храниться как 'MOEX:SBER'
+    (ввод с префиксом, кросс-линк из watchlist). Приводим к голому тикеру:
+    если голое написание уже есть в том же портфеле — позиции склеиваются
+    (количество суммой, средняя средневзвешенно, сектор наследуется из
+    варианта с указанным), записи журнала переписываются на голый тикер.
+    Идемпотентно, вызывается при импорте модуля.
+    """
+    try:
+        with get_session() as db:
+            changed = False
+            for pos in (db.query(Position)
+                        .filter(Position.symbol.like("MOEX:%")).all()):
+                bare = pos.symbol[5:]
+                twin = (db.query(Position)
+                        .filter_by(portfolio_id=pos.portfolio_id, symbol=bare)
+                        .first())
+                if twin:
+                    total_qty = twin.quantity + pos.quantity
+                    twin.avg_price = ((twin.quantity * twin.avg_price
+                                       + pos.quantity * pos.avg_price) / total_qty)
+                    twin.quantity = total_qty
+                    if (pos.sector and pos.sector.strip()
+                            and pos.sector != SECTOR_UNSPECIFIED
+                            and (not twin.sector
+                                 or twin.sector == SECTOR_UNSPECIFIED)):
+                        twin.sector = pos.sector
+                    db.delete(pos)
+                else:
+                    pos.symbol = bare
+                changed = True
+            for t in (db.query(PortfolioTransaction)
+                      .filter(PortfolioTransaction.symbol.like("MOEX:%")).all()):
+                t.symbol = t.symbol[5:]
+                changed = True
+            if changed:
+                db.commit()
+    except Exception:
+        # Таблиц ещё нет (свежая БД поднимется create_all с голой схемой) —
+        # не роняем приложение, миграция повторится при следующем старте.
+        pass
+
+
+_normalize_moex_prefixes()
 
 
 def _txn_to_dict(t: PortfolioTransaction) -> dict:
@@ -111,6 +280,7 @@ def _txn_to_dict(t: PortfolioTransaction) -> dict:
         "price": t.price,
         "traded_at": t.traded_at.isoformat() if t.traded_at else None,
         "created_at": t.created_at.isoformat() if t.created_at else None,
+        "portfolio_id": t.portfolio_id,
     }
 
 
@@ -164,9 +334,11 @@ async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
     return out
 
 
-async def get_portfolio_with_pnl() -> dict:
+async def get_portfolio_with_pnl(portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
     with get_session() as db:
-        positions = db.query(Position).all()
+        positions = (db.query(Position)
+                     .filter(Position.portfolio_id == portfolio_id)
+                     .all())
 
     # Цены — максимум два батч-запроса (MOEX-снапшот + батч CoinGecko)
     # вместо последовательного запроса на каждую позицию
@@ -217,8 +389,10 @@ async def get_portfolio_with_pnl() -> dict:
     }
 
 
-async def add_position(symbol: str, quantity: float, avg_price: float, sector: str | None = None) -> dict:
-    clean_symbol = symbol.replace(" ", "").upper()
+async def add_position(symbol: str, quantity: float, avg_price: float,
+                       sector: str | None = None,
+                       portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
+    clean_symbol = _strip_moex_prefix(symbol)
     # Сектор не указан (форма шлёт пустое/«Не указан» по умолчанию) —
     # пробуем справочник отчётности: режим «По секторам» должен работать
     # без ручного ввода. Явно выбранный сектор всегда главнее.
@@ -226,7 +400,12 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
         sector = portfolio_sector_for_symbol(clean_symbol) or SECTOR_UNSPECIFIED
     try:
         with get_session() as db:
-            positions = sorted(db.query(Position).all(), key=lambda p: p.symbol)
+            # Склейка написаний — внутри своего портфеля: тот же тикер в
+            # другом портфеле остаётся отдельной позицией
+            positions = sorted(
+                (p for p in db.query(Position)
+                 .filter(Position.portfolio_id == portfolio_id).all()),
+                key=lambda p: p.symbol)
             # Дубли написания: 'SBER' и 'MOEX:SBER' — один тикер (base_ticker),
             # но разные строки в БД (PK — строка символа). Целимся в точный
             # символ; если его нет, а базовый тикер уже в портфеле в другом
@@ -256,7 +435,8 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
                 if sector and sector != SECTOR_UNSPECIFIED:
                     existing.sector = sector
             else:
-                db.add(Position(symbol=clean_symbol, quantity=quantity, avg_price=avg_price, sector=sector))
+                db.add(Position(portfolio_id=portfolio_id, symbol=clean_symbol,
+                                quantity=quantity, avg_price=avg_price, sector=sector))
 
             # Добавление позиции через форму — это покупка: фиксируем в журнале
             # сделок (история должна быть полной, кем бы ни была записана
@@ -264,7 +444,8 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
             # При мердже пишем под оставшимся написанием — история тикера
             # остаётся в одном месте (модалка сделок фильтрует exact-match)
             txn_symbol = existing.symbol if existing else clean_symbol
-            db.add(PortfolioTransaction(symbol=txn_symbol, side="buy",
+            db.add(PortfolioTransaction(portfolio_id=portfolio_id,
+                                        symbol=txn_symbol, side="buy",
                                         quantity=quantity, price=avg_price))
 
             db.commit()
@@ -302,14 +483,18 @@ def fill_sectors_from_reference() -> dict:
     return {"updated": updated, "missed": missed}
 
 
-async def remove_position(symbol: str) -> dict:
-    # Очищаем символ от пробелов и приводим к верхнему регистру
-    clean_symbol = symbol.replace(" ", "").upper()
+async def remove_position(symbol: str,
+                          portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
+    # Нормализация (в т.ч. снятие 'MOEX:'): ищем позицию в её каноническом
+    # написании, каким оно лежит в БД
+    clean_symbol = _strip_moex_prefix(symbol)
     print(f"🗑️ Попытка удалить позицию: '{clean_symbol}' (исходный: '{symbol}')")
 
     with get_session() as db:
         # Ищем позицию
-        position = db.query(Position).filter_by(symbol=clean_symbol).first()
+        position = (db.query(Position)
+                    .filter_by(portfolio_id=portfolio_id, symbol=clean_symbol)
+                    .first())
 
         if position:
             print(f"   ✅ Найдена позиция: {position.symbol}")
@@ -317,7 +502,8 @@ async def remove_position(symbol: str) -> dict:
             # средней цене (точную цену выхода знает только пользователь —
             # для неё есть модалка сделок; здесь фиксируем сам факт выхода,
             # чтобы история не теряла закрытые позиции)
-            db.add(PortfolioTransaction(symbol=clean_symbol, side="sell",
+            db.add(PortfolioTransaction(portfolio_id=portfolio_id,
+                                        symbol=clean_symbol, side="sell",
                                         quantity=position.quantity,
                                         price=position.avg_price))
             db.delete(position)
@@ -327,14 +513,16 @@ async def remove_position(symbol: str) -> dict:
         else:
             print(f"   ❌ Позиция '{clean_symbol}' не найдена в базе данных")
             # Попробуем найти все позиции для отладки
-            all_positions = db.query(Position).all()
+            all_positions = (db.query(Position)
+                             .filter(Position.portfolio_id == portfolio_id).all())
             print(f"   📋 Все позиции в базе: {[p.symbol for p in all_positions]}")
             return {"status": "error", "message": f"Position {clean_symbol} not found"}
 
 
 def update_position(symbol: str, quantity: float | None = None,
                     avg_price: float | None = None,
-                    sector: str | None = None) -> dict:
+                    sector: str | None = None,
+                    portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
     """Правит позицию напрямую (ручная сверка с брокером).
 
     Количество/средняя цена перезаписываются как введено — без средневзвешенного
@@ -348,7 +536,7 @@ def update_position(symbol: str, quantity: float | None = None,
         ValueError: не передано ни одного поля, количество/цена <= 0
             или сектор — пустая строка.
     """
-    clean_symbol = symbol.replace(" ", "").upper()
+    clean_symbol = _strip_moex_prefix(symbol)
     if quantity is None and avg_price is None and sector is None:
         raise ValueError("Не указаны поля для изменения")
     try:
@@ -366,7 +554,9 @@ def update_position(symbol: str, quantity: float | None = None,
         raise ValueError("Сектор не может быть пустым — выберите «Не указан»")
 
     with get_session() as db:
-        position = db.query(Position).filter_by(symbol=clean_symbol).first()
+        position = (db.query(Position)
+                    .filter_by(portfolio_id=portfolio_id, symbol=clean_symbol)
+                    .first())
         if position is None:
             raise LookupError(f"Позиция {clean_symbol} не найдена")
         if quantity is not None:
@@ -385,7 +575,8 @@ def update_position(symbol: str, quantity: float | None = None,
 
 
 def add_transaction(symbol: str, side: str, quantity: float, price: float,
-                    traded_at: datetime | None = None) -> dict:
+                    traded_at: datetime | None = None,
+                    portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
     """Записывает сделку в журнал и синхронно обновляет позицию (одна транзакция).
 
     Покупка: доливает в позицию по средневзвешенной цене — как add_position;
@@ -393,12 +584,14 @@ def add_transaction(symbol: str, side: str, quantity: float, price: float,
     средняя цена не меняется; количество уходит в ноль — позиция удаляется.
     Продажа без позиции отклоняется (endpoint вернёт 400): журнал должен
     отражать реальные сделки, а не корректировки несуществующих позиций.
+    Позиция и запись журнала живут в одном портфеле (portfolio_id) —
+    сделка из модалки одного портфеля не доливает позицию другого.
 
     Raises:
         ValueError: некорректный side, количество/цена <= 0 или продажа
             по тикеру, которого нет в портфеле.
     """
-    clean_symbol = symbol.replace(" ", "").upper()
+    clean_symbol = _strip_moex_prefix(symbol)
     side = (side or "").strip().lower()
     if side not in VALID_SIDES:
         raise ValueError("side должен быть 'buy' или 'sell'")
@@ -415,7 +608,9 @@ def add_transaction(symbol: str, side: str, quantity: float, price: float,
         traded_at = datetime.utcnow()
 
     with get_session() as db:
-        position = db.query(Position).filter_by(symbol=clean_symbol).first()
+        position = (db.query(Position)
+                    .filter_by(portfolio_id=portfolio_id, symbol=clean_symbol)
+                    .first())
         if side == "sell" and position is None:
             raise ValueError(
                 f"Позиция {clean_symbol} не найдена — продавать нечего. "
@@ -430,14 +625,16 @@ def add_transaction(symbol: str, side: str, quantity: float, price: float,
                 ) / total_qty
                 position.quantity = total_qty
             else:
-                db.add(Position(symbol=clean_symbol, quantity=quantity,
+                db.add(Position(portfolio_id=portfolio_id, symbol=clean_symbol,
+                                quantity=quantity,
                                 avg_price=price, sector="Не указан"))
         else:
             position.quantity -= quantity
             if position.quantity <= 1e-9:
                 db.delete(position)
 
-        txn = PortfolioTransaction(symbol=clean_symbol, side=side,
+        txn = PortfolioTransaction(portfolio_id=portfolio_id,
+                                   symbol=clean_symbol, side=side,
                                    quantity=quantity, price=price,
                                    traded_at=traded_at)
         db.add(txn)
@@ -447,9 +644,13 @@ def add_transaction(symbol: str, side: str, quantity: float, price: float,
 
 
 def list_transactions(symbol: str | None = None,
-                      limit: int = 500) -> list[dict]:
-    """Журнал сделок, новые сверху; опционально по одному тикеру.
+                      limit: int = 500,
+                      portfolio_id: str | None = None) -> list[dict]:
+    """Журнал сделок, новые сверху; опционально по одному тикеру и портфелю.
 
+    portfolio_id=None (как GET /api/portfolio/transactions по умолчанию) —
+    все портфели сразу: метки сделок на графике watchlist собираются по
+    всему журналу, чтобы сделка была видна независимо от портфеля.
     Возвращает записи в исходном виде — фильтрацию по базовому тикеру
     (позиция может храниться без префикса 'MOEX:') делает фронтенд,
     который знает, в каком виде пользователь вводил символ.
@@ -457,7 +658,11 @@ def list_transactions(symbol: str | None = None,
     with get_session() as db:
         q = db.query(PortfolioTransaction)
         if symbol:
-            q = q.filter(PortfolioTransaction.symbol == symbol.replace(" ", "").upper())
+            # Нормализуем и запрос: журнал хранит голые тикеры (акции РФ),
+            # а прислать могут любое написание
+            q = q.filter(PortfolioTransaction.symbol == _strip_moex_prefix(symbol))
+        if portfolio_id:
+            q = q.filter(PortfolioTransaction.portfolio_id == portfolio_id)
         rows = (
             q.order_by(PortfolioTransaction.traded_at.desc(),
                        PortfolioTransaction.id.desc())
@@ -488,7 +693,8 @@ def delete_transaction(txn_id: int) -> dict:
         return {"status": "ok", "id": txn_id, "symbol": symbol}
 
 
-def recalculate_positions_from_journal() -> dict:
+def recalculate_positions_from_journal(
+        portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
     """Пересобирает позиции из журнала сделок (кнопка «Пересчитать по журналу»).
 
     Сделки каждого ТИКЕРА переигрываются подряд (по traded_at, затем id —
@@ -516,6 +722,9 @@ def recalculate_positions_from_journal() -> dict:
     тикера (два написания одной бумаги в таблице — всегда ошибка ввода).
     Ординарная позиция без записей в журнале по-прежнему не трогается.
 
+    Пересчёт идёт внутри ОДНОГО портфеля: журнал и позиции фильтруются
+    по portfolio_id — сделки и позиции других портфелей не затрагиваются.
+
     Returns:
         Сводка для лога: updated (символ/новые количество и средняя +
         прежние значения), created, deleted — списки изменённых тикеров;
@@ -523,10 +732,12 @@ def recalculate_positions_from_journal() -> dict:
     """
     with get_session() as db:
         txns = (db.query(PortfolioTransaction)
+                .filter(PortfolioTransaction.portfolio_id == portfolio_id)
                 .order_by(PortfolioTransaction.traded_at,
                           PortfolioTransaction.id)
                 .all())
-        positions = {p.symbol: p for p in db.query(Position).all()}
+        positions = {p.symbol: p for p in db.query(Position)
+                     .filter(Position.portfolio_id == portfolio_id).all()}
 
         # Написания и число сделок в журнале по каждому — по ним выбирается
         # канонический символ группы; все написания позиций — кандидаты
@@ -591,14 +802,18 @@ def recalculate_positions_from_journal() -> dict:
                     # момента (журнал только пополняется; в модалке сделок
                     # и метках на графике это будет честная покупка)
                     db.add(PortfolioTransaction(
+                        portfolio_id=portfolio_id,
                         symbol=canonical, side="buy",
                         quantity=variant.quantity, price=variant.avg_price))
 
         # Переигрывание сделок по базовому тикеру: {base: (quantity, avg_price)}.
         # Перечитываем журнал: в него могли добавиться синтетические покупки
-        # склейки — они тоже должны попасть в стакан
+        # склейки — они тоже должны попасть в стакан (фильтр по портфелю
+        # обязателен и здесь: без него в реплей попали бы сделки чужих
+        # портфелей, для которых нет канонического написания)
         db.flush()
         txns = (db.query(PortfolioTransaction)
+                .filter(PortfolioTransaction.portfolio_id == portfolio_id)
                 .order_by(PortfolioTransaction.traded_at,
                           PortfolioTransaction.id)
                 .all())
@@ -649,7 +864,8 @@ def recalculate_positions_from_journal() -> dict:
                 avg_price = position.avg_price
 
             if position is None:
-                db.add(Position(symbol=canonical, quantity=quantity,
+                db.add(Position(portfolio_id=portfolio_id,
+                                symbol=canonical, quantity=quantity,
                                 avg_price=avg_price,
                                 sector=synthetic_sectors.get(
                                     canonical, SECTOR_UNSPECIFIED)))
@@ -691,8 +907,144 @@ def list_position_symbols() -> list[str]:
 
     Для бейджа «в портфеле» в модалке алерта: полный /api/portfolio тянет
     живые цены через внешние API и может отвечать секундами, бейджу
-    достаточно списка символов.
+    достаточно списка символов. Сознательно БЕЗ фильтра по портфелю:
+    «тикер есть в портфеле» — факт глобальный, в каком из портфелей —
+    неважно (метки сделок на графике собираются по тому же принципу).
     """
     with get_session() as db:
         rows = db.query(Position.symbol).all()
         return sorted(r[0] for r in rows)
+
+
+# === ИМЕНОВАННЫЕ ПОРТФЕЛИ (CRUD селектора, зеркала watchlist_service) ===
+
+def _ordered_portfolios(db):
+    """Строки portfolios в порядке отображения: position, затем created_at/id."""
+    return (
+        db.query(Portfolio)
+        .order_by(Portfolio.position.asc().nullslast(),
+                  Portfolio.created_at.asc(), Portfolio.id.asc())
+        .all()
+    )
+
+
+def get_all_portfolios() -> list[dict]:
+    """Все портфели с числом позиций, в порядке селектора.
+
+    position_count — счётчик в дропдауне (как ticker_counts у watchlists):
+    состав позиций фронтенд подтягивает только для активного портфеля
+    (полный /api/portfolio тянет живые цены), поэтому счётчик приходит
+    отдельным полем.
+    """
+    with get_session() as db:
+        rows = _ordered_portfolios(db)
+        counts = dict(
+            db.query(Position.portfolio_id, func.count(Position.symbol))
+            .group_by(Position.portfolio_id)
+            .all()
+        )
+        return [
+            {
+                "id": r.id,
+                "name": r.name,
+                "position": r.position,
+                "position_count": counts.get(r.id, 0),
+            }
+            for r in rows
+        ]
+
+
+def create_portfolio(portfolio_id: str, name: str) -> dict:
+    """Создаёт портфель (или обновляет название существующего — upsert).
+
+    Вызывается фронтендом сразу при создании, чтобы запись появилась в БД
+    немедленно (паттерн POST /api/watchlist/create). Новый портфель
+    добавляется в конец селектора (position = max+1).
+    """
+    portfolio_id = (portfolio_id or "").strip()
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Пустое название портфеля")
+    if not portfolio_id:
+        portfolio_id = f"pf_{int(datetime.utcnow().timestamp() * 1000)}"
+    with get_session() as db:
+        row = db.get(Portfolio, portfolio_id)
+        if row:
+            row.name = name
+        else:
+            max_pos = db.query(func.max(Portfolio.position)).scalar()
+            db.add(Portfolio(id=portfolio_id, name=name,
+                             position=(max_pos + 1) if max_pos is not None else 0))
+        db.commit()
+        return {"status": "ok", "portfolio_id": portfolio_id, "name": name}
+
+
+def rename_portfolio(portfolio_id: str, name: str) -> dict:
+    """Переименовывает существующий портфель.
+
+    Raises:
+        LookupError: портфеля с таким id нет.
+        ValueError: пустое название.
+    """
+    name = (name or "").strip()
+    if not name:
+        raise ValueError("Пустое название портфеля")
+    with get_session() as db:
+        row = db.get(Portfolio, portfolio_id)
+        if not row:
+            raise LookupError("Портфель не найден")
+        row.name = name
+        db.commit()
+        return {"status": "ok", "portfolio_id": portfolio_id, "name": name}
+
+
+def delete_portfolio(portfolio_id: str) -> dict:
+    """Удаляет портфель вместе с его позициями и журналом сделок.
+
+    Последний портфель удалить нельзя — UI должен всегда показывать
+    хотя бы один (иначе селектор и формы остаются без контекста).
+
+    Raises:
+        LookupError: портфеля с таким id нет.
+        ValueError: это последний портфель.
+    """
+    with get_session() as db:
+        row = db.get(Portfolio, portfolio_id)
+        if not row:
+            raise LookupError("Портфель не найден")
+        total = db.query(func.count(Portfolio.id)).scalar()
+        if total <= 1:
+            raise ValueError("Нельзя удалить последний портфель")
+        # Каскад вручную: SQLite FK не enforced (см. Portfolio), как у
+        # delete_list в watchlist_service
+        n_positions = (db.query(Position)
+                       .filter(Position.portfolio_id == portfolio_id)
+                       .delete(synchronize_session=False))
+        n_txns = (db.query(PortfolioTransaction)
+                  .filter(PortfolioTransaction.portfolio_id == portfolio_id)
+                  .delete(synchronize_session=False))
+        db.delete(row)
+        db.commit()
+        return {"status": "ok", "portfolio_id": portfolio_id,
+                "deleted_positions": n_positions, "deleted_transactions": n_txns}
+
+
+def set_portfolios_order(order_ids: list[str]) -> dict:
+    """Сохраняет порядок портфелей в селекторе (аналог set_lists_order).
+
+    Упомянутые в order_ids получают плотные позиции 0..N-1; не упомянутые
+    досылаются в конец с сохранением прежнего относительного порядка.
+    """
+    order_ids = [str(i) for i in (order_ids or [])]
+    with get_session() as db:
+        known = {r.id for r in db.query(Portfolio.id).all()}
+        ordered = [i for i in order_ids if i in known]
+        rest = [
+            r.id for r in _ordered_portfolios(db)
+            if r.id not in set(ordered)
+        ]
+        for pos, pf_id in enumerate(ordered + rest):
+            db.query(Portfolio).filter(Portfolio.id == pf_id) \
+                .update({"position": pos})
+        db.commit()
+        return {"status": "ok", "order": ordered + rest}
