@@ -1,9 +1,13 @@
-// Регрессионный тест: модалка «Изменить позицию» раздела ПОРТФЕЛЬ.
-// Средняя цена приходит из усреднения сделок с «хвостом» вещественного
-// деления (2423.7142857143) и раньше попадала в поле как есть. Прогоняет
-// РЕАЛЬНЫЙ frontend/js/portfolio.js через node:vm: openEditPositionModal
-// показывает в поле edit-position-avg-price 2 знака после точки без
-// хвостовых нулей (2423.71; 2423.00002 → 2423; целое — без дробной части).
+// Регрессионный тест: модалка «Изменить позицию» и добавление позиции
+// раздела ПОРТФЕЛЬ. Средняя цена приходит из усреднения сделок с «хвостом»
+// вещественного деления (2423.7142857143) и раньше попадала в поле как
+// есть. Прогоняет РЕАЛЬНЫЙ frontend/js/portfolio.js через node:vm:
+// openEditPositionModal показывает в поле edit-position-avg-price 2 знака
+// после точки без хвостовых нулей (2423.71; 2423.00002 → 2423; целое —
+// без дробной части). Второй сценарий — дубли написания в savePosition:
+// добавление MOEX:SBER при живой SBER спрашивает confirm и объединяется
+// бэкендом (merged_from в ответе — в лог идёт «Объединено»), отказ
+// отменяет POST, то же написание уходит без диалога.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -34,8 +38,16 @@ const els = {
   avgPrice: makeEl(),
   sector: makeEl(),
   modal: makeEl(),
+  addSymbol: makeEl(),
+  addQuantity: makeEl(),
+  addAvgPrice: makeEl(),
+  addSector: makeEl(),
 };
 const alerts = [];
+const confirms = [];
+const httpCalls = [];
+const logs = [];
+let confirmAnswer = true;
 
 const sandbox = {
   console,
@@ -48,11 +60,17 @@ const sandbox = {
       'edit-position-avg-price': els.avgPrice,
       'edit-position-sector': els.sector,
       'edit-position-modal': els.modal,
+      'position-symbol': els.addSymbol,
+      'position-quantity': els.addQuantity,
+      'position-avg-price': els.addAvgPrice,
+      'position-sector': els.addSector,
     }[id] || null),
   },
   API_BASE: '',
-  log: () => {},
+  log: (msg, kind) => logs.push({ msg: String(msg), kind }),
   alert: (msg) => alerts.push(msg),
+  confirm: (msg) => { confirms.push(msg); return confirmAnswer; },
+  closeModal: () => {},
   wirePortfolioModalForms: () => {},
   openModal: () => {},
   Option: class { constructor(text, value) { this.text = text; this.value = value; } },
@@ -63,6 +81,26 @@ sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'portfolio.js'), 'utf8'), sandbox);
+// loadPortfolio перезаписывается portfolio.js — подменяем после загрузки:
+// для теста сохранения перечитывать раздел не нужно
+sandbox.loadPortfolio = async () => {};
+sandbox.fetchWithTimeout = async (url, opts) => {
+  httpCalls.push({ url: String(url), method: (opts && opts.method) || 'GET', body: opts && opts.body });
+  if (url.includes('/api/portfolio-symbols')) {
+    return { ok: true, json: async () => ({ symbols: sandbox.portfolioSymbols }) };
+  }
+  if (url.includes('/api/portfolio') && (opts && opts.method) === 'POST') {
+    // Как бэкенд: merged_from в ответе только при другом написании дубля
+    const body = JSON.parse(opts.body);
+    const base = sandbox.portfolioBaseTicker(body.symbol);
+    const hasDup = (sandbox.portfolioSymbols || [])
+      .some(s => s !== body.symbol && sandbox.portfolioBaseTicker(s) === base);
+    return hasDup
+      ? { ok: true, json: async () => ({ status: 'ok', symbol: 'SBER', merged_from: 'MOEX:SBER' }) }
+      : { ok: true, json: async () => ({ status: 'ok', symbol: body.symbol }) };
+  }
+  return { ok: true, json: async () => ({ status: 'ok', symbol: 'SBER', merged_from: 'MOEX:SBER' }) };
+};
 
 // --- Фикстура: позиции с «хвостами» усреднения ---
 sandbox.lastPortfolioData = {
@@ -110,9 +148,63 @@ assert(parse('230,30') === 230.3 && parse('230.30') === 230.3,
   'парсер: запятая и точка дают одно число (иначе parseFloat срезал бы дробную часть)');
 assert(Number.isNaN(parse('abc')), 'парсер: мусор → NaN (проверка isNaN в save* отсечёт)');
 
+// --- 6) savePosition: дубли написания (SBER уже есть, добавляют MOEX:SBER) ---
+// (нужен await — весь блок в async IIFE, падение ловится в catch)
+async function runSavePosition() {
+  confirms.length = 0; httpCalls.length = 0; logs.length = 0;
+  els.addSymbol.value = 'MOEX:SBER';
+  els.addQuantity.value = '2';
+  els.addAvgPrice.value = '250';
+  els.addSector.value = 'Не указан';
+  await sandbox.savePosition();
+}
+
+(async () => {
+// 6.1. Дубль есть, пользователь согласился: confirm с существующим
+//      написанием, POST уходит, в лог — «Объединено».
+sandbox.portfolioSymbols = ['SBER', 'GAZP'];
+sandbox.portfolioSymbolsLoaded = true;
+confirmAnswer = true;
+await runSavePosition();
+assert(confirms.length === 1
+      && confirms[0].includes('MOEX:SBER уже есть в портфеле как SBER')
+      && confirms[0].includes('останется написание SBER'),
+  `confirm: предупреждение с обоими написаниями («${confirms[0] || ''}»)`);
+const post = httpCalls.find(c => c.method === 'POST' && c.url.includes('/api/portfolio'));
+assert(!!post, 'согласие: POST /api/portfolio ушёл');
+assert(post && JSON.parse(post.body).symbol === 'MOEX:SBER',
+  'POST: тело с введённым символом');
+assert(logs.some(l => l.msg.includes('Объединено: MOEX:SBER → SBER')),
+  'успех: в лог «Объединено: MOEX:SBER → SBER (средняя пересчитана)»');
+
+// 6.2. Дубль есть, пользователь отказался: POST не уходит.
+httpCalls.length = 0; logs.length = 0;
+confirmAnswer = false;
+await runSavePosition();
+assert(confirms.length === 1, 'отказ: confirm показан');
+assert(!httpCalls.some(c => c.method === 'POST'),
+  'отказ: POST не отправляется, добавление отменено');
+
+// 6.3. Дубля нет (кеш пуст) — без confirm, обычный лог добавления.
+sandbox.portfolioSymbols = [];
+confirmAnswer = true;
+await runSavePosition();
+assert(confirms.length === 0, 'без дубля: confirm не показывается');
+assert(logs.some(l => l.msg === 'Добавлена позиция: MOEX:SBER'),
+  'без дубля: обычный лог «Добавлена позиция»');
+
+// 6.4. То же написание (символ совпадает точно) — тоже без confirm:
+//      это штатная доливка по средневзвешенной.
+sandbox.portfolioSymbols = ['MOEX:SBER'];
+httpCalls.length = 0;
+els.addSymbol.value = 'MOEX:SBER';
+await sandbox.savePosition();
+assert(confirms.length === 0, 'то же написание: без confirm (штатная доливка)');
+
 console.log();
 if (failures) {
   console.error(`❌ Провалено проверок: ${failures}`);
   process.exit(1);
 }
-console.log('✅ Все проверки модалки «Изменить позицию» (frontend) пройдены');
+console.log('✅ Все проверки модалки «Изменить позицию» и добавления позиции (frontend) пройдены');
+})().catch(e => { console.error('CRASH:', e); process.exit(1); });

@@ -2321,11 +2321,30 @@ dialog.modal-overlay::backdrop {
 }
 
 /* Ячейка тикера портфеля: логотип + тикер + отметка «есть алерт»
-   (раньше flex был инлайн, теперь класс — бейдж добавляется точечно) */
+   (раньше flex был инлайн, теперь класс — бейдж добавляется точечно).
+   Ячейка кликабельна: открывает график тикера в Watchlist
+   (js/portfolio.js openPortfolioTickerInWatchlist), hover подсвечивает
+   тикер акцентом */
 .portfolio-ticker-cell {
   display: flex;
   align-items: center;
   gap: 10px;
+  cursor: pointer;
+}
+
+.portfolio-ticker-cell strong {
+  transition: color 0.15s;
+}
+
+.portfolio-ticker-cell:hover strong,
+.portfolio-ticker-cell:focus-visible strong {
+  color: var(--accent);
+}
+
+.portfolio-ticker-cell:focus-visible {
+  outline: 1px solid var(--accent);
+  outline-offset: 2px;
+  border-radius: 4px;
 }
 
 /* Кнопка «История сделок» в строке портфеля — акцент при наведении */

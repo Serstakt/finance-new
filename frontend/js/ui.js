@@ -876,6 +876,15 @@ window.rowMenuItems = function(sym) {
   if (!sym.startsWith('BINANCE:') && !sym.startsWith('USIDX:')) {
     items.push({ label: `Перейти в отчетность ${rowTicker}`, action: () => openReportsForTicker(sym) });
   }
+  // В портфель: тот же паттерн кросс-разделов, что «Перейти в отчетность»
+  // (js/portfolio.js openPortfolioAddForTicker — navigateTo + открытая форма
+  // с подставленным тикером). Символ передаём как есть, с префиксом:
+  // savePosition связывает написания по базовому тикеру и предупреждает
+  // о дубле confirm'ом. Крипта/индексы в портфеле тоже живут (цены тянутся
+  // по префиксу источника) — пункт показывается для всех тикеров.
+  if (typeof window.openPortfolioAddForTicker === 'function') {
+    items.push({ label: 'Добавить в портфель', action: () => window.openPortfolioAddForTicker(sym) });
+  }
   items.push(
     { label: 'Перейти в заметки', action: () => {
         sessionStorage.setItem('bottomTab', 'notes');

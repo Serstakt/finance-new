@@ -6,6 +6,10 @@
   • продажа без позиции отклоняется, некорректные поля отклоняются;
   • форма «Добавить позицию» (add_position) и удаление позиции
     (remove_position) сами пишут сделку в журнал — история полная;
+  • add_position с тикером в другом написании (BINANCE:TESTTXN при живой
+    MOEX:TESTTXN) объединяется в существующую позицию по средневзвешенной
+    (merged_from в ответе, сделка в журнале под её символом); то же
+    написание доливает как обычно, без мерджа;
   • журнал отдаётся списком (новые сверху) с фильтром по тикеру;
   • list_position_symbols отдаёт символы позиций (бейдж «в портфеле»).
 
@@ -96,25 +100,38 @@ with get_session() as db:
     check(row is not None and row.traded_at == traded,
           "переданный traded_at сохранён без изменений")
 
-# 7. add_position (форма «Добавить позицию») сама пишет покупку в журнал.
+# 7. add_position (форма «Добавить позицию») сама пишет покупку в журнал,
+#    а тикер в другом написании (BINANCE:TESTTXN при живой MOEX:TESTTXN,
+#    тот же base_ticker) объединяется в существующую позицию: количество
+#    суммируется, средняя средневзвешенная (3@100 + 2@50000 = 5@20060),
+#    сделка пишется под оставшимся написанием, merged_from в ответе.
 import asyncio
 result = asyncio.run(svc.add_position("BINANCE:TESTTXN", 2, 50000, "Другое"))
-check(result.get("status") == "ok", "add_position отработала")
+check(result.get("status") == "ok" and result.get("symbol") == "MOEX:TESTTXN",
+      "add_position отработала, позиция осталась под существующим написанием")
+check(result.get("merged_from") == "BINANCE:TESTTXN",
+      "add_position сообщила о мердже (merged_from)")
 with get_session() as db:
+    row = db.query(P).filter_by(symbol="MOEX:TESTTXN").first()
+    check(row is not None and abs(row.quantity - 5) < 1e-9
+          and abs(row.avg_price - 20060) < 1e-9,
+          "мердж: 3@100 + 2@50000 = 5 @ 20060")
     rows = (db.query(PortfolioTransaction)
-            .filter(PortfolioTransaction.symbol == "BINANCE:TESTTXN").all())
-    check(len(rows) == 1 and rows[0].side == "buy"
-          and rows[0].quantity == 2 and rows[0].price == 50000,
-          "форма добавления позиции записала покупку в журнал")
+            .filter(PortfolioTransaction.symbol == "MOEX:TESTTXN").all())
+    merged_buy = [r for r in rows if r.quantity == 2 and r.price == 50000]
+    check(len(merged_buy) == 1 and merged_buy[0].side == "buy",
+          "форма добавления записала покупку в журнал под существующим символом")
+    check(db.query(P).filter_by(symbol="BINANCE:TESTTXN").first() is None,
+          "второй строки (BINANCE:TESTTXN) не появилось")
 
 # 8. remove_position пишет продажу в журнал (позиция закрывается полностью).
-result = asyncio.run(svc.remove_position("BINANCE:TESTTXN"))
+result = asyncio.run(svc.remove_position("MOEX:TESTTXN"))
 check(result.get("status") == "ok", "remove_position отработала")
 with get_session() as db:
     rows = (db.query(PortfolioTransaction)
-            .filter(PortfolioTransaction.symbol == "BINANCE:TESTTXN").all())
+            .filter(PortfolioTransaction.symbol == "MOEX:TESTTXN").all())
     sells = [r for r in rows if r.side == "sell"]
-    check(len(sells) == 1 and sells[0].quantity == 2,
+    check(len(sells) == 1 and sells[0].quantity == 5,
           "удаление позиции записало полную продажу в журнал")
 
 # 9. list_transactions: новые сверху, фильтр по тикеру, поля словаря.
@@ -122,9 +139,9 @@ all_txns = svc.list_transactions()
 check(all(t["traded_at"] >= all_txns[i + 1]["traded_at"] for i, t in enumerate(all_txns[:-1])),
       "журнал отсортирован по времени: новые сверху")
 mine = svc.list_transactions(symbol="MOEX:TESTTXN")
-check(len(mine) == 1 and mine[0]["symbol"] == "MOEX:TESTTXN"
+check(len(mine) == 3 and all(t["symbol"] == "MOEX:TESTTXN" for t in mine)
       and set(mine[0]) == {"id", "symbol", "side", "quantity", "price", "traded_at", "created_at"},
-      "фильтр по тикеру и формат записи (поля словаря)")
+      "фильтр по тикеру (покупка + мердж-покупка + продажа) и формат записи (поля словаря)")
 check(len(svc.list_transactions(symbol="TESTTXN")) == 4,
       "журнал TESTTXN: 2 покупки + 2 продажи")
 
@@ -132,7 +149,17 @@ check(len(svc.list_transactions(symbol="TESTTXN")) == 4,
 svc.add_transaction("MOEX:TESTTXN", "buy", 7, 200)
 with get_session() as db:
     row = db.query(P).filter_by(symbol="MOEX:TESTTXN").first()
-    check(abs(row.quantity - 10) < 1e-9, "покупка долила позицию до 10 шт")
+    check(abs(row.quantity - 7) < 1e-9, "покупка создала позицию 7 шт")
+# 10.1. То же написание через форму доливает как обычно, БЕЗ мерджа
+#       (7@200 + 2@300 = 9 @ 222.2222), merged_from не приходит.
+result = asyncio.run(svc.add_position("MOEX:TESTTXN", 2, 300))
+check(result.get("status") == "ok" and result.get("symbol") == "MOEX:TESTTXN"
+      and "merged_from" not in result,
+      "add_position того же написания: без merged_from")
+with get_session() as db:
+    row = db.query(P).filter_by(symbol="MOEX:TESTTXN").first()
+    check(abs(row.quantity - 9) < 1e-9 and abs(row.avg_price - 2000 / 9) < 1e-6,
+          "доливка того же написания: 9 @ 222.2222")
 before_cnt = len(svc.list_transactions())
 txn_id = svc.list_transactions(symbol="MOEX:TESTTXN")[0]["id"]
 result = svc.delete_transaction(txn_id)
@@ -140,7 +167,7 @@ check(result.get("status") == "ok", "delete_transaction вернула ok")
 check(len(svc.list_transactions()) == before_cnt - 1, "запись журнала удалена")
 with get_session() as db:
     row = db.query(P).filter_by(symbol="MOEX:TESTTXN").first()
-    check(abs(row.quantity - 10) < 1e-9, "позиция после удаления записи не изменилась")
+    check(abs(row.quantity - 9) < 1e-9, "позиция после удаления записи не изменилась")
 try:
     svc.delete_transaction(txn_id)
     check(False, "повторное удаление той же записи отклоняется")

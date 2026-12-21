@@ -10,6 +10,10 @@
   • полное закрытие и переоткрытие (кейс RAGR): покупки после полного
     выхода начинаются со своей средней, покупки закрытой позиции в неё
     не попадают;
+  • дубли написания (SBER + MOEX:SBER): позиции-варианты одного базового
+    тикера склеиваются в каноническую (сумма количеств, средневзвешенная
+    средняя, сектор наследуется), варианты удаляются, журнал переписывается
+    на канонический символ;
   • повторный пересчёт идемпотентен (изменений больше нет).
 
 Запуск: python -m backend.tests_portfolio_recalculate
@@ -20,7 +24,8 @@ from backend.database.database import get_session
 from backend.services import portfolio_service as svc
 from backend.services.portfolio_service import PortfolioTransaction, Position
 
-TEST_SYMBOLS = ["RECALCA", "RECALCB", "RECALCC", "RECALCD", "RECALCE"]
+TEST_SYMBOLS = ["RECALCA", "RECALCB", "RECALCC", "RECALCD", "RECALCE",
+                "MERGAA", "MOEX:MERGAA", "MERGAB", "MOEX:MERGAB"]
 
 failures = 0
 
@@ -89,6 +94,28 @@ with get_session() as db:
     row.avg_price = 81.0247058824  # прежний (неверный) пересчёт по всем покупкам
     db.commit()
 
+# 6. Дубли написания, кейс «MERGAA»: позиция MERGAA заведена формой
+#    (журнал: покупка 10 @ 100), затем вручную добавлен вариант
+#    MOEX:MERGAA (3 @ 150, сектор «Другое») БЕЗ записей в журнале.
+#    Пересчёт обязан влить его в MERGAA: 13 @ (10*100+3*150)/13,
+#    сектор «Другое» наследуется, вариант удаляется.
+svc.add_transaction("MERGAA", "buy", 10, 100, traded_at=datetime(2026, 1, 10))
+with get_session() as db:
+    db.add(Position(symbol="MOEX:MERGAA", quantity=3, avg_price=150,
+                    sector="Другое"))
+    db.commit()
+
+# 7. Дубли написания, кейс «MERGAB»: сделки обоих написаний вперемешку
+#    (покупки 4@50, 6@70 в MERGAB; покупка 10@90 и продажа 5@95 в
+#    MOEX:MERGAB). Стакан журнала общий по базовому тикеру: покупки
+#    20 @ 76, продажа 5 → 15 @ 76. Канон — MERGAB (сделок в журнале
+#    поровну, алфавит ставит его первым); позиция MOEX:MERGAB удаляется,
+#    её записи журнала переписываются на MERGAB.
+svc.add_transaction("MERGAB", "buy", 4, 50, traded_at=datetime(2026, 2, 1))
+svc.add_transaction("MERGAB", "buy", 6, 70, traded_at=datetime(2026, 2, 2))
+svc.add_transaction("MOEX:MERGAB", "buy", 10, 90, traded_at=datetime(2026, 2, 3))
+svc.add_transaction("MOEX:MERGAB", "sell", 5, 95, traded_at=datetime(2026, 2, 4))
+
 
 # --- Пересчёт ---------------------------------------------------------------
 result = svc.recalculate_positions_from_journal()
@@ -116,6 +143,29 @@ recalce = by_symbol.get("RECALCE", {})
 check(recalce.get("quantity") == 55 and abs(recalce.get("avg_price", 0) - 72.3072727273) < 1e-6,
       "RECALCE: после полного закрытия 55 @ 72.3073 (средняя переоткрытия)")
 
+# --- Склейка дублей написания ------------------------------------------------
+merged_by_symbol = {m["symbol"]: m for m in result["merged"]}
+check("MERGAA" in merged_by_symbol
+      and merged_by_symbol["MERGAA"]["merged"] == ["MOEX:MERGAA"],
+      "MERGAA: вариант MOEX:MERGAA склеен (merged в сводке)")
+mergaa = by_symbol.get("MERGAA", {})
+check(mergaa.get("quantity") == 13 and abs(mergaa.get("avg_price", 0) - 1450 / 13) < 1e-6,
+      "MERGAA: 10@100 (журнал) + 3@150 (без журнала) = 13 @ 111.5385")
+check("MERGAB" in merged_by_symbol
+      and merged_by_symbol["MERGAB"]["merged"] == ["MOEX:MERGAB"],
+      "MERGAB: вариант MOEX:MERGAB склеен (merged в сводке)")
+mergab = by_symbol.get("MERGAB", {})
+check(mergab.get("quantity") == 15 and abs(mergab.get("avg_price", 0) - 76) < 1e-9,
+      "MERGAB: общий стакан сделок (покупки 20 @ 76, продажа 5) = 15 @ 76")
+# Синтетическая покупка: ручной остаток MOEX:MERGAA без записей в журнале
+# задокументирован покупкой 3 @ 150 под каноническим написанием — стакан
+# полон, повторный пересчёт количество не теряет
+mergaa_journal = svc.list_transactions(symbol="MERGAA")
+check(len(mergaa_journal) == 2
+      and any(t["quantity"] == 3 and t["price"] == 150 and t["side"] == "buy"
+              for t in mergaa_journal),
+      "MERGAA: ручной остаток варианта документирован покупкой в журнале")
+
 # --- Состояние БД после пересчёта -------------------------------------------
 with get_session() as db:
     from backend.services.portfolio_service import Position as P
@@ -138,9 +188,35 @@ with get_session() as db:
           and row.sector == "Другое",
           "RECALCD в БД: значения и сектор сохранены")
 
+# --- Склейка дублей: состояние БД --------------------------------------------
+with get_session() as db:
+    row = db.query(P).filter_by(symbol="MERGAA").first()
+    check(row is not None and abs(row.quantity - 13) < 1e-9
+          and abs(row.avg_price - 1450 / 13) < 1e-6,
+          "MERGAA в БД: 13 @ 111.5385")
+    check(row is not None and row.sector == "Другое",
+          "MERGAA в БД: сектор «Другое» унаследован от склеенного варианта")
+    check(db.query(P).filter_by(symbol="MOEX:MERGAA").first() is None,
+          "MERGAA в БД: вариант MOEX:MERGAA удалён")
+    row = db.query(P).filter_by(symbol="MERGAB").first()
+    check(row is not None and abs(row.quantity - 15) < 1e-9
+          and abs(row.avg_price - 76) < 1e-9,
+          "MERGAB в БД: 15 @ 76")
+    check(db.query(P).filter_by(symbol="MOEX:MERGAB").first() is None,
+          "MERGAB в БД: вариант MOEX:MERGAB удалён")
+    # Журнал переписан на каноническое написание: MOEX:MERGAB записей нет,
+    # у MERGAB — все четыре сделки
+    check(db.query(PortfolioTransaction)
+          .filter(PortfolioTransaction.symbol == "MOEX:MERGAB").count() == 0,
+          "журнал MERGAB: записей MOEX:MERGAB не осталось")
+    check(db.query(PortfolioTransaction)
+          .filter(PortfolioTransaction.symbol == "MERGAB").count() == 4,
+          "журнал MERGAB: все 4 сделки под каноническим написанием")
+
 # 5. Повторный пересчёт идемпотентен: менять больше нечего.
 again = svc.recalculate_positions_from_journal()
-check(not again["updated"] and not again["created"] and not again["deleted"],
+check(not again["updated"] and not again["created"] and not again["deleted"]
+      and not again["merged"],
       "повторный пересчёт: изменений нет")
 
 # --- Уборка за собой --------------------------------------------------------
