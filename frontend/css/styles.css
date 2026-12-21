@@ -2117,24 +2117,8 @@ dialog.modal-overlay::backdrop {
      box-sizing: border-box;
 }
 
-.portfolio-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 24px;
-}
-
-.portfolio-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text);
-}
-
-.portfolio-actions {
-  display: flex;
-  gap: 12px;
-}
-
+/* Заголовок раздела убран: раздел назван во вкладке навбара, для скринридеров
+   оставлен скрытый h2 (index.html). Цены обновляет авт refresh (main.js) */
 .btn-primary, .btn-secondary {
   display: flex;
   align-items: center;
@@ -2204,6 +2188,8 @@ dialog.modal-overlay::backdrop {
 
 .text-green { color: var(--success); }
 .text-red { color: var(--danger); }
+/* Нейтральное значение P&L: ноль — не прибыль и не убыток (js/portfolio.js) */
+.text-muted { color: var(--muted); }
 
 .portfolio-charts {
   display: grid;
@@ -2241,6 +2227,11 @@ dialog.modal-overlay::backdrop {
   color: #fff;
 }
 
+/* Кнопка автозаполнения секторов (рядом с переключателем). [hidden] гасим
+   явно: display:flex у .btn-secondary перебивает UA-стиль [hidden]
+   (тот же приём, что у .alert-portfolio-badge) */
+#fill-sectors-btn[hidden] { display: none; }
+
 .chart-wrapper {
   position: relative;
   height: 300px;
@@ -2261,7 +2252,8 @@ dialog.modal-overlay::backdrop {
   margin-bottom: 16px;
 }
 
-/* Шапка блока «Позиции»: заголовок + кнопка «Пересчитать по журналу» */
+/* Шапка блока «Позиции»: заголовок + мобильная сортировка + кнопки
+   («Добавить позицию» слева от «Пересчитать по журналу») */
 .table-header-row {
   display: flex;
   align-items: center;
@@ -2270,6 +2262,13 @@ dialog.modal-overlay::backdrop {
   margin-bottom: 16px;
 }
 .table-header-row .table-title { margin-bottom: 0; }
+
+/* Пара кнопок таблицы: главное действие и пересчёт по журналу рядом */
+.table-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
 
 /* Компактный вариант .btn-secondary для второстепенных действий */
 .btn-small { padding: 6px 12px; font-size: 12px; }
@@ -5432,19 +5431,8 @@ dialog.modal-overlay::backdrop {
   .portfolio-table-container { order: 1; }
   .portfolio-charts { order: 2; }
 
-  /* Шапка: заголовок над кнопками. Главное действие («Добавить позицию»)
-     занимает строку, тач-таргет 44px */
-  .portfolio-header { flex-direction: column; align-items: stretch; gap: 12px; margin-bottom: 16px; }
-  .portfolio-title { font-size: 24px; }
-  .portfolio-actions { gap: 10px; }
-  .portfolio-actions .btn-primary,
-  .portfolio-actions .btn-secondary { min-height: 44px; justify-content: center; }
-  .portfolio-actions .btn-primary { flex: 1 1 auto; }
-  /* «Обновить» — иконкой 44×44: две полные подписи в ряд не помещаются уже
-     на 360px. Подпись .portfolio-btn-label скрыта, имя для скринридеров
-     даёт aria-label (index.html) */
-  .portfolio-actions .btn-secondary { flex: 0 0 44px; width: 44px; padding: 0; }
-  .portfolio-btn-label { display: none; }
+  /* Шапка раздела убрана (index.html): цены обновляет авт refresh,
+     «Добавить позицию» переехала в шапку таблицы */
 
   /* --- Портфель: сводка ---------------------------------------------------- */
   /* Одна панель вместо четырёх карточек в столбик (те занимали ~460px —
@@ -5508,7 +5496,11 @@ dialog.modal-overlay::backdrop {
   }
   .table-header-row { flex-wrap: wrap; row-gap: 10px; margin-bottom: 12px; }
   .table-header-row .table-title { flex: 1 1 auto; }
-  .table-header-row .btn-small { min-height: 40px; margin-left: auto; padding: 8px 12px; }
+  /* Кнопки «Добавить позицию» + «Пересчитать по журналу» (группа
+     .table-header-actions): при тесноте уходят своей строкой под заголовок
+     и прижимаются вправо, тач-таргет 40px у обеих */
+  .table-header-actions { margin-left: auto; }
+  .table-header-actions .btn-small { min-height: 40px; padding: 8px 12px; }
 
   /* Сортировка: <select> поля + кнопка направления (40px). Кегль 16px — iOS
      Safari не зумит страницу при фокусе. Когда строке с заголовком тесно
@@ -5673,8 +5665,6 @@ dialog.modal-overlay::backdrop {
    Подсветки наведения экранных кнопок портфеля снимаем; на устройствах
    с мышью блок не действует */
 @media (max-width: 768px) and (hover: none) {
-  .portfolio-actions .btn-primary:hover { background: var(--accent); transform: none; }
-  .portfolio-actions .btn-secondary:hover { background: var(--surface-2); }
   .portfolio-table .btn-icon:hover { background: transparent; color: var(--muted); border-color: var(--surface-3); }
   .chart-mode-switch .btn-secondary:hover:not(.active) { background: var(--surface-2); }
   .table-header-row .btn-small:hover { background: var(--surface-2); }

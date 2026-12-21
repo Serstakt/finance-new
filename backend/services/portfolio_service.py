@@ -4,6 +4,7 @@ from datetime import datetime
 from sqlalchemy import Column, String, Float, Integer, DateTime
 from backend.database.database import Base, engine, get_session, safe_create_all
 from backend.services import moex_service, crypto_service, us_service
+from backend.services.report_metrics_service import sector_for_symbol
 
 
 class Position(Base):
@@ -46,6 +47,47 @@ safe_create_all()
 
 
 VALID_SIDES = {"buy", "sell"}
+
+
+# === СЕКТОРЫ ПОЗИЦИЙ: АВТОЗАПОЛНЕНИЕ ИЗ СПРАВОЧНИКА ОТЧЁТНОСТИ ===
+# Режим «По секторам» на круговой диаграмме бесполезен, пока у позиций
+# стоит «Не указан» (сектор вводится вручную, и почти никто его не вводит).
+# Раздел «Отчетность» уже классифицирует тикеры по подтипам бизнеса
+# (report_metrics_service.sector_for_symbol: банки, биржи, нефтегаз, ИТ,
+# сырьё и т.д.) — переиспользуем этот справочник, отображая отчётные подтипы
+# на названия секторов из выпадающего списка портфеля (index.html
+# #position-sector). Тикеры вне справочника (X5, NMTP, RAGR…) остаются
+# «Не указан» — их пользователь при желании проставит вручную.
+_REPORT_SECTOR_TO_PORTFOLIO = {
+    # Финансовый сектор: банки, биржи, страховщики, холдинги
+    "bank": "Финансовый сектор",
+    "exchange": "Финансовый сектор",
+    "insurance": "Финансовый сектор",
+    "holding": "Финансовый сектор",
+    # Энергетика: генерация, нефтегаз, Сургутнефтегаз
+    "energy_generation": "Энергетика",
+    "energy_oilgas": "Энергетика",
+    "energy_surgut": "Энергетика",
+    # ИТ: софт и платформы; телеком — отдельная категория (как у Мосбиржи)
+    "it_soft": "Информационные технологии",
+    "it_platform": "Информационные технологии",
+    "it_mining": "Информационные технологии",
+    "it_telecom": "Телекоммуникации",
+    # Сырьевая промышленность: сталь, металлы, удобрения, энергогенерация
+    "raw_steel": "Сырьевая промышленность",
+    "raw_metals": "Сырьевая промышленность",
+    "raw_fertilizer": "Сырьевая промышленность",
+    "raw_energy": "Сырьевая промышленность",
+}
+
+SECTOR_UNSPECIFIED = "Не указан"
+
+
+def portfolio_sector_for_symbol(symbol: str) -> str | None:
+    """Сектор портфеля по тикеру из справочника отчётности или None,
+    если тикер в справочник не входит (сектор остаётся «Не указан»)."""
+    report_sector = sector_for_symbol(symbol)
+    return _REPORT_SECTOR_TO_PORTFOLIO.get(report_sector)
 
 
 def base_ticker(symbol: str) -> str:
@@ -175,8 +217,13 @@ async def get_portfolio_with_pnl() -> dict:
     }
 
 
-async def add_position(symbol: str, quantity: float, avg_price: float, sector: str = "Не указан") -> dict:
+async def add_position(symbol: str, quantity: float, avg_price: float, sector: str | None = None) -> dict:
     clean_symbol = symbol.replace(" ", "").upper()
+    # Сектор не указан (форма шлёт пустое/«Не указан» по умолчанию) —
+    # пробуем справочник отчётности: режим «По секторам» должен работать
+    # без ручного ввода. Явно выбранный сектор всегда главнее.
+    if not sector or sector == SECTOR_UNSPECIFIED:
+        sector = portfolio_sector_for_symbol(clean_symbol) or SECTOR_UNSPECIFIED
     try:
         with get_session() as db:
             existing = db.query(Position).filter_by(symbol=clean_symbol).first()
@@ -189,7 +236,7 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
                 # по умолчанию, который стирал бы категорию существующей
                 # позиции. Меняем только если в форме явно выбран сектор —
                 # или правкой через модалку «Изменить позицию» (update_position)
-                if sector and sector != "Не указан":
+                if sector and sector != SECTOR_UNSPECIFIED:
                     existing.sector = sector
             else:
                 db.add(Position(symbol=clean_symbol, quantity=quantity, avg_price=avg_price, sector=sector))
@@ -204,6 +251,32 @@ async def add_position(symbol: str, quantity: float, avg_price: float, sector: s
             return {"status": "ok", "symbol": clean_symbol}
     except Exception as e:
         return {"status": "error", "message": str(e)}
+
+
+def fill_sectors_from_reference() -> dict:
+    """Проставляет секторы «Не указан» у существующих позиций из справочника
+    отчётности (кнопка «Заполнить секторы» в шапке круговой диаграммы).
+
+    Правит только позиции без сектора: явно выбранный пользователем сектор
+    не трогается. Тикеры вне справочника (иностранные акции, крипта)
+    остаются как есть.
+    """
+    updated: list[dict] = []
+    missed: list[str] = []
+    with get_session() as db:
+        positions = db.query(Position).all()
+        for pos in positions:
+            current = (pos.sector or "").strip()
+            if current and current != SECTOR_UNSPECIFIED:
+                continue  # сектор уже задан — не трогаем
+            guessed = portfolio_sector_for_symbol(pos.symbol)
+            if guessed:
+                pos.sector = guessed
+                updated.append({"symbol": pos.symbol, "sector": guessed})
+            else:
+                missed.append(pos.symbol)
+        db.commit()
+    return {"updated": updated, "missed": missed}
 
 
 async def remove_position(symbol: str) -> dict:

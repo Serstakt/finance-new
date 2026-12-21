@@ -88,6 +88,8 @@ const sandbox = {
   log: () => {},
   // Заглушки рендера строки (реальные живут в ui.js/api.js и тянут DOM)
   formatPriceAuto: (v) => String(v),
+  // formatQuantity/formatPctRu (js/portfolio.js) срезают хвостовые нули им
+  trimTrailingZeros: (s) => s,
   buildLogoHtml: (_sym, base) => `<span>${base}</span>`,
   setTimeout, clearTimeout,
   JSON, Math, Date, Promise, Number, String, Object, Array, RegExp, Infinity, Set, Map,
@@ -138,6 +140,23 @@ sandbox.lastPortfolioData = lastData;
 sandbox.renderPortfolio(lastData);
 assert(rowOrder().join(',') === 'MOEX:SBER,MOEX:GAZP,BINANCE:BTCUSDT,MOEX:RTKM,MOEX:NOPRICE',
   'без сортировки порядок как пришёл с бэкенда');
+
+// --- 2.1) Форматы строки: ноль P&L нейтральный, количество без хвостовых нулей ---
+const rowHtmlBySymbol = (sym) => (tbody.innerHTML.split('<tr data-symbol=')
+  .find(chunk => chunk.startsWith(`"${sym}"`)) || '');
+const zeroRow = rowHtmlBySymbol('MOEX:RTKM'); // pnl: 0, pnl_pct: 0
+assert(zeroRow.includes('class="pos-pnl text-muted"') && zeroRow.includes('class="pos-pnl-pct text-muted"'),
+  'ноль P&L: нейтральный text-muted, а не зелёный «прибыль»');
+assert(zeroRow.includes('>0 ₽<') && !zeroRow.includes('+0 ₽'),
+  'ноль P&L: без знака «+»');
+assert(zeroRow.includes('data-label="Кол-во">7</td>'),
+  'количество: целые лоты без хвостовых нулей («7», не «7.00»)');
+const gainRow = rowHtmlBySymbol('MOEX:SBER');
+assert(gainRow.includes('class="pos-pnl text-green"'),
+  'прибыль: зелёная, как раньше');
+const lossRow = rowHtmlBySymbol('MOEX:GAZP');
+assert(lossRow.includes('class="pos-pnl text-red"'),
+  'убыток: красный, как раньше');
 
 // --- 3) Клик по P&L: asc, подсветка на своей колонке ---
 headerByField('pnl').click();
