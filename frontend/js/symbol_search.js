@@ -36,6 +36,7 @@
   // оранжевый Bitcoin, зелёный рост, фиолетовый акцент индикаторов)
   const TYPE_META = {
     stock:    { label: 'Акция',  color: '#4d8dff' },
+    bond:     { label: 'Облигация', color: '#ffa726' },
     etf:      { label: 'ETF',    color: '#66bb6a' },
     crypto:   { label: 'Крипто', color: '#f7931a' },
     currency: { label: 'Валюта', color: '#26a69a' },
@@ -265,6 +266,11 @@
     const cb = onPickCb;
     close();
     if (!item || typeof cb !== 'function') return;
+    // Запоминаем облигацию: тип актива в БД не хранится, а тепловая карта
+    // собирает по этой памяти отдельную зону «Облигации» (api.js isBondTicker)
+    if (item.type === 'bond' && typeof window.rememberBondTicker === 'function') {
+      window.rememberBondTicker(item.ticker);
+    }
     try { cb(item); } catch (err) { console.error('Ошибка выбора подсказки:', err); }
   }
 

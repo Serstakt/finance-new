@@ -2561,6 +2561,16 @@ dialog.modal-overlay::backdrop {
   cursor: pointer;
 }
 
+/* Облигации: имя не кликабельно (переход в график по SECID убран) —
+   курсор обычный, hover-подсветка акцентом выключена */
+.portfolio-ticker-cell.is-static {
+  cursor: default;
+}
+
+.portfolio-ticker-cell.is-static:hover strong {
+  color: inherit;
+}
+
 .portfolio-ticker-cell strong {
   transition: color 0.15s;
 }
