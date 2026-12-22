@@ -2434,8 +2434,8 @@ dialog.modal-overlay::backdrop {
   margin-bottom: 16px;
 }
 
-/* Шапка блока «Позиции»: заголовок + мобильная сортировка + кнопки
-   («Добавить позицию» слева от «Пересчитать по журналу») */
+/* Шапка блока «Позиции»: заголовок + фильтр бумаг + мобильная сортировка +
+   кнопки («Добавить позицию» слева от «Пересчитать по журналу») */
 .table-header-row {
   display: flex;
   align-items: center;
@@ -2444,6 +2444,13 @@ dialog.modal-overlay::backdrop {
   margin-bottom: 16px;
 }
 .table-header-row .table-title { margin-bottom: 0; }
+
+/* Фильтр бумаг «Все / Акции / Облигации» (js/portfolio.js
+   setPortfolioKindFilter) в шапке «Позиции». Визуал — тот же пилюльный
+   переключатель, что у режима диаграммы (класс .chart-mode-switch в
+   разметке). auto-отступ съедает свободное место строки: фильтр прижат
+   к заголовку, кнопки справа не разъезжаются по space-between */
+.portfolio-kind-switch { margin-right: auto; }
 
 /* Пара кнопок таблицы: главное действие и пересчёт по журналу рядом */
 .table-header-actions {

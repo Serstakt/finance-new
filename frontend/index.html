@@ -48,7 +48,7 @@
          (.ql-toolbar/.ql-container) должны идти последними.
          Версия запинена: кастомная тёмная тема рассчитана на разметку 2.0.x. -->
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
-    <link rel="stylesheet" href="css/styles.css?v=20261221portfolio-nav3">
+    <link rel="stylesheet" href="css/styles.css?v=20261222portfolio-kind">
     <!-- DOMPurify — санитайзер HTML заметок (whitelist тегов/атрибутов).
          Загружается до js/ui.js: renderNotesTab/notesDoSave используют его
          при каждом чтении/сохранении. Если CDN недоступен — в ui.js остаётся
@@ -1099,6 +1099,23 @@
             <div class="portfolio-table-container">
                 <div class="table-header-row">
                     <h3 class="table-title">Позиции</h3>
+                    <!-- Фильтр бумаг по типу: «Все / Акции / Облигации». Влияет
+                         только на таблицу позиций — сводка и диаграммы всегда
+                         показывают весь портфель. Облигации распознаются по
+                         тикеру Мосбиржи (код выпуска кончается цифрой,
+                         js/portfolio.js isBondSymbol); всё прочее — «Акции».
+                         Визуал тот же, что у переключателя режима диаграммы
+                         (.chart-mode-switch). Состояние ведёт
+                         setPortfolioKindFilter (js/portfolio.js). -->
+                    <div class="chart-mode-switch portfolio-kind-switch" id="portfolio-kind-switch"
+                         role="group" aria-label="Фильтр бумаг по типу">
+                        <button type="button" class="btn-secondary active" data-kind="all"
+                                onclick="setPortfolioKindFilter('all')">Все</button>
+                        <button type="button" class="btn-secondary" data-kind="stock"
+                                onclick="setPortfolioKindFilter('stock')">Акции</button>
+                        <button type="button" class="btn-secondary" data-kind="bond"
+                                onclick="setPortfolioKindFilter('bond')">Облигации</button>
+                    </div>
                     <!-- Сортировка на телефоне (≤768px): шапка таблицы там
                          скрыта, строки — карточки, поэтому поле сортировки
                          выбирает <select>, направление — кнопка рядом. На
