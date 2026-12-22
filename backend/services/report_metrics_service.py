@@ -408,15 +408,21 @@ METRICS = (
             # тоже не чистая прибыль эмитента. «Чистая прибыль н/с»
             # (Мосбиржа) — статья на неконтролирующие доли
             # (net_profit_minority), в общую чистую прибыль не попадает.
-            r"^(?!.*(?:небанковской|доля в прибыли|неконтрол))чист\w*.*прибыл\w*",
+            # «…через прибыль или убыток» — хвост строк справедливой
+            # стоимости («Чистый (убыток)/прибыль по финансовым
+            # инструментам…», годовой ОПиУ Т-Банка) — переоценка, а не
+            # итоговая прибыль.
+            r"^(?!.*(?:небанковской|доля в прибыли|неконтрол|через прибыль))"
+            r"чист\w*.*прибыл\w*",
             # Итог ПУС без слова «чистая»: «(Убыток)/прибыль [за период]»
             # (Интер РАО 9м2026; «за период» может уйти в отдельную строку
             # переноса или в строку раздела совокупного дохода). «Прибыль /
             # (убыток) за период» (РусГидро) после нормализации — «прибыль
-            # убыток за период»: дробь превращается в пробел. В банковском
-            # ОПиУ та же строка — «Прибыль за период» (net_profit_total),
-            # тут она понижена: сначала пробуем более специфичные «чистые».
-            r"^(?:убыток )?прибыл\w*(?: убыток)?(?: за период)?$",
+            # убыток за период»: дробь превращается в пробел. «Прибыль за
+            # год» — итог годового ОПиУ (Т-Банк 2025). В банковском
+            # ОПиУ «Прибыль за период» — net_profit_total, тут она
+            # понижена: сначала пробуем более специфичные «чистые».
+            r"^(?:убыток )?прибыл\w*(?: убыток)?(?: за (?:период|год))?$",
         ),
         core=True,
         hint="Прибыль, относящаяся к акционерам; если её нет — прибыль за период.",
@@ -763,6 +769,11 @@ BANK_ONLY_METRICS = (
             # «Общие и административные расходы» (Мосбиржа) — «общие и»
             # мешает строгому шаблону с начала строки.
             r"^общие и административные расход",
+            # «Административные и прочие операционные расходы» — весь блок
+            # операционных расходов одной строкой в аудиторском (годовом)
+            # ОПиУ Т-Банка 2025 и промежуточном 9м2025; в сжатом формате
+            # REVIEW-отчетов блок разбит на маркетинг/обслуживание/админ.
+            r"^административн\w* и проч\w* операционн\w* расход",
             # «Административно-хозяйственные расходы» (ДОМ.РФ): дефис
             # после нормализации превращается в пробел.
             r"^административно хозяйствен\w* расход",
@@ -812,9 +823,10 @@ BANK_ONLY_METRICS = (
             r"^чист\w* прибыль (?:убыток|за период)",
             r"^чист\w* убыток$",
             r"^прибыл\w* за отчетный период$",
-            # «Прибыль за период» — итог ОПиУ Сбербанка (после налога).
-            r"^прибыл\w* за период$",
-            r"^profit(?: loss)? for the period$",
+            # «Прибыль за период» — итог ОПиУ Сбербанка (после налога),
+            # «Прибыль за год» — итог годового ОПиУ (Т-Банк 2025).
+            r"^прибыл\w* за (?:отчетный период|период|год)$",
+            r"^profit(?: loss)? for the (?:period|year)$",
         ),
         core=True,
         hint="Чистая прибыль за период, включая неконтролирующие доли.",
@@ -3007,7 +3019,12 @@ def _kind_from_text(text: str) -> Optional[str]:
     for pattern, kind in (
         (r"\b9\s*мес|девят\w*\s*мес", "nine"),
         (r"\b6\s*мес|шест\w*\s*мес|полугод", "half"),
-        (r"\b3\s*мес|тр\w*\s*мес|квартал", "quarter"),
+        # «месяца» — винительный падеж ед. ч. («за три месяца»): в шапках,
+        # перемешанных OCR, от «за три месяца, закончившихся…» остается
+        # одно это слово (Газпром 6м2026: «…июня месяца, 2025 года») —
+        # «месяцев» же остается от «за шесть месяцев». Падеж различает
+        # квартал и накопленный период там, где число потерялось.
+        (r"\b3\s*мес|тр\w*\s*мес|квартал|\bмесяца\b", "quarter"),
         (r"\b12\s*мес|двенадцат\w*\s*мес|\bгод\w*|annual", "year"),
         # OCR перемешивает слова шапки («закончившихся июня За три 30
         # 2026 года», Газпром 6м2026): слово «месяц(ев)» уезжает из своей
@@ -3357,7 +3374,9 @@ def _choose_candidate(candidates: list[dict], combine: str) -> Optional[dict]:
 
 def _section_continuation_raw(rows: list[dict], header_index: int,
                               column_index: int,
-                              header_priority: Optional[int]) -> Optional[object]:
+                              header_priority: Optional[int],
+                              header_metrics: frozenset[str] = frozenset(),
+                              ) -> Optional[object]:
     """Значение статьи, разорванной OCR на заголовок и продолжение.
 
     Строка-секция («Базовая прибыль на обыкновенную акцию…») ячеек не
@@ -3374,6 +3393,13 @@ def _section_continuation_raw(rows: list[dict], header_index: int,
     первое продолжение с числом в колонке, которое само не распознается
     ни одной статьей: строки со своими статьями («Прибыль за период»
     и т.п.) — обычные строки таблицы, а не продолжение подписи.
+
+    header_metrics — статьи, которым соответствует сам заголовок секции:
+    если ниже встречается строка той же статьи («Прибыль на акцию
+    (в рублях)» → «Базовая прибыль на акцию»), у секции есть свои
+    подстроки и продолжение не ищется — иначе к заголовку прилипает
+    первая попавшаяся строка со скобкой в названии (Мосбиржа 1кв 2026:
+    EPS получала ячейку «Прочего совокупного (убытка)/дохода»).
     """
     header_indent = int(rows[header_index].get("indent") or 0)
     for next_row in rows[header_index + 1:]:
@@ -3394,6 +3420,12 @@ def _section_continuation_raw(rows: list[dict], header_index: int,
         if int(next_row.get("indent") or 0) < header_indent:
             continue
         next_label = str(next_row.get("label") or "")
+        if header_metrics and any(
+            metric.key in header_metrics
+            and _match_priority(metric, next_label) is not None
+            for metric in PARSING_METRICS
+        ):
+            return None
         has_unit_note = "(" in next_label
         is_dash_note = (
             next_label.strip().startswith("-")
@@ -3432,14 +3464,16 @@ def _collect_metrics(rows: list[dict], column_index: int, source: str,
             # Минимальный приоритет, с которым заголовок матчится статьям:
             # высокий (точная подпись) запрещает тире-продолжения.
             header_priority = None
+            header_metrics: set[str] = set()
             for metric in PARSING_METRICS:
                 priority = _match_priority(metric, label)
-                if priority is not None and (
-                    header_priority is None or priority < header_priority
-                ):
-                    header_priority = priority
+                if priority is not None:
+                    header_metrics.add(metric.key)
+                    if header_priority is None or priority < header_priority:
+                        header_priority = priority
             raw = _section_continuation_raw(
                 rows, order, column_index, header_priority,
+                header_metrics=frozenset(header_metrics),
             )
             if raw is None:
                 continue
@@ -3598,6 +3632,17 @@ FLOW_KEYS = (
     "eps",
 )
 
+# Балансовые статьи, которые у 4 квартала совпадают с годовыми: баланс
+# на 31 декабря — он же баланс на конец года, значения переносятся из
+# годовой колонки без вычитания (см. _derive_q4_columns).
+_Q4_BALANCE_KEYS = (
+    "total_assets", "total_liabilities", "equity", "cash",
+    "debt", "long_term_liabilities", "short_term_liabilities",
+    "loan_portfolio", "deposits", "loans_corporate", "loans_retail",
+    "deposits_corporate", "deposits_retail", "nonperforming_loans",
+    "loan_loss_reserves", "investment_portfolio",
+)
+
 
 def _prev_quarter_end(end_iso: str) -> Optional[str]:
     """Дата конца предыдущего квартала того же года (None — для 1 квартала)."""
@@ -3698,6 +3743,81 @@ def _derive_quarter_flows(ordered: list[dict]) -> None:
                 _derive_column(values, str(column.get("kind") or ""))
 
 
+def _derive_q4_columns(ordered: list[dict]) -> None:
+    """Колонка 4 квартала — разница «год − 9 месяцев», как на smart-lab.
+
+    Строки за отдельный 4 квартал не публикуются ни в годовых, ни в
+    промежуточных отчетах: годовой отчет показывает итог года (рядом —
+    итог прошлого года), девять месяцев — промежуточный. Когда за год
+    и за 9 месяцев есть обе колонки, 4 квартал восстанавливается
+    разницей накопленных значений (потоки); балансовые статьи переносятся
+    из годовой колонки как есть — баланс на 31 декабря и есть баланс
+    на конец года. Без колонки 9 месяцев 4 квартал не создается:
+    из одного года квартал не вывести.
+
+    Колонка создается на чтении (company_financials) и в кэш загрузок
+    не пишется — загруженные таблицы от этого не меняются.
+    """
+    years: dict[tuple[int, str], dict] = {}
+    for column in ordered:
+        year = column.get("year")
+        kind = str(column.get("kind") or "")
+        if year and kind in ("nine", "year") and (column.get("values") or {}):
+            years.setdefault((int(year), kind), column)
+
+    created: list[dict] = []
+    for (year, kind), year_column in years.items():
+        if kind != "year":
+            continue
+        nine = years.get((year, "nine"))
+        if nine is None:
+            continue
+        end = str(year_column.get("end") or f"{year}-12-31")
+        # Колонка 4 квартала уже пришла из отчетов (пока не встречалась,
+        # но правило должно быть честным) — ничего не создаем.
+        if any(
+            column.get("kind") == "quarter" and column.get("end") == end
+            for column in ordered
+        ):
+            continue
+        year_values = year_column.get("values") or {}
+        nine_values = nine.get("values") or {}
+        values: dict = {}
+        for key in FLOW_KEYS:
+            cell = year_values.get(key)
+            prev = nine_values.get(key)
+            if cell and prev is not None and _same_unit(cell, prev):
+                values[key] = {
+                    "v": round(cell["v"] - prev["v"], 6),
+                    "u": cell["u"],
+                }
+        for key in _Q4_BALANCE_KEYS:
+            cell = year_values.get(key)
+            if cell:
+                values.setdefault(key, dict(cell))
+        if not values:
+            continue
+        _rederive_flow_cells(values)
+        _derive_column(values, "quarter")
+        created.append({
+            "key": f"{end}:quarter",
+            "label": f"{year}Q4",
+            "full_label": f"{year}Q4 · год минус 9 месяцев (smart-lab)",
+            "kind": "quarter",
+            "year": year,
+            "quarter": 4,
+            "end": end,
+            "sort": int(end.replace("-", "")),
+            "values": values,
+        })
+
+    if created:
+        ordered.extend(created)
+        ordered.sort(key=lambda column: (
+            int(column.get("sort") or 0), str(column.get("kind") or ""),
+        ), reverse=True)
+
+
 def _derive_column(values: dict, kind: str = "") -> None:
     """Производные показатели — только если есть исходные данные."""
     revenue = values.get("revenue")
@@ -3713,12 +3833,22 @@ def _derive_column(values: dict, kind: str = "") -> None:
     # уже после вычета прямых комиссионных расходов (Мосбиржа), поэтому
     # выручка = операционные доходы + прямые комиссионные расходы —
     # та же формула, по которой smart-lab показывает 37,6 млрд ₽ за 3 кв.
+    # Прямых комиссионных может не быть вовсе (годовое ОПиУ Мосбиржи
+    # 4кв2025 не разбивает комиссионный блок, и сумма строк сходится
+    # с «Операционными доходами» без вычета) — тогда выручкой считаются
+    # сами «Операционные доходы».
     if revenue is None:
         operating_income = values.get("operating_income_total")
         fee_direct = values.get("fee_direct_expenses")
-        if operating_income and fee_direct and _same_unit(operating_income, fee_direct):
+        if operating_income and (
+            fee_direct is None
+            or _same_unit(operating_income, fee_direct)
+        ):
             revenue = {
-                "v": round(operating_income["v"] + fee_direct["v"], 6),
+                "v": round(
+                    operating_income["v"]
+                    + (fee_direct["v"] if fee_direct else 0.0), 6,
+                ),
                 "u": operating_income["u"],
             }
             values["revenue"] = revenue
@@ -4022,15 +4152,17 @@ def _stitch_ocr_wrapped_labels(tables: list[dict]) -> None:
             ]
 
 
-def _current_columns(table: dict) -> list[tuple[int, _Period]]:
-    """Данные колонки таблицы, относящиеся к текущему периоду документа.
+def _table_periods(table: dict) -> list[tuple[int, _Period]]:
+    """Колонки данных таблицы с распознанным периодом.
 
-    Справа от текущего периода отчётность показывает сравнительные данные
-    («31 декабря 2025 года» рядом с «31 марта 2026», «за три месяца 2025»
-    рядом с «за три месяца 2026»). В таблицу показателей они не попадают:
-    остаётся только самый поздний период таблицы. У накопленных периодов
-    дата одна («за три месяца» и «за шесть месяцев» на 30 июня) — остаются
-    оба.
+    Рядом с текущим периодом отчётность показывает сравнительные данные
+    прошлого года («31 декабря 2025 года» рядом с «31 марта 2026»,
+    «за три месяца 2025» рядом с «за три месяца 2026») — это те же
+    показатели за свои периоды, и в таблицу компании попадают они тоже:
+    без загрузки прошлогодних отчетов сравнительные колонки — единственный
+    источник данных за прошлые периоды (кварталы 2025 у загрузок 2026
+    года). У накопленных периодов дата одна («за три месяца» и «за шесть
+    месяцев» на 30 июня) — идут отдельными колонками.
     """
     raw_title = str(table.get("raw_title") or table.get("title") or "")
     parsed: list[tuple[int, int, _Period]] = []
@@ -4038,10 +4170,7 @@ def _current_columns(table: dict) -> list[tuple[int, _Period]]:
         period = _parse_period(label, raw_title)
         if period is not None:
             parsed.append((period.sort, index, period))
-    if not parsed:
-        return []
-    latest = max(item[0] for item in parsed)
-    return [(index, period) for sort, index, period in parsed if sort == latest]
+    return [(index, period) for _sort, index, period in parsed]
 
 
 def period_key(label: object, fallback_text: str = "") -> str:
@@ -4133,18 +4262,38 @@ def _infer_missing_scale(table: dict,
 # одной загрузки, а чтение показывает пересбор build_columns из tables_json
 # (совпадает не во всех деталях), поэтому первый показ таблицы компании
 # пересобирает и кэширует колонки так же, как это делалось раньше всегда.
-PARSER_VERSION = 1
+#
+# 2: сравнительные колонки прошлого периода снова создают колонки таблицы
+# (v1 отбрасывала их — у загрузок 2026 года пропадали кварталы 2025),
+# EPS в пустой секции «Прибыль на акцию (в рублях)» больше не забирает
+# ячейки «Прочего совокупного (убытка)/дохода», пустые колонки не
+# возвращаются. Прежние «extras» 2025 года (усеченные колонки старого
+# кэша) перекрываются пересборкой и исчезают сами — правило extras не менялось.
+# 3: выручка биржевых отчетов без строки прямых комиссионных расходов
+# считается из одних «Операционных доходов» (годовое ОПиУ Мосбиржи
+# 4кв2025 не разбивает комиссионный блок) — без этого у годовых колонок
+# «Выручка» пустует.
+# 4: годовое (аудиторское) ОПиУ Т-Банка — «Административные и прочие
+# операционные расходы» в опер. расходы, «Прибыль за год» в итог прибыли;
+# строки справедливой стоимости «…через прибыль или убыток» больше не
+# перехватывают «Чистую прибыль».
+# 5: заголовок баланса «Отчет о финансовом положении» распознается с
+# искажениями OCR («ПОЛО>КЕНИИ», ВТБ 9м2025) — шаблон допускает мусор
+# в слове «положении», внутрисловный «мусор» OCR чище вычищается.
+PARSER_VERSION = 5
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
     """Собирает периоды одного документа из распознанных таблиц.
 
     Возвращает список колонок по возрастанию даты; у каждой — метаданные
-    периода и значения показателей. Сравнительные колонки прошлого периода
-    («31 декабря 2025 года», «за три месяца 2025 года») не создают колонок —
-    данные текущего периода берутся из каждой таблицы, баланс приклеивается
-    к периоду с той же датой (или создаёт колонку, если в документе только
-    баланс).
+    периода и значения показателей. Колонки ОПиУ/ДДС создают период,
+    сравнительные колонки прошлого периода («31 декабря 2025 года»,
+    «за три месяца 2025 года») — тоже; баланс приклеивается к периоду
+    с той же датой (или создаёт колонку, если в документе только баланс).
+    Колонки без распознанных значений (сравнительная шапка, у которой
+    не нашлось ячеек) не возвращаются — пустой колонки в таблице быть
+    не должно.
     """
     _stitch_ocr_wrapped_labels(tables)
     periods: dict[str, dict] = {}
@@ -4183,7 +4332,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
         collect_source = "income" if key == "comprehensive" else key
         scale = flow_scales.get(id(table))
         rows = table.get("rows") or []
-        for index, period in _current_columns(table):
+        for index, period in _table_periods(table):
             column = periods.get(period.key)
             if column is None:
                 column = _new_column(period)
@@ -4193,7 +4342,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
     for table in balance_tables:
         scale = _unit_scale(table.get("units"))
         rows = table.get("rows") or []
-        for index, period in _current_columns(table):
+        for index, period in _table_periods(table):
             targets = [
                 column for column in periods.values()
                 if column["end"] == period.end.isoformat()
@@ -4212,6 +4361,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
         for key in sorted(periods, key=lambda item: (
             periods[item]["sort"], periods[item]["kind"],
         ))
+        if periods[key]["values"]
     ]
 
 
@@ -4559,6 +4709,11 @@ def company_financials(ticker: str) -> Optional[dict]:
         reverse=True,
     )
     documents.reverse()  # в интерфейсе новые загрузки сверху
+
+    # Колонка 4 квартала (год − 9 месяцев) — до восстановления квартальных
+    # потоков, чтобы недостающие потоки 4 квартала досчитались тем же
+    # механизмом «накопленное на конец квартала минус предыдущее».
+    _derive_q4_columns(ordered)
 
     # Квартальные значения потоков (ОДДС, CAPEX, амортизация): из
     # накопленных колонок того же года, если строк за отдельный квартал

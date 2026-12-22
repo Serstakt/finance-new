@@ -143,8 +143,9 @@ tables = [
 
 columns = svc.build_columns(tables)
 by_label = {column["label"]: column for column in columns}
-check([column["label"] for column in columns] == ["2026 1п"],
-      "колонка одна: сравнительные 1п 2025 и балансовый 2025 не создаются")
+check([column["label"] for column in columns] ==
+      ["2025 1п", "2025", "2026 1п"],
+      "колонки: сравнительное полугодие 2025, балансовый 2025 и текущее 1п 2026")
 
 h1 = by_label["2026 1п"]["values"]
 check(h1["revenue"] == {"v": 2059.279, "u": "bn"},
@@ -174,10 +175,21 @@ check(h1["ebitda_margin"] == {"v": 39.5936, "u": "pct"},
 check(h1["debt_ebitda"] == {"v": 0.3909, "u": "x"},
       "долг / EBITDA посчитан")
 
-check(all(column["label"] != "2025 1п" for column in columns),
-      "сравнительная колонка полугодия 2025 не попадает в показатели")
-check(all(column["label"] != "2025" for column in columns),
-      "сравнительный баланс «31 декабря 2025» не создаёт годовую колонку")
+h1_2025 = by_label["2025 1п"]["values"]
+check(h1_2025.get("revenue") == {"v": 1907.603, "u": "bn"},
+      "сравнительная колонка полугодия 2025 заполнена")
+check(h1_2025.get("eps") == {"v": 456.47, "u": "share"},
+      "сравнительная колонка: EPS 1п 2025 из своей колонки")
+check("total_assets" not in h1_2025,
+      "в балансе нет 30 июня 2025 — активы не выдумываются")
+
+year_2025 = by_label["2025"]["values"]
+check(year_2025.get("total_assets") == {"v": 5474.421, "u": "bn"},
+      "балансовый год 2025 создал отдельную колонку")
+check(year_2025.get("net_debt") == {"v": -225.803, "u": "bn"},
+      "чистый долг за 2025 посчитан по балансу")
+check("revenue" not in year_2025,
+      "в балансовой колонке 2025 нет статей ОПиУ")
 
 # =============================================================================
 # 3. Разбор тикеров
@@ -295,8 +307,9 @@ bank_tables = [
 
 bank_columns = svc.build_columns(bank_tables)
 bank_by_label = {column["label"]: column for column in bank_columns}
-check([column["label"] for column in bank_columns] == ["2026 9м", "2026Q3"],
-      "банк: только текущие 9 месяцев и квартал 2026, без сравнительных")
+check([column["label"] for column in bank_columns] ==
+      ["2025 9м", "2025Q3", "2025", "2026 9м", "2026Q3"],
+      "банк: кварталы, 9 месяцев и балансовый год — включая сравнительные 2025")
 
 nine = bank_by_label["2026 9м"]["values"]
 check(nine.get("net_interest_income") == {"v": 194.091, "u": "bn"},
@@ -328,9 +341,19 @@ check(nine.get("nim") == {"v": 5.7375, "u": "pct"},
 check(nine.get("cir") == {"v": 44.3403, "u": "pct"},
       "CIR = операционные расходы / чистый операционный доход")
 
-check(all(column["label"] not in ("2025 9м", "2025Q3", "2025")
-          for column in bank_columns),
-      "сравнительные 9м 2025, квартал 2025 и балансовый 2025 не создаются")
+nine_2025 = bank_by_label["2025 9м"]["values"]
+check(nine_2025.get("net_interest_income") == {"v": 120.806, "u": "bn"},
+      "сравнительная колонка 9м 2025 заполнена")
+check(nine_2025.get("equity") is None,
+      "баланс на 31.12 не приклеивается к колонке 9м 2025")
+
+year_2025 = bank_by_label["2025"]["values"]
+check(year_2025.get("total_assets") == {"v": 4520.011, "u": "bn"},
+      "балансовый год 2025: активы")
+check(year_2025.get("deposits") == {"v": 428.37, "u": "bn"},
+      "балансовый год 2025: депозиты клиентов")
+check(year_2025.get("net_interest_income") is None,
+      "в балансовой колонке нет статей ОПиУ")
 
 # =============================================================================
 # 4б. Сжатое ОПиУ Сбербанка: нет итоговых строк комиссионных, резервы
@@ -378,8 +401,11 @@ check(sber_q1.get("net_operating_income") == {"v": 1134.1, "u": "bn"},
       "Сбер: ЧОД = опер. доходы + резервы (небанковская уже внутри доходов)")
 check(sber_q1.get("cir") == {"v": 26.7613, "u": "pct"},
       "Сбер: CIR = операционные расходы / ЧОД")
-check([column["label"] for column in sber_cols] == ["2026Q1"],
-      "Сбер: только текущий квартал, сравнительный 1кв 2025 не создаётся")
+check([column["label"] for column in sber_cols] == ["2025Q1", "2026Q1"],
+      "Сбер: текущий квартал 2026 и сравнительный 1кв 2025")
+check(sber_values.get("2025Q1", {}).get("net_fee_income") ==
+      {"v": 203.2, "u": "bn"},
+      "Сбер: сравнительная колонка комиссионных")
 
 # =============================================================================
 # 4в. ОПиУ Т-Банка (финтех-формат): нет строк ЧПД и комиссионных — ЧПД
@@ -695,9 +721,18 @@ moex_cashflow = {
     ],
 }
 ocf_cols = svc.build_columns([moex_cashflow])
-ocf_nine = (ocf_cols[0]["values"] if ocf_cols else {}).get("operating_cash_flow")
+ocf_nine_2026 = next(
+    (c for c in ocf_cols if c.get("year") == 2026), {},
+)
+ocf_nine = (ocf_nine_2026.get("values") or {}).get("operating_cash_flow")
 check(ocf_nine == {"v": -350.5619, "u": "bn"},
       "Мосбиржа: операционный денежный поток — итоговая строка, не «до изменений»")
+ocf_nine_2025 = next(
+    (c for c in ocf_cols if c.get("year") == 2025), {},
+)
+check((ocf_nine_2025.get("values") or {}).get("operating_cash_flow") ==
+      {"v": 852.0668, "u": "bn"},
+      "Мосбиржа: сравнительная колонка 9м 2025 — свой итог ОДДС")
 
 # ОПиУ Мосбиржи: ЧПД выводится как «Процентные доходы…» + «Прочие
 # процентные доходы» − «Процентные расходы»; выручка = «Операционные
@@ -737,7 +772,7 @@ moex_income = {
 }
 moex_cols = svc.build_columns([moex_income])
 moex_q3 = next(
-    (c["values"] for c in moex_cols if c.get("kind") == "quarter"), {},
+    (c["values"] for c in moex_cols if c.get("label") == "2026Q3"), {},
 )
 check(moex_q3.get("net_interest_income") == {"v": 13.3904, "u": "bn"},
       "Мосбиржа: ЧПД = все процентные доходы − процентные расходы")
@@ -753,6 +788,17 @@ check(moex_q3.get("net_profit_shareholders") == {"v": 20.7999, "u": "bn"},
       "Мосбиржа: «Акционеров материнской компании» — прибыль акционерам")
 check("roe" not in moex_q3,
       "Мосбиржа: ROE не считается без колонки капитала в том же периоде")
+
+# Сравнительный квартал 2025 — та же таблица, свои значения в своей колонке.
+moex_q3_2025 = next(
+    (c["values"] for c in moex_cols if c.get("label") == "2025Q3"), {},
+)
+check(moex_q3_2025.get("net_interest_income") == {"v": 12.6992, "u": "bn"},
+      "Мосбиржа: сравнительный 3кв 2025 — ЧПД из своей колонки")
+check(moex_q3_2025.get("revenue") == {"v": 33.5424, "u": "bn"},
+      "Мосбиржа: сравнительный 3кв 2025 — выручка")
+check(moex_q3_2025.get("operating_expenses") == {"v": 11.325, "u": "bn"},
+      "Мосбиржа: сравнительный 3кв 2025 — опер. расходы")
 
 # ОФП Мосбиржи (МСФО): строки «Чистые активы» в балансе нет — выводим из
 # тождества баланса как итог капитала (278,1 млрд ₽ — как ЧА на smart-lab);
@@ -771,7 +817,7 @@ moex_balance = {
 }
 moex_full_cols = svc.build_columns([moex_income, moex_balance])
 moex_full_q3 = next(
-    (c["values"] for c in moex_full_cols if c.get("kind") == "quarter"), {},
+    (c["values"] for c in moex_full_cols if c.get("label") == "2026Q3"), {},
 )
 check(moex_full_q3.get("total_assets") == {"v": 13200.0, "u": "bn"}
       and moex_full_q3.get("total_liabilities") == {"v": 12921.9, "u": "bn"},
@@ -898,6 +944,56 @@ svc._derive_quarter_flows(lone_year)
 check("operating_cash_flow" not in lone_year[0]["values"],
       "Потоки: без колонки предыдущего квартала разница не выдумывается")
 
+# 4 квартал = год − 9 месяцев (smart-lab): колонка создается на чтении,
+# когда за год и за 9 месяцев есть обе колонки. Потоки — разница,
+# балансовые статьи (активы, капитал…) — как в году: баланс на 31 декабря
+# он и есть баланс на конец года.
+q4_source = [
+    flow_col("2025 9м", "nine", 2025, "2025-09-30", {
+        "revenue": {"v": 100.0, "u": "bn"},
+        "net_profit_total": {"v": 10.0, "u": "bn"},
+        "eps": {"v": 4.0, "u": "share"},
+        "operating_cash_flow": {"v": -40.0, "u": "bn"},
+        "capex": {"v": 2.0, "u": "bn"},
+    }),
+    flow_col("2025", "year", 2025, "2025-12-31", {
+        "revenue": {"v": 150.0, "u": "bn"},
+        "net_profit_total": {"v": 20.0, "u": "bn"},
+        "eps": {"v": 9.0, "u": "share"},
+        "operating_cash_flow": {"v": -30.0, "u": "bn"},
+        "capex": {"v": 5.0, "u": "bn"},
+        "total_assets": {"v": 1000.0, "u": "bn"},
+        "equity": {"v": 300.0, "u": "bn"},
+    }),
+]
+svc._derive_q4_columns(q4_source)
+q4_column = next((c for c in q4_source if c.get("label") == "2025Q4"), None)
+check(q4_column is not None,
+      "4 квартал: колонка создана из «год − 9 месяцев»")
+q4_values = (q4_column or {}).get("values") or {}
+check(q4_values.get("revenue") == {"v": 50.0, "u": "bn"}
+      and q4_values.get("net_profit_total") == {"v": 10.0, "u": "bn"}
+      and q4_values.get("eps") == {"v": 5.0, "u": "share"},
+      "4 квартал: потоки = год − 9 месяцев (выручка, прибыль, EPS)")
+check(q4_values.get("fcf") == {"v": 7.0, "u": "bn"},
+      "4 квартал: FCF квартала = ОДДС − CAPEX (−30 − (−40) − 3)")
+check(q4_values.get("total_assets") == {"v": 1000.0, "u": "bn"}
+      and q4_values.get("equity") == {"v": 300.0, "u": "bn"},
+      "4 квартал: баланс перенесен из годовой колонки без вычитания")
+check(q4_values.get("roa") == {"v": 4.0, "u": "pct"},
+      "4 квартал: ROA годовые = прибыль × 4 / активы")
+
+# Года без колонки 9 месяцев 4 квартал не получает.
+year_only = [
+    flow_col("2024", "year", 2024, "2024-12-31", {
+        "revenue": {"v": 90.0, "u": "bn"},
+        "net_profit_total": {"v": 9.0, "u": "bn"},
+    }),
+]
+svc._derive_q4_columns(year_only)
+check(all(c.get("kind") != "quarter" for c in year_only),
+      "4 квартал: без колонки 9 месяцев не создается")
+
 # =============================================================================
 # ДОМ.РФ (6м 2026): имя компании в строке прибыли акционерам, АХР-расходы
 # =============================================================================
@@ -1019,7 +1115,7 @@ compressed_cols = svc.build_columns(
     [compressed_income, compressed_balance, compressed_cashflow],
 )
 compressed_q1 = next(
-    (c["values"] for c in compressed_cols if c.get("kind") == "quarter"), {},
+    (c["values"] for c in compressed_cols if c.get("label") == "2026Q1"), {},
 )
 check(compressed_q1.get("loan_portfolio") == {"v": 1300.0, "u": "bn"},
       "сжатая КФО: «Кредиты клиентам» баланса — кредитный портфель "
@@ -1036,6 +1132,60 @@ check(compressed_q1.get("cor") == {"v": 7.1231, "u": "pct"},
 check(compressed_q1.get("net_profit_total") == {"v": 25.0, "u": "bn"}
       and compressed_q1.get("net_profit_shareholders") == {"v": 24.0, "u": "bn"},
       "сжатая КФО: строки со своими статьями не приписываются заголовкам секций")
+# Сравнительный 1кв 2025: EPS-секция разбирается и в колонке прошлого года.
+compressed_q1_2025 = next(
+    (c["values"] for c in compressed_cols if c.get("label") == "2025Q1"), {},
+)
+check(compressed_q1_2025.get("eps") == {"v": 0.56, "u": "share"},
+      "сжатая КФО: EPS сравнительной колонки 2025 из строки-единиц")
+
+# =============================================================================
+# Годовое (аудиторское) ОПиУ Т-Банка: блок операционных расходов одной
+# строкой «Административные и прочие операционные расходы», итог
+# «ПРИБЫЛЬ ЗА ГОД», строки справедливой стоимости с хвостом «…через
+# прибыль или убыток» — не «Чистая прибыль».
+# =============================================================================
+t_annual = {
+    "key": "income",
+    "title": "Отчет о прибылях и убытках",
+    "raw_title": "Консолидированный отчет о прибылях и убытках",
+    "units": "(в миллионах российских рублей)",
+    "columns": ["Показатель", "2025", "2024"],
+    "rows": [
+        row("Чистые процентные доходы", ["520 036", "379 602"]),
+        row("Оценочный резерв под кредитные убытки по финансовым инструментам",
+            ["(165 231)", "(129 552)"]),
+        row("Комиссионные доходы", ["234 595", "182 423"]),
+        row("Комиссионные расходы", ["(88 476)", "(76 835)"]),
+        row("Чистый доход/(расход) от переоценки финансовых активов, "
+            "оцениваемых по справедливой стоимости через прибыль или убыток",
+            ["31 691", "(3 379)"]),
+        row("Административные и прочие операционные расходы",
+            ["(276 268)", "(198 284)"]),
+        row("Прибыль до налогообложения", ["253 430", "152 332"]),
+        row("Расходы по налогу на прибыль", ["(61 016)", "(30 094)"]),
+        row("ПРИБЫЛЬ ЗА ГОД", ["192 414", "122 238"]),
+    ],
+}
+check(svc._match_priority(svc.METRICS_BY_KEY["net_profit"],
+                          "Чистый доход от переоценки финансовых активов, "
+                          "оцениваемых по справедливой стоимости через "
+                          "прибыль или убыток") is None,
+      "Т-Банк годовой: строка переоценки «…через прибыль» — не прибыль")
+t_cols = svc.build_columns([t_annual])
+t_values = {c["label"]: c["values"] for c in t_cols}
+t_2025 = t_values.get("2025") or {}
+check(t_2025.get("net_profit_total") == {"v": 192.414, "u": "bn"},
+      "Т-Банк годовой: «ПРИБЫЛЬ ЗА ГОД» — чистая прибыль за период")
+check(t_2025.get("net_profit") == {"v": 192.414, "u": "bn"},
+      "Т-Банк годовой: итог прибыли не подменен строкой переоценки")
+check(t_2025.get("operating_expenses") == {"v": 276.268, "u": "bn"},
+      "Т-Банк годовой: «Административные и прочие операционные "
+      "расходы» — опер. расходы")
+check(t_2025.get("net_operating_income") == {"v": 694.929, "u": "bn"},
+      "Т-Банк годовой: ЧОД = прибыль до налога + резервы + опер. расходы")
+check(t_2025.get("cir") == {"v": 39.7549, "u": "pct"},
+      "Т-Банк годовой: CIR = опер. расходы / ЧОД")
 
 # =============================================================================
 # Интер РАО (9м 2026): сжатые сектантские формулировки — «Операционный
@@ -1270,15 +1420,28 @@ gazp_balance = {
     ],
 }
 gazp_cols = svc.build_columns([gazp_income, gazp_balance])
-check([c["label"] for c in gazp_cols] == ["2026 1п", "2026Q2"],
-      "GAZP: из перемешанных шапок — две колонки 1п и Q2, сравнительные "
-      "2025 не создаются")
+check([c["label"] for c in gazp_cols] == ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
+      "GAZP: из перемешанных шапок — сравнительные 1п и Q2 2025 рядом со "
+      "своими колонками 2026")
 gazp_q2_values = next(
-    (c["values"] for c in gazp_cols if c.get("kind") == "quarter"), {},
+    (c["values"] for c in gazp_cols if c.get("label") == "2026Q2"), {},
 )
 gazp_half_values = next(
-    (c["values"] for c in gazp_cols if c.get("kind") == "half"), {},
+    (c["values"] for c in gazp_cols
+     if c.get("kind") == "half" and c.get("year") == 2026), {},
 )
+gazp_q2_2025_values = next(
+    (c["values"] for c in gazp_cols
+     if c.get("kind") == "quarter" and c.get("year") == 2025), {},
+)
+check(gazp_q2_2025_values.get("revenue") == {"v": 2001.001, "u": "bn"},
+      "GAZP: сравнительный Q2 2025 опознан по соседней колонке «За три»")
+gazp_half_2025_values = next(
+    (c["values"] for c in gazp_cols
+     if c.get("kind") == "half" and c.get("year") == 2025), {},
+)
+check(gazp_half_2025_values.get("revenue") == {"v": 4989.693, "u": "bn"},
+      "GAZP: сравнительное полугодие 2025 собрано из таблиц")
 check(gazp_q2_values.get("revenue") == {"v": 2502.7772, "u": "bn"},
       "GAZP: выручка Q2 в млрд ₽ (запятая, потерянная OCR, восстановлена)")
 check(gazp_q2_values.get("operating_profit") == {"v": 585.206, "u": "bn"},
@@ -1290,7 +1453,9 @@ check(gazp_half_values.get("total_assets") == {"v": 35987.222, "u": "bn"},
       "GAZP: баланс 30 июня приклеен к колонке 1п")
 
 # Объединение: артефакт текущего года (склеенная «2026») не воскрешается,
-# сравнительная колонка прошлого года сохраняется.
+# а устаревший кэш сравнительной 2025 перекрывается пересборкой — она сама
+# собирает сравнительные колонки из tables_json (правило extras не менялось:
+# период года, которого в пересборке нет вовсе, по-прежнему переносится).
 artifact_row = SimpleNamespace(
     tables_json=json.dumps([gazp_income, gazp_balance]),
     columns_json=json.dumps([
@@ -1305,8 +1470,13 @@ artifact_row = SimpleNamespace(
 gazp_merged = svc._columns_for_document(artifact_row)
 check("2026-12-31:year" not in [c["key"] for c in gazp_merged],
       "GAZP: склеенная колонка «2026» пересобирается, а не переносится")
-check("2025-12-31:year" in [c["key"] for c in gazp_merged],
-      "GAZP: сохраненная сравнительная «2025» остается")
+check("2025-12-31:year" not in [c["key"] for c in gazp_merged],
+      "GAZP: устаревший кэш сравнительной «2025» перекрыт пересборкой")
+check(any(
+    c["key"] == "2025-06-30:half"
+    and c["values"].get("revenue") == {"v": 4989.693, "u": "bn"}
+    for c in gazp_merged
+), "GAZP: сравнительные 2025 взяты из таблиц, а не из устаревшего кэша")
 
 # Подгруппы энергетики: тикер вне банков/бирж попадает в свою подгруппу,
 # тикерный сектор главнее содержимого колонок.

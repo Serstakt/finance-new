@@ -613,10 +613,19 @@ check(
 
 sber_columns = report_metrics_service.build_columns(sber_parsed["tables"])
 check(
-    [c["label"] for c in sber_columns] == ["2026Q1"],
-    "Сбер: только текущий квартал 2026 — сравнительные 1кв 2025 и "
-    "балансовый 2025 не создаются",
+    [c["label"] for c in sber_columns] == ["2025Q1", "2025", "2026Q1"],
+    "Сбер: сравнительный 1кв 2025, балансовый 2025 и текущий квартал 2026",
 )
+sber_2025 = {c["label"]: c["values"] for c in sber_columns}
+q1_2025 = sber_2025.get("2025Q1") or {}
+check(q1_2025.get("net_profit_total") == {"v": 436.1, "u": "bn"},
+      "Сбер: сравнительный 1кв 2025 — прибыль за период из своей колонки")
+year_2025 = sber_2025.get("2025") or {}
+check(year_2025.get("total_assets") == {"v": 68814.5, "u": "bn"}
+      and year_2025.get("equity") == {"v": 8351.6, "u": "bn"},
+      "Сбер: сравнительный баланс «31 декабря 2025» — годовая колонка")
+check("net_profit_total" not in year_2025,
+      "Сбер: в балансовой колонке 2025 нет статей ОПиУ")
 sber_values = {c["label"]: c["values"] for c in sber_columns}
 q1 = sber_values.get("2026Q1") or {}
 check(q1.get("net_profit_total") == {"v": 507.9, "u": "bn"},
@@ -647,9 +656,10 @@ check(
 )
 half_columns = report_metrics_service.build_columns(half_parsed["tables"])
 check(
-    [c["label"] for c in half_columns] == ["2026 1п", "2026Q2"],
-    "Сбер 6м: текущие квартал и полугодие — отдельные колонки, "
-    "сравнительные 2025 отброшены",
+    [c["label"] for c in half_columns] ==
+    ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
+    "Сбер 6м: квартал и полугодие 2026 — отдельные колонки, "
+    "сравнительные 1п и Q2 2025 — тоже",
 )
 half_values = {c["label"]: c["values"] for c in half_columns}
 check(half_values.get("2026Q2", {}).get("net_interest_income") ==
@@ -658,6 +668,12 @@ check(half_values.get("2026Q2", {}).get("net_interest_income") ==
 check(half_values.get("2026 1п", {}).get("net_interest_income") ==
       {"v": 2051.1, "u": "bn"},
       "Сбер 6м: ЧПД полугодия не перебивается квартальным")
+check(half_values.get("2025Q2", {}).get("net_interest_income") ==
+      {"v": 841.8, "u": "bn"},
+      "Сбер 6м: сравнительный Q2 2025 — свое значение")
+check(half_values.get("2025 1п", {}).get("net_interest_income") ==
+      {"v": 1674.2, "u": "bn"},
+      "Сбер 6м: сравнительное полугодие 2025 — свое значение")
 
 # Полугодовой отчет Т-Банка: заголовок переносится на вторую строку
 # («…и прочем / совокупном доходе за три и шесть месяцев…»), подписи
@@ -672,9 +688,10 @@ check(
 )
 tbank_columns = report_metrics_service.build_columns(tbank_parsed["tables"])
 check(
-    [c["label"] for c in tbank_columns] == ["2026 1п", "2026Q2"],
-    "Т-Банк: текущие квартал и полугодие — отдельные колонки, "
-    "сравнительные 2025 отброшены",
+    [c["label"] for c in tbank_columns] ==
+    ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
+    "Т-Банк: квартал и полугодие 2026 — отдельные колонки, "
+    "сравнительные 1п и Q2 2025 — тоже",
 )
 tbank_values = {c["label"]: c["values"] for c in tbank_columns}
 check(tbank_values.get("2026Q2", {}).get("net_interest_income") ==
@@ -683,6 +700,12 @@ check(tbank_values.get("2026Q2", {}).get("net_interest_income") ==
 check(tbank_values.get("2026Q2", {}).get("net_profit_total") ==
       {"v": 39.5, "u": "bn"},
       "Т-Банк: прибыль квартала не смешалась с полугодием")
+check(tbank_values.get("2025Q2", {}).get("net_interest_income") ==
+      {"v": 130.7, "u": "bn"},
+      "Т-Банк: сравнительный Q2 2025 — ЧПД = «Процентная выручка» − расходы")
+check(tbank_values.get("2025 1п", {}).get("net_profit_total") ==
+      {"v": 80.2, "u": "bn"},
+      "Т-Банк: сравнительное полугодие 2025 — прибыль из своей колонки")
 
 # =============================================================================
 # 2г. Шапка ВТБ 9м2026: «За три месяца,» / «закончившихся 30 сентября»
@@ -696,8 +719,10 @@ vtb9m_income = svc.parse_pdf(
 )
 vtb9m_columns = report_metrics_service.build_columns(vtb9m_income["tables"])
 check(
-    [c["label"] for c in vtb9m_columns] == ["2026 9м", "2026Q3"],
-    "ВТБ 9м: квартал и 9 месяцев — отдельные колонки, без сравнительных",
+    [c["label"] for c in vtb9m_columns] ==
+    ["2025 9м", "2025Q3", "2026 9м", "2026Q3"],
+    "ВТБ 9м: квартал и 9 месяцев 2026 — отдельные колонки, "
+    "сравнительные 2025 — тоже",
 )
 vtb9m_values = {c["label"]: c["values"] for c in vtb9m_columns}
 check(vtb9m_values.get("2026Q3", {}).get("net_interest_income") ==
@@ -710,6 +735,12 @@ check(vtb9m_values.get("2026Q3", {}).get("net_fee_income") ==
 check(vtb9m_values.get("2026 9м", {}).get("net_interest_income") ==
       {"v": 625.4, "u": "bn"},
       "ВТБ 9м: у колонки 9 месяцев свои нарастающие значения")
+check(vtb9m_values.get("2025Q3", {}).get("net_fee_income") ==
+      {"v": 80.1, "u": "bn"},
+      "ВТБ 9м: сравнительный квартал 2025 — комиссионные из своей пары")
+check(vtb9m_values.get("2025 9м", {}).get("net_interest_income") ==
+      {"v": 267.9, "u": "bn"},
+      "ВТБ 9м: сравнительные 9 месяцев 2025 — свой итог ЧПД")
 
 # =============================================================================
 # 3. ZIP и валидация файла
@@ -757,15 +788,6 @@ for table_key in ("income", "comprehensive"):
         ocr_lines, re.compile(table_defs[table_key]["pattern"], re.IGNORECASE))
     check(heading is not None, f"OCR-заголовок «{table_key}» распознаётся")
 
-
-def _ocr_line(tokens, y):
-    """Строка OCR-скана: слова с координатами (текст, x0, x1)."""
-    return svc.Line(
-        tokens=[svc.Token(text=w, x0=a, x1=b, y0=y, y1=y + 10, size=10,
-                          bold=False) for w, a, b in tokens],
-        y=float(y), page_width=620)
-
-
 # Шапка ОПиУ-скана (координаты — Россети Ленэнерго 6м2026): подзаголовок
 # документа-баннер «за три и шесть месяцев…» на всю ширину таблицы (строка
 # единиц при этом не распознана) и подписи ПАР колонок — «За три месяца»
@@ -776,6 +798,79 @@ def _money(label, values, y):
     tokens += [(v, right - 52.0, right)
                for v, right in zip(values, (362.3, 425.8, 489.9, 550.6))]
     return _ocr_line(tokens, y)
+
+
+def _ocr_line(tokens, y):
+    """Строка OCR-скана: слова с координатами (текст, x0, x1)."""
+    return svc.Line(
+        tokens=[svc.Token(text=w, x0=a, x1=b, y0=y, y1=y + 10, size=10,
+                          bold=False) for w, a, b in tokens],
+        y=float(y), page_width=620)
+
+
+# OCR коверкает заголовок баланса («ОТЧЕТ О ФИНАНСОВОМ ПОЛОЖЕНИИ» →
+# «…ФИНАНСОВОМ / ПОЛО>КЕНИИ», ВТБ 9м2025 стр. 7-скан) — шаблон должен
+# находить баланс с мусором внутри слова, иначе ключ «balance» перехватывает
+# обзорная таблица финобзора с колонками «Значение 1..N» без периодов.
+def _balance_row(label, note, v2025, v2024, y):
+    tokens = [(word, 40.0 + i * 9, 46.0 + i * 9)
+              for i, word in enumerate(label.split())]
+    if note:
+        tokens.append((note, 262.0, 288.0))
+    tokens.append((v2025, 306.0, 362.0))
+    tokens.append((v2024, 386.0, 442.0))
+    return _ocr_line(tokens, y)
+
+
+vtbr_balance_lines = [
+    _ocr_line([("БАНК", 60.0, 100.0), ("ВТБ", 105.0, 140.0)], 0),
+    _ocr_line([("ОБОБЩЕННЫЙ", 60.0, 150.0), ("ПРОМЕЖУТОЧНЫЙ", 155.0, 270.0),
+               ("КОНСОЛИДИРОВАННЫЙ", 275.0, 420.0), ("ОТЧЕТ", 425.0, 460.0),
+               ("О", 465.0, 475.0), ("ФИНАНСОВОМ", 480.0, 570.0)], 14),
+    _ocr_line([("ПОЛО>КЕНИИ", 60.0, 150.0)], 28),
+    _ocr_line([("НА", 60.0, 80.0), ("30", 85.0, 100.0),
+               ("СЕНТЯБРЯ", 105.0, 170.0), ("2025", 175.0, 205.0),
+               ("ГОДА", 210.0, 245.0), ("И", 250.0, 260.0),
+               ("31", 265.0, 280.0), ("ДЕКАБРЯ", 285.0, 350.0),
+               ("2024", 355.0, 385.0), ("ГОДА", 390.0, 425.0)], 42),
+    _ocr_line([("(В", 60.0, 75.0), ("МИЛЛИАРДАХ", 80.0, 160.0),
+               ("РОССИЙСКИХ", 165.0, 250.0), ("РУБЛЕЙ)", 255.0, 310.0)], 56),
+    _ocr_line([("Прим.", 252.0, 282.0), ("30", 296.0, 311.0),
+               ("сентября", 316.0, 366.0), ("31", 384.0, 399.0),
+               ("декабря", 404.0, 454.0)], 70),
+    _ocr_line([("2025", 318.0, 346.0), ("г.", 348.0, 358.0),
+               ("2024", 406.0, 434.0), ("г.", 436.0, 446.0)], 84),
+    _balance_row("АКТИВЫ", None, "", "", 98),
+    _balance_row("Денежные средства и краткосрочные активы", "1",
+                 "1 574,8", "2 018,1", 112),
+    _balance_row("Кредиты и авансы клиентам", "2", "22 650,6", "22 606,7", 126),
+    _balance_row("ИТОГО АКТИВЫ", None, "39 095,9", "36 070,2", 140),
+    _balance_row("ИТОГО ОБЯЗАТЕЛЬСТВА", None, "36 365,1", "33 380,9", 154),
+    _balance_row("ИТОГО КАПИТАЛ", None, "2 730,8", "2 689,3", 168),
+]
+vtbr_heading = svc._find_heading(
+    vtbr_balance_lines,
+    re.compile(table_defs["balance"]["pattern"], re.IGNORECASE),
+    denoise=True,
+)
+check(vtbr_heading is not None,
+      "OCR-заголовок баланса «ПОЛО>КЕНИИ» распознается")
+vtbr_table = svc._parse_table(
+    vtbr_balance_lines, vtbr_heading, 7, table_defs["balance"], ocr=True,
+)
+vtbr_columns = report_metrics_service.build_columns(
+    [vtbr_table] if vtbr_table else [],
+)
+vtbr_keys = [c["key"] for c in vtbr_columns]
+check("2025-09-30:nine" in vtbr_keys and "2024-12-31:year" in vtbr_keys,
+      f"баланс «ПОЛО>КЕНИИ» дает колонки 30.09.2025 и 31.12.2024: {vtbr_keys}")
+vtbr_values = {c["key"]: c["values"] for c in vtbr_columns}
+check(vtbr_values.get("2025-09-30:nine", {}).get("total_assets") ==
+      {"v": 39095.9, "u": "bn"}
+      and vtbr_values.get("2025-09-30:nine", {}).get("equity") ==
+      {"v": 2730.8, "u": "bn"},
+      "баланс «ПОЛО>КЕНИИ»: активы и капитал 30.09.2025 собраны")
+
 
 
 banner_lines = [
@@ -816,12 +911,15 @@ check("три месяца" in banner_names[1] and "шесть месяцев" i
       f"пары колонок шапки не склеились баннером: {banner_names[1:3]}")
 banner_columns = report_metrics_service.build_columns([banner_table])
 banner_labels = sorted(c["label"] for c in banner_columns)
-check(banner_labels == ["2026 1п", "2026Q2"],
+check(banner_labels == ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
       f"колонки OCR-ОПиУ: {banner_labels}")
 banner_values = {c["label"]: c["values"] for c in banner_columns}
 check(banner_values["2026Q2"]["revenue"]["v"] == 35651425
       and banner_values["2026 1п"]["revenue"]["v"] == 80595849,
       "значения Q2 и полугодия не смешались")
+check(banner_values["2025Q2"]["revenue"]["v"] == 31689473
+      and banner_values["2025 1п"]["revenue"]["v"] == 68458489,
+      "сравнительные Q2 и полугодие 2025 не смешались")
 
 try:
     svc.extract_pdfs("notes.txt", b"hello")
