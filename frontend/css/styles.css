@@ -478,7 +478,13 @@ body {
 #show-watchlist-btn.visible { display: flex; }
 
 /* Изменение размера панели */
-#resizer { width: 5px; background: transparent; cursor: col-resize; transition: background 0.2s; z-index: 10; }
+#resizer {
+  width: 5px; background: transparent; cursor: col-resize; transition: background 0.2s; z-index: 10;
+  /* Полоса ложится ПОВЕРХ правого края графика/нижней панели (внешний размер
+     = 5 - 5 = 0), а не занимает место между блоками — иначе между панелью
+     «Новости/Алерты» и списком тикеров видна тёмная щель из фона страницы */
+  margin-left: -5px;
+}
 #resizer:hover, #resizer.active { background: var(--accent); }
 #resizer.hidden { display: none !important; }
 
@@ -1332,12 +1338,29 @@ body.portfolio-active #theme-toggle { margin-left: 0; }
   min-height: 0;
   display: none;
   flex-direction: row;
-  margin-top: 20px;
+  margin-top: 0; /* зазор от графика даёт #news-panel-resizer — полоса вплотную к верхней границе панели */
   background: var(--surface);
-  border-radius: var(--radius-lg);
+  border-radius: 0;
   border: 1px solid var(--border);
   overflow: hidden;
 }
+
+/* Разделитель высоты нижней панели: тонкая полоса между графиком и
+   панелью — та же механика, что у #resizer (ширина watchlist), но
+   горизонтальная (cursor: row-resize). Виден только когда панель
+   показана (синхронизирует MutationObserver в main.js — панель
+   скрывается инлайн style.display из нескольких мест). */
+#news-panel-resizer {
+  height: 5px;
+  flex-shrink: 0;
+  margin-top: 15px; /* вместе с высотой полосы = прежние 20px зазора график↔панель */
+  background: transparent;
+  cursor: row-resize;
+  transition: background 0.2s;
+  z-index: 10;
+  display: none;
+}
+#news-panel-resizer:hover, #news-panel-resizer.active { background: var(--accent); }
 
 /* Колонки нижней панели: своя шапка с вкладками и свой скролл */
 .bottom-col {
@@ -1370,21 +1393,25 @@ body.portfolio-active #theme-toggle { margin-left: 0; }
   flex-shrink: 0;
   flex-wrap: wrap;
 }
+/* Вкладки — «пилюли» в языке остальной навигации терминала (nav-btn,
+   reports-tab): полностью скруглённые чипы. Прежняя форма «браузерной
+   вкладки» (скругление только сверху, низ вплотную к линии шапки)
+   выглядела обрезанной и выбивалась из дизайна. */
 .bottom-tabs .tabs-group { display: flex; gap: 4px; }
 .tab-btn {
   background: transparent;
   border: 1px solid transparent;
-  border-bottom: none;
   color: var(--muted);
-  padding: 8px 14px;
-  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  padding: 6px 12px;
+  border-radius: var(--radius-full);
   cursor: pointer;
   font-size: 13px;
   font-weight: 600;
   transition: all 0.2s;
 }
 .tab-btn:hover { color: var(--text); background: var(--surface-2); }
-.tab-btn.active { color: var(--accent); background: var(--surface-2); border-color: var(--surface-3); }
+.tab-btn.active { color: var(--accent); background: var(--accent-soft); border-color: transparent; }
+.tab-btn.active:hover { background: var(--accent-soft-hover); }
 /* Флажок-закладка во вкладке «Избранные» (вместо emoji 🚩): та же иконка
    bookmark, что отмечает избранные новости; всегда красный — цвет
    задан явно, чтобы не перебиваться правилом .tab-btn.active (синий). */

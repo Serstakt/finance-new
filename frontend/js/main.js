@@ -844,6 +844,84 @@ document.addEventListener('mousemove', (e) => {
 });
 document.addEventListener('mouseup', () => { if (isResizing) { isResizing = false; resizer.classList.remove('active'); document.body.style.userSelect = ''; } });
 
+// === РЕСАЙЗЕР ВЫСОТЫ НИЖНЕЙ ПАНЕЛИ (#news-panel) ===
+// Разделитель между графиком и панелью «Новости/Заметки + Алерты»:
+// тянуть вверх/вниз — панель получает фикс. высоту, график (flex: 1)
+// забирает остаток. Двойной клик — сброс к 50/50 (высота из CSS).
+// Высота хранится в localStorage и восстанавливается при загрузке.
+const newsResizer = document.getElementById('news-panel-resizer');
+const newsPanel = document.getElementById('news-panel');
+const NEWS_PANEL_HEIGHT_KEY = 'news_panel_height';
+const NEWS_PANEL_HEIGHT_MIN = 140; // шапка вкладок + пара строк контента
+let isNewsResizing = false;
+
+function applyNewsPanelHeight(px, clampToContainer) {
+  if (!newsPanel) return;
+  let h = px;
+  if (clampToContainer) {
+    const box = document.getElementById('chart-container');
+    if (box && box.clientHeight > 0) {
+      const max = Math.round(box.clientHeight * 0.8); // графику оставляем ≥20%
+      h = Math.max(NEWS_PANEL_HEIGHT_MIN, Math.min(h, max));
+    }
+  }
+  if (h < NEWS_PANEL_HEIGHT_MIN) return;
+  newsPanel.style.flex = '0 0 auto';
+  newsPanel.style.height = `${Math.round(h)}px`;
+  // KLineChart не следит за контейнером сам — холст догоняет тягу
+  // ресайзера (debounce внутри wlChartResize)
+  if (typeof window.wlChartResize === 'function') window.wlChartResize();
+}
+
+// Сохранённая высота восстанавливается как есть (без клампа по контейнеру:
+// на старте контейнер может быть скрыт — clientHeight = 0); максимум
+// подрезают перетаскивание и ресайз окна
+(function restoreNewsPanelHeight() {
+  const saved = parseInt(localStorage.getItem(NEWS_PANEL_HEIGHT_KEY), 10);
+  if (saved > 0) applyNewsPanelHeight(saved, false);
+})();
+
+window.addEventListener('resize', () => {
+  const cur = parseInt(newsPanel && newsPanel.style.height, 10);
+  if (cur > 0) applyNewsPanelHeight(cur, true);
+});
+
+if (newsResizer && newsPanel) {
+  // Разделитель виден только вместе с панелью: панель скрывается инлайн
+  // style.display из нескольких мест (api.js, ui.js) — следим за атрибутом
+  new MutationObserver(() => {
+    newsResizer.style.display = newsPanel.style.display === 'flex' ? 'block' : 'none';
+  }).observe(newsPanel, { attributes: true, attributeFilter: ['style'] });
+
+  newsResizer.addEventListener('mousedown', () => {
+    isNewsResizing = true;
+    newsResizer.classList.add('active');
+    document.body.style.userSelect = 'none';
+  });
+  document.addEventListener('mousemove', (e) => {
+    if (!isNewsResizing) return;
+    const box = document.getElementById('chart-container');
+    if (!box) return;
+    // Панель внизу: высота = расстояние от низа контейнера до курсора
+    const rect = box.getBoundingClientRect();
+    applyNewsPanelHeight(rect.bottom - e.clientY, true);
+  });
+  document.addEventListener('mouseup', () => {
+    if (!isNewsResizing) return;
+    isNewsResizing = false;
+    newsResizer.classList.remove('active');
+    document.body.style.userSelect = '';
+    const h = Math.round(newsPanel.getBoundingClientRect().height);
+    if (h > 0) localStorage.setItem(NEWS_PANEL_HEIGHT_KEY, String(h));
+  });
+  newsResizer.addEventListener('dblclick', () => {
+    localStorage.removeItem(NEWS_PANEL_HEIGHT_KEY);
+    newsPanel.style.flex = '';
+    newsPanel.style.height = '';
+    if (typeof window.wlChartResize === 'function') window.wlChartResize();
+  });
+}
+
 // === РЕСАЙЗ КОЛОНОК WATCHLIST (как в TradingView) ===
 // Разделители в шапке списка (.wl-col-resizer в index.html) перетаскиваются:
 // ширина переносится между соседними колонками, как у таблиц в TradingView/Excel
