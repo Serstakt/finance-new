@@ -1062,16 +1062,60 @@ window.loadTickerNews = async function(symbol, forceRefresh = false) {
 
   try {
     let news = [];
-    // Крипта (BINANCE:...) и индексы/форекс/фьючерсы Yahoo (USIDX:...) —
-    // без новостей; US-тикеры (US:AAPL) — лента Yahoo Finance
-    // (/api/news/us), остальные — бумаги Мосбиржи, лента Telegram
-    // @newssmartlab. Проверяем НЕ префикс MOEX:, а отсутствие
-    // крипто-префикса: старые записи watchlist хранятся без префикса
-    // ('SBER', 'GAZP'), и по гейту startsWith('MOEX:') лента для них не
-    // грузилась вовсе («Нет новостей по тикеру» при работающем бэкенде).
-    // tickerNorm уже срезает 'MOEX:', а бэкенд принимает и голый тикер,
-    // и prefixed-форму.
-    if (!symbol.startsWith("BINANCE:") && !symbol.startsWith("USIDX:")) {
+    // Криптопары (BINANCE:BTCUSDT) — лента Yahoo Finance по имени монеты
+    // (/api/news/crypto, запрос 'BTCUSDT' -> 'Bitcoin' на бэкенде);
+    // индексы/форекс/фьючерсы Yahoo (USIDX:...) — без новостей; US-тикеры
+    // (US:AAPL) — лента Yahoo Finance (/api/news/us), остальные — бумаги
+    // Мосбиржи, лента Telegram @newssmartlab. Для MOEX-ветки проверяем НЕ
+    // префикс MOEX:, а отсутствие крипто-префикса: старые записи watchlist
+    // хранятся без префикса ('SBER', 'GAZP'), и по гейту startsWith('MOEX:')
+    // лента для них не грузилась вовсе («Нет новостей по тикеру» при
+    // работающем бэкенде). tickerNorm уже срезает 'MOEX:', а бэкенд
+    // принимает и голый тикер, и prefixed-форму.
+    if (symbol.startsWith("BINANCE:")) {
+      // Крипто-ветка: срезаем 'BINANCE:' — бэкенд сам возвращает symbol
+      // с префиксом. tickerNorm префикс сохраняет (срезается только 'MOEX:'),
+      // поэтому пару берём из него.
+      const pair = tickerNorm.replace("BINANCE:", "");
+      const url = `/api/news/crypto/${pair}?force_refresh=${forceRefresh}`;
+      console.log("📡 [DEBUG] Отправляем fetch на:", url);
+
+      // Таймаут тот же, что у Telegram/Yahoo-веток: фетч может медлить
+      // на резолвинге имени монеты (CoinGecko) при холодном кэше
+      const response = await window.fetchWithTimeout(url, {}, 60000);
+      console.log("📥 [DEBUG] Ответ получен, статус:", response.status);
+
+      if (response.ok) {
+        const data = await response.json();
+        news = data.news || [];
+        // Stale-while-revalidate: бэкенд отдал устаревшую ленту и фетчит
+        // Yahoo в фоне (revalidating=true). Дожидаемся сигнала о завершении
+        // и перезапрашиваем ленту — свежие заголовки появляются сами, без
+        // перезагрузки страницы. tickerNorm несёт префикс 'BINANCE:' —
+        // /api/news/refresh/wait маршрутизирует по нему крипто-ключ.
+        if (data.revalidating && !forceRefresh) scheduleNewsRefetch(symbol, tickerNorm);
+      }
+    } else if (symbol.startsWith("USIDX:")) {
+      // Индексы/форекс/сырьё Yahoo (^GSPC, GC=F, DX-Y.NYB) — тот же
+      // эндпоинт, что у US-акций: Yahoo ищет новости по символу и отдаёт
+      // их с этим символом в relatedTickers. Символ кодируется (^ -> %5E,
+      // '=' в GC=F -> %3D); бэкенд сам возвращает symbol с префиксом US:.
+      // Ленты может не быть у части символов (DX-Y.NYB) — пустое состояние.
+      const ticker = tickerNorm.replace("USIDX:", "");
+      const url = `/api/news/us/${encodeURIComponent(ticker)}?force_refresh=${forceRefresh}`;
+      console.log("📡 [DEBUG] Отправляем fetch на:", url);
+
+      const response = await window.fetchWithTimeout(url, {}, 60000);
+      console.log("📥 [DEBUG] Ответ получен, статус:", response.status);
+
+      if (response.ok) {
+        const data = await response.json();
+        news = data.news || [];
+        // Stale-while-revalidate работает как у US-ветки; ключ события —
+        // 'US:^GSPC' (бэкенд маршрутизирует по префиксу US:)
+        if (data.revalidating && !forceRefresh) scheduleNewsRefetch(symbol, tickerNorm);
+      }
+    } else {
       // US-ветка: срезаем 'US:' — бэкенд сам возвращает symbol с префиксом
       const isUs = tickerNorm.startsWith("US:");
       const ticker = isUs ? tickerNorm.replace("US:", "") : tickerNorm;
