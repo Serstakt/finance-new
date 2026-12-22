@@ -431,8 +431,14 @@ METRICS = (
         "amortization", "Амортизация", UNIT_MONEY, GROUP_INCOME, "any",
         patterns=(
             r"^износ и амортизац",
-            r"^амортизац",
-            r"\bамортизац",
+            # «амортиз(?!ирован)» вместо «амортизац»: OCR теряет буквы в
+            # корне («Амортизщия», ОДДС Газпрома 9м2025) — без этого строка
+            # выпадает, и квартальная амортизация выводится из неверных
+            # сравнительных значений. Хвост «амортизированн-ый/-ой»
+            # («активы, оцениваемые по амортизированной стоимости»,
+            # Мосбиржа 3к2025) не статья амортизации — исключается.
+            r"^амортиз(?!ирован\w)",
+            r"\bамортиз(?!ирован\w)\w*",
             r"^износ",
             r"\bdepreciation\b",
         ),
@@ -495,8 +501,12 @@ METRICS = (
         patterns=(
             r"^капитальн\w* затраты",
             r"^капитальн\w* вложения",
-            r"^приобретение .*основных средств",
-            r"приобретение основных средств",
+            # «приобретен\w*» вместо «приобретение»: OCR теряет буквы в
+            # корне («Приобретене основных средств и нематериальных
+            # активов», аудированный отчет Интер РАО 12м2025) — без
+            # этого у годовых колонок нет CAPEX, и 4 квартал не выводится.
+            r"^приобретен\w* .*основных средств",
+            r"приобретен\w* основных средств",
             r"^purchase of property",
             r"^capital expenditure",
         ),
@@ -3629,6 +3639,9 @@ FLOW_KEYS = (
     "net_interest_income", "net_fee_income",
     "operating_expenses", "provisions",
     "income_tax", "profit_before_tax", "operating_income_total",
+    # Процентные расходы — тоже поток за период: без них колонка 4
+    # квартала (год − 9 месяцев) остается без статьи (Интер РАО 2025Q4).
+    "interest_expense",
     "eps",
 )
 
@@ -4152,7 +4165,82 @@ def _stitch_ocr_wrapped_labels(tables: list[dict]) -> None:
             ]
 
 
-def _table_periods(table: dict) -> list[tuple[int, _Period]]:
+# День и месяц шапки без года: «30 сентября За три месяца,» — OCR выкусил
+# «2025 г.» из шапки колонки (обзорная проверка Интер РАО 3Q2025).
+_MONTH_DAY_RE = re.compile(r"(\d{1,2})\s+" + _MONTH_WORD_RE)
+
+# Статьи-якоря первичных форм отчетности. Таблица без ни одной из них —
+# примечание или расшифровка, а не форма (примечание о вознаграждениях
+# ключевого персонала Мосбиржи 3к2025 распозналось как «ОПиУ» с шапкой
+# без года) — восстанавливать ей периоды по другим таблицам нельзя.
+_ANCHOR_ARTICLES = (
+    "revenue", "operating_profit", "profit_before_tax",
+    "net_profit", "operating_cash_flow", "total_assets",
+)
+
+
+def _table_has_anchor_article(table: dict) -> bool:
+    """Есть ли в таблице статья первичной формы с хоть одним числом."""
+    for metric_key in _ANCHOR_ARTICLES:
+        metric = PARSING_BY_KEY[metric_key]
+        for row in table.get("rows") or []:
+            label = str(row.get("label") or "")
+            if _match_priority(metric, label) is None:
+                continue
+            if any(_parse_number(cell) is not None
+                   for cell in row.get("cells") or []):
+                return True
+    return False
+
+
+def _month_day_from_label(text: str) -> Optional[tuple[int, int]]:
+    match = _MONTH_DAY_RE.search(_norm(text))
+    if match is None:
+        return None
+    month = _month_number(match.group(2))
+    day = int(match.group(1))
+    if month and 1 <= day <= 31:
+        return month, day
+    return None
+
+
+def _yearless_periods(yearless: list[tuple[int, str]], raw_title: str,
+                      context_years: dict[tuple[int, int], set[int]],
+                      ) -> list[tuple[int, int, _Period]]:
+    """Периоды колонок, у которых OCR оставил дату без года.
+
+    Годы берутся из других таблиц той же загрузки: для той же пары
+    (месяц, день) там год распознан («За девять месяцев, 30 сентября
+    2025 г.» в ОДДС рядом с «30 сентября За три месяца,» в ОПиУ).
+    Колонки одного вида идут парами «текущий период, сравнительный»
+    (Интер РАО 9м2026: «За три месяца, 2026» + «За три месяца, 2025»),
+    поэтому годы раздаются по убыванию позиционно внутри вида — вид
+    отделяет кварталы от накопленных периодов на одной дате. Колонке
+    без опоры в справочнике (и сверх имеющихся лет) период не
+    назначается: колонка выпадает, как и прежде.
+    """
+    groups: dict[tuple[int, int, Optional[str]], list[tuple[int, str]]] = {}
+    for index, label in yearless:
+        month_day = _month_day_from_label(label)
+        if month_day is None or month_day not in context_years:
+            continue
+        key = (*month_day, _kind_from_text(label))
+        groups.setdefault(key, []).append((index, label))
+    assigned: list[tuple[int, int, _Period]] = []
+    for (month, day, _kind), items in groups.items():
+        years = sorted(context_years[(month, day)], reverse=True)
+        for position, (index, label) in enumerate(items):
+            if position >= len(years):
+                continue
+            period = _parse_period(f"{label} {years[position]}", raw_title)
+            if period is not None:
+                assigned.append((period.sort, index, period))
+    return assigned
+
+
+def _table_periods(table: dict,
+                   context_years: Optional[dict] = None,
+                   ) -> list[tuple[int, _Period]]:
     """Колонки данных таблицы с распознанным периодом.
 
     Рядом с текущим периодом отчётность показывает сравнительные данные
@@ -4163,13 +4251,26 @@ def _table_periods(table: dict) -> list[tuple[int, _Period]]:
     источник данных за прошлые периоды (кварталы 2025 у загрузок 2026
     года). У накопленных периодов дата одна («за три месяца» и «за шесть
     месяцев» на 30 июня) — идут отдельными колонками.
+
+    context_years — годы, которые другие таблицы того же документа
+    показали для тех же дат (месяц + день). Если OCR выкусил год из шапки
+    ВСЕХ колонок таблицы («30 сентября За три месяца,» — обзорная
+    проверка Интер РАО 3Q2025), период восстанавливается из этого
+    справочника (см. _yearless_periods); колонки без опоры в
+    справочнике выпадают, как и прежде.
     """
     raw_title = str(table.get("raw_title") or table.get("title") or "")
     parsed: list[tuple[int, int, _Period]] = []
+    yearless: list[tuple[int, str]] = []
+    restore_allowed = _table_has_anchor_article(table)
     for index, label in table_columns(table):
         period = _parse_period(label, raw_title)
         if period is not None:
             parsed.append((period.sort, index, period))
+        elif context_years and restore_allowed and _has_period_token(label):
+            yearless.append((index, label))
+    if yearless and not parsed:
+        parsed.extend(_yearless_periods(yearless, raw_title, context_years))
     return [(index, period) for _sort, index, period in parsed]
 
 
@@ -4192,19 +4293,20 @@ _SHARED_SCALE_ARTICLE = "profit_before_tax"
 _SCALE_CANDIDATES = (1.0, 0.001, 1e-6)
 
 
-def _table_article_values(table: dict, metric_key: str) -> dict[str, float]:
+def _table_article_values(table: dict, metric_key: str,
+                          context_years: Optional[dict] = None,
+                          ) -> dict[str, float]:
     """Сырые значения статьи таблицы по ключам периодов, без масштаба.
 
     Берется первая совпавшая строка: «Прибыль до налогообложения» в
-    каждой форме одна.
+    каждой форме одна. Периоды распознаются той же логикой, что и при
+    сборе колонок (context_years — опора для шапок без года, см.
+    _table_periods).
     """
     metric = PARSING_BY_KEY[metric_key]
-    fallback = str(table.get("raw_title") or table.get("title") or "")
     periods: dict[int, str] = {}
-    for index, label in table_columns(table):
-        key = period_key(label, fallback)
-        if key:
-            periods[index] = key
+    for index, period in _table_periods(table, context_years):
+        periods[index] = period.key
     values: dict[str, float] = {}
     for row in table.get("rows") or []:
         label = str(row.get("label") or "")
@@ -4223,7 +4325,9 @@ def _table_article_values(table: dict, metric_key: str) -> dict[str, float]:
 
 
 def _infer_missing_scale(table: dict,
-                         references: list[tuple[dict, float]]) -> Optional[float]:
+                         references: list[tuple[dict, float]],
+                         context_years: Optional[dict] = None,
+                         ) -> Optional[float]:
     """Масштаб таблицы без строки единиц — сверкой общей статьи.
 
     Страницы-сканы теряют строку «(в миллионах российских рублей)» у
@@ -4235,7 +4339,7 @@ def _infer_missing_scale(table: dict,
     таблицы той же загрузки с распознанными единицами; малые значения
     (меньше 1 млрд) для сличения слишком ненадежны.
     """
-    own = _table_article_values(table, _SHARED_SCALE_ARTICLE)
+    own = _table_article_values(table, _SHARED_SCALE_ARTICLE, context_years)
     if not own:
         return None
     for reference, ref_scale in references:
@@ -4251,6 +4355,134 @@ def _infer_missing_scale(table: dict,
                 if abs(own_raw * candidate - target) <= abs(target) * 0.02:
                     return candidate
     return None
+
+
+# Заголовок блока сегментного примечания: «За год, закончившийся
+# 31 декабря 2025 года», «По состоянию на 31 декабря 2024 года».
+_SEGMENTS_BLOCK_RE = re.compile(
+    r"(?:за год|по состоянию)\b.*\b((?:19|20)\d{2})\b"
+)
+# Колонка сегментного примечания с итогом по группе: «Итого».
+_SEGMENTS_TOTAL_RE = re.compile(r"^итого\b")
+# Строки-якоря блока: их «Итого» совпадает со статьями ОПиУ того же
+# периода («Выручка от внешних продаж» = выручка, «Прибыль (убыток) по
+# сегментам» = операционная прибыль) — по ним блок узнаёт свой период.
+# Нормализация снимает скобки: «прибыль (убыток)» → «прибыль убыток».
+_SEGMENTS_ANCHORS = (
+    ("revenue", re.compile(r"^выручка от внешних продаж")),
+    ("operating_profit", re.compile(r"^прибыль (?:убыток )?по сегментам")),
+)
+
+
+def _collect_segments_amortization(table: dict, scale: Optional[float],
+                                   periods: dict) -> None:
+    """Амортизация периода из примечания «Сегментная информация».
+
+    Годовое ОДДС части эмитентов — прямого метода: амортизации в
+    первичных формах нет, за период она раскрыта только в примечании
+    о сегментах (Газпром 12м2025: «Амортизация … Итого 1 433 790»).
+    Берутся только строки-статьи амортизации и только колонка «Итого» —
+    значения отдельных сегментов и прочие строки примечания (выручка
+    по сегментам, финансовые доходы) не должны попадать в таблицу.
+
+    Примечание склеено из нескольких страниц, и блоки годов теряют
+    заголовки («За год, закончившийся…»), поэтому период блока
+    определяется по его якорным строкам: «Итого» выручки от внешних
+    продаж совпадает с выручкой ОПиУ того же периода. Без якорей —
+    заголовок блока; без него — самый свежий годовой период других
+    форм той же загрузки, и только для первого нераспознанного блока:
+    выдумывать периоды для остальных нельзя. Существующие значения
+    (из ОДДС косвенного метода) не перетираются.
+    """
+    columns = [str(name or "") for name in table.get("columns") or []]
+    total_indexes = [
+        index for index, name in enumerate(columns[1:])
+        if _SEGMENTS_TOTAL_RE.match(_norm(name))
+    ]
+    if not total_indexes:
+        return
+    total_index = total_indexes[-1]
+    metric = PARSING_BY_KEY["amortization"]
+
+    def total_cell(row: dict) -> Optional[float]:
+        cells = row.get("cells") or []
+        if total_index >= len(cells):
+            return None
+        return _parse_number(cells[total_index])
+
+    # Блоки: новый открывают строки «Выручка по сегментам», заголовки
+    # с годом и якорные строки после мусора.
+    blocks: list[dict] = [{}]
+    for row in table.get("rows") or []:
+        label = str(row.get("label") or "")
+        normalized = _norm(label)
+        if _SEGMENTS_BLOCK_RE.search(normalized) or any(
+            pattern.search(normalized) for _key, pattern in _SEGMENTS_ANCHORS
+        ) or normalized.startswith("выручка по сегментам"):
+            blocks.append({})
+        block = blocks[-1]
+        if _match_priority(metric, label) is None:
+            for article, pattern in _SEGMENTS_ANCHORS:
+                if pattern.search(normalized):
+                    block[article] = total_cell(row)
+            continue
+        number = total_cell(row)
+        if number is not None:
+            block.setdefault("amortization", number)
+
+    def period_for(block: dict) -> Optional[str]:
+        for article, _pattern in _SEGMENTS_ANCHORS:
+            value = block.get(article)
+            if value is None:
+                continue
+            target = value * (scale or 1.0)
+            if abs(target) < 1.0:
+                continue
+            matches = [
+                key for key, column in periods.items()
+                if _same_unit_cell(
+                    column.get("values", {}).get(article), target,
+                )
+            ]
+            if len(matches) == 1:
+                return matches[0]
+        return None
+
+    resolved: list[tuple[str, float]] = []
+    unresolved: list[float] = []
+    for block in blocks:
+        number = block.get("amortization")
+        if number is None:
+            continue
+        key = period_for(block)
+        if key:
+            resolved.append((key, number))
+        else:
+            unresolved.append(number)
+    if unresolved:
+        # Первый нераспознанный блок — самый свежий годовой период
+        # загрузки (блоки идут от свежего к прошлому).
+        doc_years = sorted({
+            int(column.get("year") or 0) for column in periods.values()
+            if column.get("kind") == "year"
+        }, reverse=True)
+        if doc_years:
+            resolved.append((f"{doc_years[0]}-12-31:year", unresolved[0]))
+
+    for key, number in resolved:
+        column = periods.get(key)
+        if column is None:
+            continue
+        wrapped = _wrap_value(number, metric, scale)
+        if wrapped is not None:
+            column["values"].setdefault("amortization", wrapped)
+
+
+def _same_unit_cell(cell: Optional[dict], target: float) -> bool:
+    """Совпадение значения статьи с целевым (для якорей сегментов)."""
+    if not cell or cell.get("u") != "bn":
+        return False
+    return abs(cell.get("v", 0.0) - target) <= abs(target) * 0.005
 
 
 # Версия логики сборки колонок. Любое изменение, влияющее на результат
@@ -4280,7 +4512,20 @@ def _infer_missing_scale(table: dict,
 # 5: заголовок баланса «Отчет о финансовом положении» распознается с
 # искажениями OCR («ПОЛО>КЕНИИ», ВТБ 9м2025) — шаблон допускает мусор
 # в слове «положении», внутрисловный «мусор» OCR чище вычищается.
-PARSER_VERSION = 5
+# 6: год в шапках, потерянный OCR целиком у всех колонок таблицы
+# («30 сентября За три месяца,» — обзорная проверка Интер РАО 3Q2025),
+# восстанавливается по годам тех же дат из других таблиц загрузки —
+# квартальные колонки ОПиУ больше не выбрасываются (у 3 квартала 2025
+# снова есть чистая прибыль и баланс); CAPEX терпит опечатку OCR в
+# корне («Приобретене основных средств», Интер РАО 12м2025); процентные
+# расходы участвуют в восстановлении квартальных потоков.
+# 7: амортизация периода из примечания «Сегментная информация» (колонка
+# «Итого», период блока — сверкой «Итого» выручки/прибыли с ОПиУ) —
+# у годовых ОДДС прямого метода (Газпром 12м2025) амортизации в
+# первичных формах нет, без нее не выводились EBITDA, Долг/EBITDA и
+# колонка 4 квартала; шаблон амортизации терпит опечатку OCR в корне
+# («Амортизщия», ОДДС Газпрома 9м2025).
+PARSER_VERSION = 7
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
@@ -4298,6 +4543,21 @@ def build_columns(tables: list[dict]) -> list[dict]:
     _stitch_ocr_wrapped_labels(tables)
     periods: dict[str, dict] = {}
     balance_tables: list[dict] = []
+    segments_tables: list[dict] = []
+
+    # Годы документа по датам (месяц + день) из уже распознанных колонок:
+    # опора для шапок, у которых OCR выкусил год целиком у всех колонок
+    # таблицы («30 сентября За три месяца,», Интер РАО 3Q2025) — см.
+    # _table_periods / _yearless_periods.
+    context_years: dict[tuple[int, int], set[int]] = {}
+    for table in tables:
+        if table.get("key") not in ("income", "cashflow", "comprehensive",
+                                     "balance"):
+            continue
+        for _index, period in _table_periods(table):
+            context_years.setdefault(
+                (period.end.month, period.end.day), set(),
+            ).add(period.end.year)
 
     # Масштабы доходных таблиц: OCR-скан теряет строку единиц у отдельных
     # форм документа — масштаб выводится сверкой общей статьи с таблицами
@@ -4316,7 +4576,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
     for table in tables:
         if table.get("key") in ("income", "cashflow", "comprehensive") \
                 and id(table) not in flow_scales:
-            inferred = _infer_missing_scale(table, references)
+            inferred = _infer_missing_scale(table, references, context_years)
             if inferred is not None:
                 flow_scales[id(table)] = inferred
 
@@ -4325,6 +4585,9 @@ def build_columns(tables: list[dict]) -> list[dict]:
         if key == "balance":
             balance_tables.append(table)
             continue
+        if key == "segments":
+            segments_tables.append(table)
+            continue
         # В сжатой отчётности банков ОПиУ объединён с отчётом о совокупном
         # доходе — статьи ОПиУ лежат в таблице «comprehensive».
         if key not in ("income", "cashflow", "comprehensive"):
@@ -4332,17 +4595,27 @@ def build_columns(tables: list[dict]) -> list[dict]:
         collect_source = "income" if key == "comprehensive" else key
         scale = flow_scales.get(id(table))
         rows = table.get("rows") or []
-        for index, period in _table_periods(table):
+        for index, period in _table_periods(table, context_years):
             column = periods.get(period.key)
             if column is None:
                 column = _new_column(period)
                 periods[period.key] = column
             _collect_metrics(rows, index, collect_source, scale, column["values"])
 
+    # Примечание «Сегментная информация» — после доходных форм: период
+    # блока узнается сверкой его «Итого» со статьями ОПиУ той же
+    # загрузки (см. _collect_segments_amortization). Масштаб наследуется
+    # от остальных форм — документ весь в одних единицах.
+    for table in segments_tables:
+        segment_scale = flow_scales.get(id(table))
+        if segment_scale is None:
+            segment_scale = next(iter(flow_scales.values()), None)
+        _collect_segments_amortization(table, segment_scale, periods)
+
     for table in balance_tables:
         scale = _unit_scale(table.get("units"))
         rows = table.get("rows") or []
-        for index, period in _table_periods(table):
+        for index, period in _table_periods(table, context_years):
             targets = [
                 column for column in periods.values()
                 if column["end"] == period.end.isoformat()
