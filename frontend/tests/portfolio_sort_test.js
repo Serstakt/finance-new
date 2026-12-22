@@ -72,10 +72,15 @@ const documentStub = {
   addEventListener() {},
   getElementById: (id) => (id === 'portfolio-tbody' ? tbody : null),
   querySelectorAll: (sel) => {
-    if (!sel.includes('portfolio-table')) return [foreignHeader]; // чужие .column-header (watchlist)
-    return sel.includes('column-header')
-      ? theads.map(th => th.kids[0])                              // подсветка заголовков портфеля
-      : theads;                                                   // th[data-sort] при инициализации
+    if (sel.includes('portfolio-table')) {
+      return sel.includes('column-header')
+        ? theads.map(th => th.kids[0])                            // подсветка заголовков портфеля
+        : theads;                                                 // th[data-sort] при инициализации
+    }
+    // Чужие .column-header (watchlist) отдаём только на запросы подсветки —
+    // служебные селекторы (пилюли фильтра бумаг, input[data-decimal]) их не видят
+    if (sel.includes('column-header')) return [foreignHeader];
+    return [];
   },
   createElement: (tag) => makeEl(tag),
 };

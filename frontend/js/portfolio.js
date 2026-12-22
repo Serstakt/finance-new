@@ -276,6 +276,10 @@ window.switchPortfolio = function(id) {
   // (switchList сбрасывает сортировку watchlist по той же причине)
   portfolioSort = { field: null, direction: 'asc' };
   updatePortfolioSortHeaders();
+  // Фильтр бумаг — к «Все»: в новом портфеле облигаций может не быть,
+  // пустая таблица «под фильтром» выглядела бы как сломанный портфель
+  portfolioKindFilter = 'all';
+  syncPortfolioKindButtons();
   loadPortfolio();
 };
 
@@ -562,6 +566,52 @@ function sortPortfolioPositions(positions) {
   });
 }
 
+// === ФИЛЬТР БУМАГ: ВСЕ / АКЦИИ / ОБЛИГАЦИИ ===
+// Бэкенд тип инструмента не хранит (positions: symbol/quantity/avg_price/
+// sector), облигации распознаём по тикеру Мосбиржи: код выпуска длинный
+// (≥4 символов) и кончается номером выпуска цифрой — ОФЗ (SU26238RMFS4),
+// корпоративные (SBER03, ДОМРФ02); акции, фонды и валютные пары не кончаются
+// цифрой вовсе либо короче (акция X5 — известный тикер с цифрой на конце).
+// Префиксные бумаги других источников (US:AAPL, BINANCE:BTCUSDT) — не
+// облигации. Всё, что не облигация, остаётся во «Акциях» (фонды, крипта):
+// ни одна бумага не должна молча пропасть из обоих фильтров.
+let portfolioKindFilter = 'all'; // 'all' | 'stock' | 'bond'
+
+// Облигация ли это (по тикеру — см. блок выше)
+function isBondSymbol(symbol) {
+  const base = window.portfolioBaseTicker(String(symbol || ''));
+  return base.length >= 4 && /\d$/.test(base);
+}
+
+// Позиции в рамках выбранного фильтра (копия не нужна: .filter уже даёт новый
+// массив, сортировка ниже его не боится — исходный data.positions не трогаем)
+function filterPortfolioByKind(positions) {
+  if (portfolioKindFilter === 'all') return positions;
+  const wantBond = portfolioKindFilter === 'bond';
+  return positions.filter(p => isBondSymbol(p.symbol) === wantBond);
+}
+
+// Состояние кнопок фильтра (index.html #portfolio-kind-switch): активная
+// пилюля — через CSS-класс, цвета из токенов темы (как setChartMode)
+function syncPortfolioKindButtons() {
+  document.querySelectorAll('#portfolio-kind-switch [data-kind]').forEach(b => {
+    b.classList.toggle('active', b.dataset.kind === portfolioKindFilter);
+  });
+}
+
+// Переключение фильтра (кнопки «Все / Акции / Облигации», onclick в
+// index.html): перерисовка строк таблицы. Сводка и диаграммы остаются
+// по всему портфелю — фильтр про список бумаг, не про состав портфеля.
+// Сортировка при этом не сбрасывается: порядок колонок сохраняется
+window.setPortfolioKindFilter = function(kind) {
+  if (kind !== 'all' && kind !== 'stock' && kind !== 'bond') return;
+  if (kind === portfolioKindFilter) return;
+  portfolioKindFilter = kind;
+  syncPortfolioKindButtons();
+  if (window.lastPortfolioData) renderPortfolio(window.lastPortfolioData);
+  log(`Фильтр бумаг: ${kind === 'bond' ? 'облигации' : kind === 'stock' ? 'акции' : 'все'}`, 'info');
+};
+
 // Подсветка заголовков только таблицы портфеля — сброс чужой подсветки
 // watchlist недопустим (см. resetSortHeaders в ui.js)
 function updatePortfolioSortHeaders() {
@@ -665,6 +715,7 @@ function initPortfolioSortControls(sortSelect) {
 }
 initPortfolioTableSort();
 initDecimalInputs();
+syncPortfolioKindButtons(); // активная пилюля фильтра соответствует значению по умолчанию
 
 // Отрисовка таблицы позиций
 function renderPortfolio(data) {
@@ -675,7 +726,16 @@ function renderPortfolio(data) {
     return;
   }
 
-  tbody.innerHTML = sortPortfolioPositions(data.positions).map(pos => {
+  // Фильтр бумаг (Все / Акции / Облигации) поверх сортировки: колонки
+  // сортируют видимый список, портфель целиком никуда не денется
+  const visiblePositions = filterPortfolioByKind(data.positions);
+  if (visiblePositions.length === 0) {
+    const kindLabel = portfolioKindFilter === 'bond' ? 'облигаций' : 'акций';
+    tbody.innerHTML = `<tr><td colspan="9" class="empty-state">Под фильтр «${kindLabel}» не попала ни одна бумага</td></tr>`;
+    return;
+  }
+
+  tbody.innerHTML = sortPortfolioPositions(visiblePositions).map(pos => {
     const pnlClass = pnlClassOf(pos.pnl);
     const pnlSign = pnlSignOf(pos.pnl);
     const esc = (s) => (typeof window.escapeHtml === 'function'
@@ -825,11 +885,12 @@ function chartTheme() {
 // Цвет сегмента диаграммы — курируемая палитра: 12 согласованно
 // приглушённых оттенков (единая насыщенность/светлота, тёплые и холодные
 // чередуются) вместо полного круга hsl-«радуги», которая выглядела пёстро
-// и «дёшево». Цвета назначаются по порядку позиций: соседние сегменты
-// гарантированно разные; на 13+ второй проход теми же цветами с
-// прозрачностью 70% — повторы читаются мягко, а рамки из surface всё
-// равно разделяют сегменты. Детерминированность между рендерами
-// сохраняется: порядок позиций стабилен, тикер всегда одного цвета.
+// и «дёшево». Цвета назначаются по рангу доли (сегменты сортируются от
+// большей к меньшей, см. renderPieChart): соседние сегменты гарантированно
+// разные; на 13+ второй проход теми же цветами с прозрачностью 70% —
+// повторы читаются мягко, а рамки из surface всё равно разделяют
+// сегменты. Детерминированность между рендерами сохраняется: пока доли
+// не поменялись местами, тикер одного ранга — одного цвета.
 const SEGMENT_PALETTE = [
   '#5b9bee', '#4cc396', '#f2b64c', '#ec7a92', '#9e8bec', '#4cc0d9',
   '#96cc5c', '#ec8467', '#cd87db', '#71b46e', '#8aa1e4', '#e7d254',
@@ -861,6 +922,16 @@ function renderPieChart(positions) {
         labels = positions.map(p => p.symbol.includes(':') ? p.symbol.split(':')[1] : p.symbol);
         values = positions.map(p => (p.quantity || 0) * (p.current_price || 0));
       }
+
+  // Сегменты кольца Chart.js идут по часовой стрелке от 12 часов в порядке
+  // данных: сортируем по стоимости по убыванию — самый большой сегмент
+  // начинается сверху, дальше по часовой всё мельче. Равные сохраняют
+  // порядок источника (sort стабилен), нули уходят в конец. Легенда
+  // наследует тот же порядок: сверху списка — большая доля
+  const order = values.map((_, i) => i)
+    .sort((a, b) => values[b] - values[a]);
+  labels = order.map(i => labels[i]);
+  values = order.map(i => values[i]);
 
   const th = chartTheme();
   // Телефон (≤768px): легенда справа на узком холсте съедает больше половины
@@ -1206,6 +1277,8 @@ window.closeEditPositionModal = function() {
 window.savePositionEdit = async function() {
   if (!editModalSymbol) return;
   const symbol = editModalSymbol;
+  const pos = ((window.lastPortfolioData || {}).positions || [])
+    .find(p => p.symbol === symbol);
   const quantity = parseDecimalField(document.getElementById('edit-position-quantity').value);
   const avgPrice = parseDecimalField(document.getElementById('edit-position-avg-price').value);
   const sector = document.getElementById('edit-position-sector').value;
@@ -1219,20 +1292,40 @@ window.savePositionEdit = async function() {
     return;
   }
 
+  // В PUT уходят только реально изменённые поля. Средняя в поле показана
+  // с двумя знаками (2423,71 вместо 2423,7142857): отправка значения,
+  // неотличимого от округления дисплея, усекала бы среднюю позиции и —
+  // теперь, когда правка документируется в журнале (update_position) —
+  // порождала бы корректирующие сделки без видимого изменения. Порог —
+  // полшага дисплея (0,005): субсантимная правка средней не проходит,
+  // осознанная правка от 0,01 всегда проходит
+  const qtyChanged = pos ? quantity !== pos.quantity : true;
+  const avgChanged = pos ? Math.abs(avgPrice - pos.avg_price) >= 0.005 : true;
+  const payload = { sector, portfolio_id: window.activePortfolioId };
+  if (qtyChanged) payload.quantity = quantity;
+  if (avgChanged) payload.avg_price = avgPrice;
+
   try {
     const response = await window.fetchWithTimeout(
       `${API_BASE}/api/portfolio/${encodeURIComponent(symbol)}`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ quantity, avg_price: avgPrice, sector, portfolio_id: window.activePortfolioId })
+        body: JSON.stringify(payload)
       }, 15000);
     if (!response.ok) {
       const err = await response.json().catch(() => ({}));
       throw new Error(err.detail || `HTTP ${response.status}`);
     }
+    const data = await response.json().catch(() => ({}));
+    const documented = Array.isArray(data.documented) ? data.documented : [];
     closeEditPositionModal();
     await loadPortfolio();
-    log(`Позиция изменена: ${symbol}`, 'success');
+    // Корректирующие сделки журнала (см. update_position на бэкенде):
+    // «продажа 20 @ 101,82 + покупка 40 @ 101,82» в модалке сделок —
+    // след правки, не рыночная сделка
+    log(documented.length
+      ? `Позиция изменена: ${symbol} (правка записана в журнал: ${documented.map(d => `${d.side === 'buy' ? 'покупка' : 'продажа'} ${d.quantity} @ ${d.price}`).join(' + ')})`
+      : `Позиция изменена: ${symbol}`, 'success');
   } catch (error) {
     console.error('Ошибка изменения позиции:', error);
     alert('Ошибка при изменении позиции: ' + error.message);

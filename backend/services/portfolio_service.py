@@ -532,11 +532,24 @@ def update_position(symbol: str, quantity: float | None = None,
                     portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
     """Правит позицию напрямую (ручная сверка с брокером).
 
-    Количество/средняя цена перезаписываются как введено — без средневзвешенного
-    долива и без записи в журнал сделок: это корректировка, а не рыночная
-    сделка (журнал — история сделок, метки на графике от неё не растут).
-    None = поле не менять; так редактируется и сектор, который доливка
-    через модалку сделок ставит в «Не указан».
+    Количество/средняя цена перезаписываются как введено — без
+    средневзвешенного долива. Правка ДОКУМЕНТИРУЕТСЯ в журнале сделок
+    корректирующими сделками: их нетто совпадает с отредактированной
+    позицией, поэтому «Пересчитать по журналу» больше не откатывает
+    ручную правку к нетто прежних сделок (кейс GMKN: правка 20→40 без
+    записи в журнал откатывалась пересчётом обратно к 20 — журнал и
+    позиция обязаны соглашаться). Средняя не менялась — одна
+    дельта-сделка по той же цене; менялась — полное закрытие по старой
+    средней и переоткрытие по новой (реплей даёт ровно введённые
+    значения). Корректировки видны в модалке сделок и метками на
+    графике — по той же причине, по которой удаление позиции пишет в
+    журнал продажу. None = поле не менять; так редактируется и сектор,
+    который доливка через модалку сделок ставит в «Не указан». Правка
+    только сектора журнал не трогает.
+
+    Returns:
+        Символ/новые количество, средняя, сектор + documented — список
+        корректирующих сделок (side/quantity/price), дописанных в журнал.
 
     Raises:
         LookupError: позиции с таким символом нет.
@@ -566,18 +579,47 @@ def update_position(symbol: str, quantity: float | None = None,
                     .first())
         if position is None:
             raise LookupError(f"Позиция {clean_symbol} не найдена")
+        old_qty, old_avg = position.quantity, position.avg_price
+        new_qty = quantity if quantity is not None else old_qty
+        new_avg = avg_price if avg_price is not None else old_avg
         if quantity is not None:
             position.quantity = quantity
         if avg_price is not None:
             position.avg_price = avg_price
         if sector is not None:
             position.sector = str(sector).strip()
+
+        # Журнал догоняет правку — иначе нетто сделок разойдётся с позицией,
+        # и ближайший пересчёт «по журналу» молча вернёт прежние значения
+        documented: list[dict] = []
+
+        def _document(side: str, txn_quantity: float, txn_price: float) -> None:
+            db.add(PortfolioTransaction(portfolio_id=portfolio_id,
+                                        symbol=clean_symbol, side=side,
+                                        quantity=txn_quantity, price=txn_price))
+            documented.append({"side": side, "quantity": txn_quantity,
+                               "price": txn_price})
+
+        if new_avg != old_avg or new_qty != old_qty:
+            if new_avg == old_avg:
+                # Средняя та же — достаточно одной дельта-сделки: реплей
+                # доливки/частичной продажи среднюю не меняет
+                delta = new_qty - old_qty
+                _document("buy" if delta > 0 else "sell", abs(delta), old_avg)
+            else:
+                # Средняя изменилась — одной сделкой не выразить: полное
+                # закрытие по старой средней сбрасывает её в реплее в ноль,
+                # переоткрытие по новой даёт ровно введённые значения
+                _document("sell", old_qty, old_avg)
+                _document("buy", new_qty, new_avg)
+
         db.commit()
         return {
             "symbol": clean_symbol,
             "quantity": position.quantity,
             "avg_price": position.avg_price,
             "sector": position.sector,
+            "documented": documented,
         }
 
 
