@@ -6,7 +6,10 @@
 //   * форматирование млрд ₽ / процентов / мультипликаторов / ₽ на акцию;
 //   * пустые значения и отрицательные числа;
 //   * «Изм. %» — сравнение с предыдущим периодом ТОГО ЖЕ типа;
-//   * доступность режима изменений только при двух периодах одного типа.
+//   * доступность режима изменений только при двух периодах одного типа;
+//   * порядок колонок «старые → новые» (нормализация ответа бэкенда);
+//   * окно периодов: последние 6 кварталов / 5 лет, сдвиг стрелками,
+//     неактивность на границах истории.
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -80,21 +83,24 @@ assert(R.reportsFormatUsCell(null, 'money') === '—',
   'US пустое значение — прочерк');
 
 // === 2. Изменение к предыдущему периоду того же типа ===
+// Колонки в порядке таблицы — от старых к новым (последний период справа).
 const columns = [
-  { kind: 'half', values: { revenue: { v: 2059.279, u: 'bn' } } },  // 2026 1п
-  { kind: 'year', values: { revenue: { v: 3767.768, u: 'bn' } } },  // 2025
-  { kind: 'half', values: { revenue: { v: 1907.603, u: 'bn' } } },  // 2025 1п
   { kind: 'year', values: { revenue: { v: 4420.565, u: 'bn' } } },  // 2024
+  { kind: 'half', values: { revenue: { v: 1907.603, u: 'bn' } } },  // 2025 1п
+  { kind: 'year', values: { revenue: { v: 3767.768, u: 'bn' } } },  // 2025
+  { kind: 'half', values: { revenue: { v: 2059.279, u: 'bn' } } },  // 2026 1п
 ];
-const halfChange = R.reportsChangeFor('revenue', 0, columns);
+const halfChange = R.reportsChangeFor('revenue', 3, columns);
 assert(Math.abs(halfChange - ((2059.279 - 1907.603) / 1907.603) * 100) < 1e-9,
   'полугодие 2026 сравнивается с полугодием 2025, а не с годом');
-const yearChange = R.reportsChangeFor('revenue', 1, columns);
+const yearChange = R.reportsChangeFor('revenue', 2, columns);
 assert(Math.abs(yearChange - ((3767.768 - 4420.565) / 4420.565) * 100) < 1e-9,
   'год 2025 сравнивается с 2024');
-assert(R.reportsChangeFor('revenue', 2, columns) === null,
-  'у последнего полугодия нет предыдущего — прочерк');
-assert(R.reportsChangeFor('missing', 0, columns) === null,
+assert(R.reportsChangeFor('revenue', 1, columns) === null,
+  'у полугодия 2025 нет предыдущего полугодия — прочерк');
+assert(R.reportsChangeFor('revenue', 0, columns) === null,
+  'у года 2024 нет предыдущего года — прочерк');
+assert(R.reportsChangeFor('missing', 3, columns) === null,
   'отсутствующий показатель не даёт изменения');
 
 assert(R.reportsCanChangeView(columns) === true,
@@ -179,6 +185,70 @@ assert(storedCap && storedCap.v === 5000,
 R.reportsSetMarketCap(null, '');
 assert(R.reportsCellForMetric('market_cap', col2026) === null,
   'нет живой капитализации — прочерк, число не выдумывается');
+
+// === 4b. Порядок колонок «старые → новые» и окно периодов ===
+// Бэкенд отдаёт колонки от новых к старым — нормализация сортирует по
+// sort (YYYYMMDD конца периода) для показа последним периодом справа.
+const backendOrder = [
+  { key: 'q3', sort: 20260930, label: '3 кв 2026' },
+  { key: 'y1', sort: 20251231, label: '2025' },
+  { key: 'q1', sort: 20250331, label: '1 кв 2025' },
+];
+const normalized = R.reportsNormalizeColumnOrder(backendOrder);
+assert(normalized.map((c) => c.key).join(',') === 'q1,y1,q3',
+  'колонки нормализуются к порядку «старые → новые»');
+assert(normalized !== backendOrder && backendOrder[0].key === 'q3',
+  'нормализация не мутирует входной массив');
+assert(R.reportsNormalizeColumnOrder([{ key: 'a' }, { key: 'b' }]).map((c) => c.key).join(',') === 'a,b',
+  'колонки без sort сохраняют порядок (устойчивая сортировка)');
+
+// Окно по умолчанию: 10 кварталов — видны последние 6, окно прижато
+// к свежему краю («вперёд» неактивна, «назад» активна).
+R.reportsSetWindowOffset('quarter', 0);
+const winFresh = R.reportsWindowRange(10, 'quarter');
+assert(winFresh.start === 4 && winFresh.end === 10,
+  `окно кварталов по умолчанию — последние 6 (${winFresh.start}…${winFresh.end})`);
+const navFresh = R.reportsWindowNavState(10, 'quarter');
+assert(navFresh.forwardDisabled === true && navFresh.backDisabled === false,
+  'у свежего края «вперёд» неактивна, «назад» активна');
+
+// Клик «назад»: сдвиг окна на квартал — раскрыт 1 более старый,
+// скрыт 1 самый последний.
+R.reportsSetWindowOffset('quarter', 1);
+const winShift = R.reportsWindowRange(10, 'quarter');
+assert(winShift.start === 3 && winShift.end === 9,
+  `сдвиг назад: 1 старее раскрыт, 1 свежий скрыт (${winShift.start}…${winShift.end})`);
+const navShift = R.reportsWindowNavState(10, 'quarter');
+assert(navShift.forwardDisabled === false && navShift.backDisabled === false,
+  'в середине истории активны обе стрелки');
+
+// Граница истории: окно у самых старых периодов — «назад» неактивна.
+R.reportsSetWindowOffset('quarter', 4);
+const winOldest = R.reportsWindowRange(10, 'quarter');
+assert(winOldest.start === 0 && winOldest.end === 6,
+  `сдвиг до конца истории показывает 4 самых старых (${winOldest.start}…${winOldest.end})`);
+const navOldest = R.reportsWindowNavState(10, 'quarter');
+assert(navOldest.backDisabled === true && navOldest.forwardDisabled === false,
+  'у старого края «назад» неактивна, «вперёд» активна');
+
+// Сдвиг больше возможного обрезается по границе истории.
+R.reportsSetWindowOffset('quarter', 99);
+assert(R.reportsWindowRange(10, 'quarter').start === 0,
+  'завышенный сдвиг обрезается — окно не уезжает за историю');
+R.reportsSetWindowOffset('quarter', 0);
+
+// Периодов меньше размера окна — видно всё, обе стрелки неактивны.
+const win3 = R.reportsWindowRange(3, 'quarter');
+assert(win3.start === 0 && win3.end === 3, 'меньше 6 кварталов — видны все');
+const nav3 = R.reportsWindowNavState(3, 'quarter');
+assert(nav3.backDisabled === true && nav3.forwardDisabled === true,
+  'обе стрелки неактивны, когда всё и так видно');
+
+// Годы: окно 5 последних лет.
+R.reportsSetWindowOffset('year', 0);
+const winYears = R.reportsWindowRange(8, 'year');
+assert(winYears.start === 3 && winYears.end === 8,
+  `окно годов по умолчанию — последние 5 (${winYears.start}…${winYears.end})`);
 
 // === 5. Множественная загрузка файлов (uploadFiles) ===
 // Фейковый document: кнопки и поля ввода раздела — плоские объекты.
@@ -348,6 +418,11 @@ const mkFile = (name) => new File(['%PDF-1.4 test'], name, { type: 'application/
 
   // === 6. Выделение документов и пачка удаления ===
   const mainHtml = elements['reports-main'] ? elements['reports-main'].innerHTML : '';
+  // Стрелки окна периодов рендерятся рядом с «Значения»; у фикстуры один
+  // квартал — обе стрелки неактивны (сдвигать нечего).
+  assert(mainHtml.includes('data-window-nav="back" disabled')
+    && mainHtml.includes('data-window-nav="forward" disabled'),
+    'стрелки окна в тулбаре, при единственном периоде обе неактивны');
   assert(mainHtml.includes('data-doc-check="101"') && mainHtml.includes('data-doc-check="103"'),
     'в списке документов есть чекбоксы выделения');
   assert(mainHtml.includes('data-docs-select-all'),

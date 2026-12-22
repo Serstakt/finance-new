@@ -7,6 +7,11 @@
 // Набор строк зависит от сектора компании (банки — свой шаблон из
 // бэкенда, см. report_metrics_service.py: metrics_catalog(sector)).
 //
+// Периоды идут слева направо — от старых к новым, последний период
+// справа. По умолчанию видно окно из последних периодов (6 кварталов,
+// 5 лет); стрелки в тулбаре сдвигают окно на один период: назад
+// раскрывает более старый, пряча самый свежий, вперёд возвращает.
+//
 // Колонка появляется после загрузки PDF/ZIP/7z по выбранной компании:
 // бэкенд (services/reports_service.py + report_metrics_service.py)
 // распознаёт ОПиУ/ДДС/баланс, приводит статьи к единому набору
@@ -57,6 +62,8 @@
     { key: 'year', label: 'Годы' },
   ];
   const DEFAULT_FILTER = 'quarter';
+  // Размер окна периодов по умолчанию (см. WINDOW_SIZES / windowRange).
+  const WINDOW_SIZES = { quarter: 6, year: 5 };
   // Виды отчётности USA-бумаг (Yahoo Finance): ключи совпадают с полями
   // payload annual/quarterly (см. us_financials_service) и state.usStatement.
   const US_STATEMENTS = [
@@ -78,6 +85,9 @@
     companyError: '',
     filter: DEFAULT_FILTER,
     view: 'values',       // values | change
+    // Сдвиг окна периодов от самого свежего края (0 — «последние N»),
+    // отдельно для кварталов и годов; сбрасывается при смене компании.
+    windowOffset: { quarter: 0, year: 0 },
     // Вид отчётности USA-бумаги (Yahoo): income | balance | cashflow.
     usStatement: 'income',
     // Раскрытая диаграмма USA-строки (ключ показателя, '' — свёрнуто).
@@ -224,9 +234,10 @@
     const currentCell = current && current.values ? current.values[metricKey] : null;
     if (!currentCell || currentCell.v == null || !Number.isFinite(currentCell.v)) return null;
     // Предыдущий период того же типа: для кварталов — прошлый квартал,
-    // для годов — прошлый год. Колонки отсортированы от новых к старым.
+    // для годов — прошлый год. Колонки отсортированы от старых к новым,
+    // поэтому предыдущий ищется влево от текущей колонки.
     let previous = null;
-    for (let i = columnIndex + 1; i < columns.length; i += 1) {
+    for (let i = columnIndex - 1; i >= 0; i -= 1) {
       if (columns[i].kind !== current.kind) continue;
       previous = columns[i].values ? columns[i].values[metricKey] : null;
       break;
@@ -350,6 +361,7 @@
     state.loadingDetail = true;
     state.companyError = '';
     state.filter = DEFAULT_FILTER;
+    state.windowOffset = { quarter: 0, year: 0 };
     state.view = 'values';
     state.usStatement = 'income';
     state.usChartKey = '';
@@ -374,7 +386,9 @@
           );
       if (sequence !== state.detailSeq) return;
       if (isUs) {
-        state.detail = Object.assign({ kind: 'us' }, data);
+        // Периоды Yahoo приводятся к порядку таблицы: старые слева,
+        // последний период справа.
+        state.detail = Object.assign({ kind: 'us' }, normalizeUsPeriods(data));
         // Кварталы — фильтр по умолчанию; если Yahoo по бумаге отдаёт
         // только годовые периоды, показываем годы, а не пустую таблицу.
         const quarterly = data.quarterly || {};
@@ -383,6 +397,9 @@
           return part && Array.isArray(part.periods) && part.periods.length;
         }) ? 'quarter' : 'year';
       } else {
+        // Колонки бэкенда приходят от новых к старым — приводим к порядку
+        // таблицы: старые слева, последний период справа.
+        data.columns = normalizeColumnOrder(Array.isArray(data.columns) ? data.columns : []);
         state.detail = data;
         // Кварталы — фильтр по умолчанию; если у бумаги кварталов нет
         // (загружена только годовая отчётность), показываем годы, а не
@@ -514,6 +531,81 @@
   }
 
   // --- Таблица показателей --------------------------------------------------
+
+  // --- Порядок периодов и окно отображения ----------------------------------
+  //
+  // Бэкенд (/api/reports/company) и Yahoo отдают периоды от новых к старым;
+  // таблица показывает их слева направо — от старых к новым, последний
+  // период справа. Порядок нормализуется один раз при загрузке компании,
+  // дальше весь рендер работает с массивом «старые → новые».
+
+  function normalizeColumnOrder(columns) {
+    // sort = YYYYMMDD конца периода (report_metrics_service). Устойчивая
+    // сортировка сохраняет порядок колонок без sort (тестовые фикстуры).
+    return columns.slice().sort((a, b) => (Number(a.sort) || 0) - (Number(b.sort) || 0));
+  }
+
+  // Периоды Yahoo идут от новых к старым, значения строк выровнены по
+  // periods — разворачиваем и то и другое синхронно.
+  function normalizeUsPeriods(data) {
+    ['annual', 'quarterly'].forEach((scale) => {
+      const part = data[scale];
+      if (!part) return;
+      US_STATEMENTS.forEach((statement) => {
+        const section = part[statement.key];
+        if (!section || !Array.isArray(section.periods)) return;
+        section.periods = section.periods.slice().reverse();
+        (section.rows || []).forEach((row) => {
+          if (Array.isArray(row.values)) row.values = row.values.slice().reverse();
+        });
+      });
+    });
+    return data;
+  }
+
+  // Видимое окно периодов [start, end): offset — сдвиг от самого свежего
+  // края (0 = «последние N»). Периодов меньше размера окна — видно всё.
+  function windowRange(total, kind) {
+    const size = WINDOW_SIZES[kind] || total;
+    const offset = Math.min(state.windowOffset[kind] || 0, Math.max(0, total - size));
+    const end = total - offset;
+    return { start: Math.max(0, end - size), end };
+  }
+
+  // Доступность стрелок: «вперёд» неактивна, когда новее видимых периодов
+  // нет (окно прижато к свежему краю), «назад» — когда старее видимых нет
+  // (в том числе когда всё и так видно).
+  function windowNavState(total, kind) {
+    const size = WINDOW_SIZES[kind] || total;
+    const offset = Math.min(state.windowOffset[kind] || 0, Math.max(0, total - size));
+    return {
+      backDisabled: offset >= total - size,
+      forwardDisabled: offset <= 0,
+    };
+  }
+
+  // Колонки текущего фильтра в границах видимого окна — то, что рендерит
+  // таблицу показателей (вместе со строкой «Фин. отчетность»).
+  function windowedColumns() {
+    const columns = filteredColumns();
+    const { start, end } = windowRange(columns.length, state.filter);
+    return columns.slice(start, end);
+  }
+
+  // Пара стрелок окна периодов: назад (вглубь истории) и вперёд (к свежим).
+  // Шаг — один период активного фильтра: квартал или год.
+  function windowNavHtml(kind, total) {
+    const { backDisabled, forwardDisabled } = windowNavState(total, kind);
+    const step = kind === 'year' ? 'год' : 'квартал';
+    const arrow = (dir, disabled, path, label) => `
+      <button class="reports-filter" type="button" data-window-nav="${dir}"${disabled ? ' disabled' : ''}
+              title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">
+        <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>
+      </button>`;
+    return `
+      ${arrow('back', backDisabled, 'm15 18-6-6 6-6', `На один ${step} назад`)}
+      ${arrow('forward', forwardDisabled, 'm9 18 6-6-6-6', `На один ${step} вперед`)}`;
+  }
 
   function filteredColumns() {
     const columns = (state.detail && state.detail.columns) || [];
@@ -692,6 +784,7 @@
           ${filtersHtml(columns)}
         </div>
         <div class="reports-view-toggle" role="group" aria-label="Режим таблицы">
+          ${windowNavHtml(state.filter, filteredColumns().length)}
           <button type="button" data-view="values" class="${
             state.view === 'values' ? 'active' : ''
           }">Значения</button>
@@ -705,7 +798,8 @@
   // --- Отчётность USA-бумаг (Yahoo Finance) ---------------------------------
   // state.detail для US-тикетов: {kind: 'us', symbol, currency,
   // annual: {income/balance/cashflow: {periods, rows}}, quarterly: {…}}.
-  // Периоды приходят от новых к старым (порядок Yahoo), значения строк —
+  // Периоды приходят от новых к старым (порядок Yahoo) и нормализуются к
+  // «старые → новые» при загрузке (normalizeUsPeriods); значения строк —
   // массивы, выровненные по periods (None = Yahoo не отдал статью).
 
   function usCurrencySymbol(code) {
@@ -740,7 +834,9 @@
     return `
       <div class="reports-toolbar">
         <div class="reports-filters" role="group" aria-label="Тип периода">${filters}</div>
-        <div class="reports-filters" role="group" aria-label="Вид отчётности">${tabs}</div>
+        <div class="reports-filters" role="group" aria-label="Вид отчётности">${
+          windowNavHtml(state.filter, usKindData(detail).periods.length)
+        }${tabs}</div>
       </div>`;
   }
 
@@ -825,13 +921,22 @@
   }
 
   function usTableHtml(detail) {
-    const data = usKindData(detail);
-    if (!data.periods.length) {
+    const full = usKindData(detail);
+    if (!full.periods.length) {
       return `<div class="reports-empty-inline">
         По <strong>${escapeHtml(detail.code || bareTicker(state.selected))}</strong>
         Yahoo Finance не отдал данных за выбранный период.
       </div>`;
     }
+    // Видимое окно периодов (последние N + сдвиг стрелками); значения
+    // строк срезаются тем же диапазоном, что и periods.
+    const { start, end } = windowRange(full.periods.length, state.filter);
+    const data = {
+      periods: full.periods.slice(start, end),
+      rows: full.rows.map((row) => Object.assign({}, row, {
+        values: Array.isArray(row.values) ? row.values.slice(start, end) : row.values,
+      })),
+    };
     const sym = usCurrencySymbol(detail.currency);
     const head = `
       <tr>
@@ -1132,7 +1237,9 @@
         файлов сразу.
       </div>`;
     } else {
-      const visible = filteredColumns();
+      // Таблица строится по видимому окну периодов (последние N + сдвиг
+      // стрелками), а не по всем колонкам фильтра.
+      const visible = windowedColumns();
       tablePart = `
         ${toolbarHtml(columns)}
         ${visible.length
@@ -1600,6 +1707,26 @@
           renderMain();
           return;
         }
+        // Стрелки окна периодов: назад — раскрыть более старый период,
+        // спрятав самый свежий; вперёд — вернуть. Шаг и границы — по
+        // активному фильтру (кварталы/годы), кламп по краям истории.
+        const nav = event.target.closest('[data-window-nav]');
+        if (nav) {
+          const kind = state.filter;
+          const detail = state.detail;
+          const total = detail && detail.kind === 'us'
+            ? usKindData(detail).periods.length
+            : filteredColumns().length;
+          const size = WINDOW_SIZES[kind] || total;
+          const max = Math.max(0, total - size);
+          const shift = nav.getAttribute('data-window-nav') === 'back' ? 1 : -1;
+          state.windowOffset[kind] = Math.min(
+            Math.max((state.windowOffset[kind] || 0) + shift, 0),
+            max,
+          );
+          renderMain();
+          return;
+        }
         const filter = event.target.closest('[data-filter]');
         if (filter) {
           const key = filter.getAttribute('data-filter');
@@ -1817,6 +1944,14 @@
   window.reportsFormatChange = formatChange;
   window.reportsChangeFor = changeFor;
   window.reportsCanChangeView = canChangeView;
+  // Окно периодов (range/disabled стрелок) и его сдвиг — для тестов.
+  window.reportsWindowRange = windowRange;
+  window.reportsWindowNavState = windowNavState;
+  window.reportsSetWindowOffset = (kind, offset) => {
+    state.windowOffset[kind] = offset;
+  };
+  // Нормализация порядка колонок бэкенда — для тестов.
+  window.reportsNormalizeColumnOrder = normalizeColumnOrder;
   // Мультипликатор по текущей капитализации (pe/pb/ev_ebitda/ps/p_fcf/
   // fcf_yield) — для тестов.
   window.reportsMarketCell = marketCell;

@@ -5005,6 +5005,8 @@ dialog.modal-overlay::backdrop {
 .reports-filter:hover { color: var(--text); background: var(--hover); }
 .reports-filter.active { background: var(--accent-soft); color: var(--accent); }
 .reports-filter:disabled { opacity: 0.4; cursor: default; }
+/* Стрелки окна периодов (data-window-nav) — иконка по центру кнопки. */
+.reports-filter svg { width: 16px; height: 16px; display: block; margin: auto; }
 
 .reports-view-toggle {
   display: flex;
