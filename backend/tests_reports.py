@@ -929,6 +929,70 @@ except ValueError:
 
 check(svc._period_from(parsed["tables"]) == "2026 / 2025", "периоды для истории загрузок")
 
+# Сегментное примечание: парсер находит таблицу по заголовку
+# «Сегментная информация», а пересбор с reparse дотягивает её в
+# tables_json загрузок, сделанных до появления этого ключа; уже
+# распознанные таблицы при повторном разборе не трогаются.
+def build_segments_pdf(regular, bold, regular_path, bold_path) -> bytes:
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+
+    def put(x, y, text, is_bold=False, size=9):
+        page.insert_text(
+            (x, y), text,
+            fontname="f-bold" if is_bold else "f-reg",
+            fontfile=bold_path if is_bold else regular_path,
+            fontsize=size,
+        )
+
+    def right(x_right, y, text, is_bold=False, size=9):
+        font = bold if is_bold else regular
+        put(x_right - font.text_length(text, size), y, text, is_bold, size)
+
+    put(60, 70, "Сегментная информация (продолжение)", is_bold=True)
+    put(60, 106, "(в миллионах российских рублей)", size=8)
+    put(60, 132, "Показатель", size=8)
+    right(380, 132, "Газовый бизнес", size=8)
+    right(500, 132, "Итого", size=8)
+    y = 160
+    put(60, y, "Выручка от внешних продаж")
+    right(380, y, "5 351 114")
+    right(500, y, "9 770 671")
+    y += 16
+    put(60, y, "Амортизация")
+    right(380, y, "815 110")
+    right(500, y, "1 433 790")
+
+    data = doc.tobytes()
+    doc.close()
+    return data
+
+
+fonts = find_fonts()
+if fonts:
+    segments_pdf = build_segments_pdf(*fonts)
+    segments_parsed = svc.parse_pdf(segments_pdf, "gazp_12m25.pdf")
+    segments_table = next(
+        (t for t in segments_parsed["tables"] if t.get("key") == "segments"),
+        None,
+    )
+    check(segments_table is not None,
+          "сегментное примечание распознано как таблица «segments»")
+    check(any(
+        (row.get("label") or "") == "Амортизация"
+        for row in (segments_table or {}).get("rows", [])
+    ), "сегментное примечание: строка «Амортизация» на месте")
+
+    from types import SimpleNamespace
+    fake_doc = SimpleNamespace(filename="gazp_12m25.pdf", file_data=segments_pdf)
+    merged = svc._merge_reparsed_tables(fake_doc, [])
+    check(merged is not None and len(merged) == 1
+          and merged[0].get("key") == "segments",
+          "пересборка с reparse добавляет таблицу нового ключа")
+    stored = [{"key": "segments", "columns": [], "rows": []}]
+    check(svc._merge_reparsed_tables(fake_doc, stored) is None,
+          "пересборка с reparse: известные таблицы не дублируются")
+
 print()
 if failures:
     print(f"❌ Провалено проверок: {failures}")

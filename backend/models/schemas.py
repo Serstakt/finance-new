@@ -295,6 +295,10 @@ class ReportsDeleteBatch(BaseModel):
 class ReportsRebuild(BaseModel):
     """Тело POST /api/reports/rebuild-columns — тикер или пустая строка.
 
-    Пустой тикер = пересобрать загрузки всех бумаг.
+    Пустой тикер = пересобрать загрузки всех бумаг. reparse — повторный
+    разбор сохраненных файлов: в tables_json дотягиваются формы,
+    которые парсер начал распознавать после загрузки (медленнее — с OCR
+    страниц-сканов).
     """
     ticker: str = ""
+    reparse: bool = False

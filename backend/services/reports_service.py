@@ -144,6 +144,16 @@ _TABLE_DEFS = (
         # финобзора с колонками «Значение 1..N» без периодов.
         "pattern": r"бухгалтерск\w*\s+баланс|отч[её]т\s+о\s+финансовом\s+пол\S{0,5}нии",
     },
+    {
+        # Примечание о сегментах: у отчетов с ОДДС прямого метода
+        # (Газпром) амортизация за период раскрыта только здесь.
+        # Последняя в списке: строится после первичных форм, чтобы
+        # периоды блоков сверялись с их статьями. Заголовок страницы-
+        # оглавления отсеивается сам: у него нет строк с числами.
+        "key": "segments",
+        "label": "Сегментная информация",
+        "pattern": r"сегментн\w*\s+информац\w*",
+    },
 )
 
 # Подписи шапки: «За 6 мес. 2026», «на 31 декабря 2025», «Показатель»,
@@ -2038,7 +2048,8 @@ def get_document_file(report_id: int) -> Optional[dict]:
         }
 
 
-def rebuild_columns(ticker: Optional[str] = None) -> dict:
+def rebuild_columns(ticker: Optional[str] = None,
+                    reparse: bool = False) -> dict:
     """Пересборка columns_json из сохранённых tables_json.
 
     tables_json в БД — исходник распознанных таблиц, columns_json —
@@ -2046,6 +2057,13 @@ def rebuild_columns(ticker: Optional[str] = None) -> dict:
     чинилки OCR). Пересборка применяет актуальную логику разбора к старым
     загрузкам без повторной отправки файлов. Без тикера пересобираются
     все загрузки, с тикером («GAZP» или «MOEX:GAZP») — только его.
+
+    reparse — повторный разбор сохраненного файла (file_data): формы,
+    которые парсер начал распознавать после загрузки («Сегментная
+    информация» для отчетов с ОДДС прямого метода), дотягиваются в
+    tables_json. Известные таблицы не трогаются — у страниц-сканов они
+    распознаны OCR при загрузке, и повторный OCR может дать другие
+    числа; добавляются только отсутствующие ключи.
 
     Колонки годов, которые текущая сборка уже не создает (сравнительные
     2025 у загрузок старее отказа от них), сохраняются из прежнего кэша —
@@ -2073,6 +2091,13 @@ def rebuild_columns(ticker: Optional[str] = None) -> dict:
                 continue  # битый JSON не чинится пересборкой — только перезагрузкой
             if not isinstance(tables, list) or not tables:
                 continue
+            if reparse and row.file_data:
+                merged = _merge_reparsed_tables(row, tables)
+                if merged is not None:
+                    tables = merged
+                    row.tables_json = json.dumps(tables, ensure_ascii=False)
+                    if row.id not in changed_ids:
+                        changed_ids.append(row.id)
             columns = report_metrics_service.build_columns(tables)
             if columns:
                 years = {int(column.get("year") or 0) for column in columns}
@@ -2088,7 +2113,8 @@ def rebuild_columns(ticker: Optional[str] = None) -> dict:
             payload = json.dumps(columns, ensure_ascii=False)
             if payload != (row.columns_json or ""):
                 row.columns_json = payload
-                changed_ids.append(row.id)
+                if row.id not in changed_ids:
+                    changed_ids.append(row.id)
         db.commit()
         return {
             "rebuilt": len(rows),
@@ -2096,6 +2122,34 @@ def rebuild_columns(ticker: Optional[str] = None) -> dict:
             "ids": changed_ids,
             "ticker": symbol,
         }
+
+
+def _merge_reparsed_tables(row: ReportDocument, stored: list) -> Optional[list]:
+    """Дотягивает в tables_json формы, которых старый разбор не знал.
+
+    Файл хранится рядом с записью (file_data): повторный разбор
+    склеивается с сохраненным — уже распознанные таблицы не трогаются
+    (повторный OCR страниц-сканов может дать другие числа), добавляются
+    только ключи, которых в tables_json еще нет. None — добавлять
+    нечего или файл не разобрался.
+    """
+    try:
+        files = extract_pdfs(row.filename, bytes(row.file_data))
+    except Exception:  # noqa: BLE001 — битый архив не ломает пересборку
+        return None
+    known_keys = {str(table.get("key") or "") for table in stored}
+    added: list[dict] = []
+    for name, pdf_bytes in files:
+        try:
+            parsed = parse_pdf(pdf_bytes, name)
+        except Exception:  # noqa: BLE001 — часть архива не читается — обходится
+            continue
+        for table in parsed.get("tables") or []:
+            key = str(table.get("key") or "")
+            if key and key not in known_keys:
+                known_keys.add(key)
+                added.append(table)
+    return stored + added if added else None
 
 
 def delete_documents(ids: list[int]) -> dict:

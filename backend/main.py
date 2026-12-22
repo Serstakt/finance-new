@@ -507,10 +507,13 @@ async def rebuild_report_columns(payload: schemas.ReportsRebuild):
     Применяет актуальную логику разбора (шаблоны строк, формулы
     производных, чинилки OCR) к columns_json старых загрузок без
     повторной отправки файлов. Без тикера пересобирается всё.
+    reparse — повторный разбор сохраненных файлов: в tables_json
+    дотягиваются формы, которые парсер начал распознавать после
+    загрузки (медленнее — с OCR страниц-сканов).
     """
     try:
         return await run_in_threadpool(
-            reports_service.rebuild_columns, payload.ticker,
+            reports_service.rebuild_columns, payload.ticker, payload.reparse,
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
