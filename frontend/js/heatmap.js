@@ -51,7 +51,7 @@
   // зависит от числа тикеров: раскладка стабильна, зоны не меняются
   // местами при росте списков (раньше порядок задавала сортировка
   // squarify по убыванию веса).
-  const GROUP_ORDER = ['index', 'future', 'currency', 'crypto', 'stock', 'us-stock'];
+  const GROUP_ORDER = ['index', 'future', 'currency', 'crypto', 'bond', 'stock', 'us-stock'];
   const GROUP_LABELS = {
     stock: 'Акции России',
     'us-stock': 'Акции США',
@@ -59,6 +59,7 @@
     crypto: 'Крипта',
     currency: 'Валюты',
     index: 'Индексы',
+    bond: 'Облигации',
   };
 
   // Высота полоски-заголовка зоны группы (зеркалит .hm-group-label в CSS).
@@ -132,7 +133,8 @@
   // BINANCE: -> крипта; US: -> акции США (своя зона); USIDX: — по маркеру
   // символа Yahoo ('=F' фьючерс, '=X'/'DX-Y.NYB' валюта/индекс доллара,
   // остальное — индекс); известные индексы -> индексы; *RUB и валютные
-  // пары -> валюты; остальное с Мосбиржи — акции.
+  // пары -> валюты; остальное с Мосбиржи — акции, кроме облигаций,
+  // запомненных из поиска (память api.js -> отдельная зона «Облигации»).
   window.classifyAssetType = function (symbol) {
     const s = String(symbol || '').toUpperCase();
     if (s.startsWith('BINANCE:')) return 'crypto';
@@ -146,6 +148,10 @@
     const t = s.includes(':') ? s.slice(s.indexOf(':') + 1) : s;
     if (['IMOEX', 'RTSI', 'RGBI', 'IRUS'].includes(t)) return 'index';
     if (t.includes('RUB') || ['USD000UTSTOM', 'EUR_RUB__TOM'].includes(t)) return 'currency';
+    // Облигации: у SECID нет префиксных маркеров — тип запоминается при
+    // выборе из поиска (api.js isBondTicker); не запомненные тикеры
+    // остаются в зоне акций (безопасный фолбэк)
+    if (typeof window.isBondTicker === 'function' && window.isBondTicker(t)) return 'bond';
     return 'stock';
   };
 

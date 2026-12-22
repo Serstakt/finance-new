@@ -678,6 +678,8 @@ function renderPortfolio(data) {
   tbody.innerHTML = sortPortfolioPositions(data.positions).map(pos => {
     const pnlClass = pnlClassOf(pos.pnl);
     const pnlSign = pnlSignOf(pos.pnl);
+    const esc = (s) => (typeof window.escapeHtml === 'function'
+      ? window.escapeHtml(s) : String(s));
 
     // === ЛОГИКА ДЛЯ ЛОГОТИПА (как в watchlist) ===
     const parts = pos.symbol.split(':');
@@ -685,6 +687,30 @@ function renderPortfolio(data) {
 
     const logoInnerHtml = buildLogoHtml(pos.symbol, baseTicker, null);
     // ==============================================
+
+    // Облигации: бэкенд присылает короткое имя ISS только для них (pos.name,
+    // «Сибур Х1Р06») — SECID «RU000A10B4X6» нечитаем. Клик по имени в график
+    // для облигаций убран: графики и новости по их SECID всё равно не работают
+    // (isBondTicker — доп. признак для позиций, добавленных до имени в ответе).
+    const isBond = !!pos.name
+      || (typeof window.isBondTicker === 'function' && window.isBondTicker(baseTicker));
+    const tickerLabel = (isBond && pos.name) ? pos.name : baseTicker;
+    const tickerCellHtml = isBond
+      ? `<div class="portfolio-ticker-cell is-static"
+             title="${esc(tickerLabel)} (${esc(baseTicker)}) — облигация">
+           <div class="ticker-logo-container">${logoInnerHtml}</div>
+           <strong>${esc(tickerLabel)}</strong>
+         </div>`
+      : `<!-- Клик по тикеру открывает график в Watchlist (как клик по плитке
+               теплокарты): openPortfolioTickerInWatchlist ищет тикер по
+               базовому написанию и открывает написание списка -->
+         <div class="portfolio-ticker-cell" role="button" tabindex="0"
+              onclick="openPortfolioTickerInWatchlist('${pos.symbol}')"
+              onkeydown="if(event.key==='Enter')openPortfolioTickerInWatchlist('${pos.symbol}')"
+              title="Открыть график в Watchlist">
+           <div class="ticker-logo-container">${logoInnerHtml}</div>
+           <strong>${esc(baseTicker)}</strong>
+         </div>`;
 
     // Классы колонок .pos-* и data-label — мобильный слой (styles.css, раздел
     // «21»): на телефоне строка превращается в карточку, подпись ячейки CSS
@@ -694,18 +720,7 @@ function renderPortfolio(data) {
     // для скринридеров подпись спрятана внутри ячейки.
     return `
       <tr data-symbol="${pos.symbol}">
-        <td class="pos-ticker">
-          <!-- Клик по тикеру открывает график в Watchlist (как клик по плитке
-               теплокарты): openPortfolioTickerInWatchlist ищет тикер по
-               базовому написанию и открывает написание списка -->
-          <div class="portfolio-ticker-cell" role="button" tabindex="0"
-               onclick="openPortfolioTickerInWatchlist('${pos.symbol}')"
-               onkeydown="if(event.key==='Enter')openPortfolioTickerInWatchlist('${pos.symbol}')"
-               title="Открыть график в Watchlist">
-            <div class="ticker-logo-container">${logoInnerHtml}</div>
-            <strong>${baseTicker}</strong>
-          </div>
-        </td>
+        <td class="pos-ticker">${tickerCellHtml}</td>
         <td class="pos-qty" data-label="Кол-во">${formatQuantity(pos.quantity)}</td>
         <!-- Цены входа/текущая — с адаптивной точностью (formatPriceAuto):
              дешёвая крипта при .toFixed(2) показывалась «0,00 ₽» -->

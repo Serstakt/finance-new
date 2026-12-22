@@ -5,10 +5,10 @@ TradingView: совпадения по тикеру и названию, тип 
 Источники:
   * MOEX ISS — /iss/securities.json?q=... (совпадения по SECID/SHORTNAME/NAME).
     В выдачу попадают только инструменты, цены которых терминал умеет
-    запрашивать: акции доски TQBR (fetch_moex_price), валюты CETS и четыре
-    известных индекса (IMOEX, RTSI, RGBI, IRUS). Облигации и прочие группы
-    отфильтровываются — иначе подсказка гарантированно падала бы на
-    валидации цены при добавлении.
+    запрашивать: акции доски TQBR, облигации досок TQOB/TQCB/TQOD
+    (fetch_moex_price), валюты CETS и четыре известных индекса (IMOEX, RTSI,
+    RGBI, IRUS). Прочие группы отфильтровываются — иначе подсказка
+    гарантированно падала бы на валидации цены при добавлении.
   * Крипта — справочник пар Binance /api/v3/exchangeInfo (кэш на сутки):
     подсказка обязана быть реальной торгуемой парой, иначе по ней не
     построятся свечи (/api/v3/klines). Полное имя монеты и логотип
@@ -21,10 +21,11 @@ TradingView: совпадения по тикеру и названию, тип 
     по каждому строятся цены и свечи.
 
 Формат ответа: {"results": [{symbol, ticker, name, type, exchange, logo}]}.
-type: stock | etf | currency | index | future | crypto — фронтенд рисует
+type: stock | bond | etf | currency | index | future | crypto — фронтенд рисует
 по нему бейдж.
 """
 import asyncio
+import re
 import time
 from typing import Optional
 from urllib.parse import quote
@@ -36,8 +37,15 @@ from . import moex_service
 from . import us_service
 
 # Группы ISS, которые терминал умеет показывать (см. fetch_moex_price):
-# акции — доска TQBR, валюты — CETS, индексы — только известный набор.
-_MOEX_GROUPS = {"stock_shares", "currency_selt", "stock_index"}
+# акции — доска TQBR, облигации — TQOB/TQCB/TQOD, валюты — CETS,
+# индексы — только известный набор.
+_MOEX_GROUPS = {"stock_shares", "currency_selt", "stock_bonds", "stock_index"}
+
+# Доски облигаций, цены которых терминал запрашивает (moex_service,
+# _fetch_bond_price): ОФЗ — TQOB, корпоративные — TQCB, субъектов РФ и
+# муниципальные — TQOD. Прочие доски облигаций (negotiated, завершённые
+# выпуски) не подсказываем — цена по ним не запросится.
+_MOEX_BOND_BOARDS = {"TQOB", "TQCB", "TQOD"}
 
 # Индексы, поддерживаемые fetch_moex_price (там особый URL): остальные
 # группы stock_index молча пропускаем — цена по ним не запросится.
@@ -142,6 +150,14 @@ def _parse_moex_securities(data: dict, query: str) -> list[dict]:
             # гарантированно упали на валидации цены — не подсказываем.
             if "RUB" not in secid and secid not in ("USD000UTSTOM", "EUR_RUB__TOM"):
                 continue
+        if group == "stock_bonds":
+            # Доска облигации: рыночная (TQOB ОФЗ / TQCB корпоративные /
+            # TQOD муниципальные), фолбэк — основная. Прочие доски не
+            # подсказываем — fetch_moex_price по ним цену не запросит.
+            board = (str(row[i_market_board]) if i_market_board >= 0 and row[i_market_board] else "") \
+                or (str(row[i_primary]) if i_primary >= 0 and row[i_primary] else "")
+            if board not in _MOEX_BOND_BOARDS:
+                continue
 
         shortname = str(row[i_short]).strip() if i_short >= 0 and row[i_short] else ""
         fullname = str(row[i_name]).strip() if i_name >= 0 and row[i_name] else ""
@@ -150,7 +166,8 @@ def _parse_moex_securities(data: dict, query: str) -> list[dict]:
             continue
 
         seen.add(secid)
-        stype = "currency" if group == "currency_selt" else "stock"
+        stype = ("currency" if group == "currency_selt"
+                 else "bond" if group == "stock_bonds" else "stock")
         out.append({
             "symbol": f"MOEX:{secid}",
             "ticker": secid,
@@ -181,16 +198,43 @@ def _parse_moex_securities(data: dict, query: str) -> list[dict]:
     return out
 
 
-async def _search_moex(query: str, limit: int) -> list[dict]:
-    """Поиск по ISS (q ищет по SECID/SHORTNAME/NAME/ISIN). Ошибка сети/ISS —
-    пустой список: крипта и статические индексы остаются рабочими."""
+# Лимит строк ISS-поиска: выдача q= сортируется НЕ по релевантности, и при
+# лимите 30 запрос «ОФЗ 29030» упирался в первые 30 бумаг «ОФЗ …» — целевая
+# серия не попадала в ответ вовсе. 100 покрывает все торгуемые ОФЗ разом.
+_MOEX_ISS_LIMIT = 100
+
+
+async def _search_moex_iss(query: str, limit: int) -> list[dict]:
+    """Один запрос к ISS-поиску: ответ -> отфильтрованные и оценённые
+    подсказки (Ошибка сети/ISS — пустой список)."""
     url = ("https://iss.moex.com/iss/securities.json"
-           f"?q={quote(query)}&limit=30&iss.meta=off&iss.only=securities")
+           f"?q={quote(query)}&limit={_MOEX_ISS_LIMIT}&iss.meta=off&iss.only=securities")
     data = await moex_service._get_json(url)
     if "error" in data:
         return []
-    items = _parse_moex_securities(data, query)
-    return items[:limit]
+    return _parse_moex_securities(data, query)[:limit]
+
+
+async def _search_moex(query: str, limit: int) -> list[dict]:
+    """Поиск по ISS (q ищет по SECID/SHORTNAME/NAME/ISIN). Ошибка сети/ISS —
+    пустой список: крипта и статические индексы остаются рабочими.
+
+    ISS ищет literal-подстроку: «ОФЗ29030» без пробела не встречается ни в
+    SECID (SU29030RMFS2), ни в SHORTNAME («ОФЗ 29030») — в выдаче пусто.
+    Если первый запрос ничего не нашёл, повторяем с нормализованными
+    вариантами запроса: с пробелом на границе букв и цифр, затем с самым
+    длинным цифровым хвостом («29030» находит серию ОФЗ по SECID).
+    """
+    items = await _search_moex_iss(query, limit)
+    if not items:
+        spaced = re.sub(r"(?<=[A-ZА-ЯЁ])(?=\d)", " ", query)
+        if spaced != query:
+            items = await _search_moex_iss(spaced, limit)
+    if not items:
+        digit_runs = re.findall(r"\d{2,}", query)
+        if digit_runs:
+            items = await _search_moex_iss(max(digit_runs, key=len), limit)
+    return items
 
 
 async def _ensure_binance_pairs(session: aiohttp.ClientSession) -> dict:

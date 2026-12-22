@@ -21,6 +21,10 @@ class PriceResponse(BaseModel):
     # индексов и валют останется None.
     ISSUECAPITALIZATION: float | None = None
     ISSUECAPITALIZATION_UPDATETIME: str | None = None
+    # Короткое имя бумаги ISS («Сибур Х1Р06») — только для облигаций Мосбиржи:
+    # их SECID (RU000A10B4X6) нечитаем, а тикеры акций читаемы сами по себе.
+    # У акций, крипты и US-тикеров останется None.
+    name: str | None = None
 
 
 class BatchPriceResponse(BaseModel):

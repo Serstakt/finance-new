@@ -665,6 +665,32 @@ window.usidxTvSymbolOf = function (symbol) {
   return usidxTvSymbols[t] || null;
 };
 
+// === ПАМЯТЬ ОБЛИГАЦИЙ MOEX ===
+// Тип актива в БД не хранится: тикеры облигаций запоминаются при выборе из
+// поиска (symbol_search.js pickItem) и используются в тепловой карте — там
+// без префиксных маркеров облигацию от акции не отличить (classifyAssetType
+// в heatmap.js). Записи НЕ удаляются: у облигации SECID постоянен, даже
+// завершённый выпуск остаётся облигацией в истории списка.
+const BOND_TICKERS_LS_KEY = 'wl_bond_tickers';
+let bondTickers = {};
+try { bondTickers = JSON.parse(localStorage.getItem(BOND_TICKERS_LS_KEY) || '{}'); }
+catch (e) { bondTickers = {}; }
+
+window.rememberBondTicker = function (ticker) {
+  const t = String(ticker || '').toUpperCase().replace(/^MOEX:/, '');
+  if (!t || bondTickers[t]) return;
+  bondTickers[t] = 1;
+  try { localStorage.setItem(BOND_TICKERS_LS_KEY, JSON.stringify(bondTickers)); } catch (e) {}
+};
+
+// Облигация ли это ('SU26238RMFS4', 'MOEX:SU26238RMFS4') — true только для
+// тикеров, выбранных из поиска как облигация
+window.isBondTicker = function (symbol) {
+  const s = String(symbol || '').toUpperCase();
+  const t = s.startsWith('MOEX:') ? s.slice(5) : s;
+  return !!bondTickers[t];
+};
+
 // === ОПРЕДЕЛЕНИЕ БИРЖИ ПО ТИКЕРУ ===
 window.detectExchange = function(symbol) {
   const sym = symbol.toUpperCase().trim();

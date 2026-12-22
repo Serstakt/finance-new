@@ -284,7 +284,7 @@ def _txn_to_dict(t: PortfolioTransaction) -> dict:
     }
 
 
-async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
+async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, dict]:
     """Цены для символов позиций — батчами, а не по запросу на тикер.
 
     Символы группируются по источникам (та же логика, что у /api/prices/batch):
@@ -293,8 +293,11 @@ async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
     крипта ('BINANCE:...') — одним батчем CoinGecko, акции США ('US:...') —
     батчем Yahoo spark, индексы/форекс/фьючерсы ('USIDX:...') — тем же батчем
     spark с другим префиксом; группы идут параллельно.
-    Возвращает {clean_symbol: price}; символы без ответа (источник упал,
-    тикер не найден) в словаре отсутствуют — вызывающий оставит avg_price.
+    Возвращает {clean_symbol: {"price": float, "name": str | None}}; имя
+    приходит только у облигаций (их SECID нечитаем — в таблице портфеля
+    показывается «Сибур Х1Р06», а не «RU000A10B4X6»). Символы без ответа
+    (источник упал, тикер не найден) в словаре отсутствуют — вызывающий
+    оставит avg_price.
     """
     moex_tickers: dict[str, str] = {}   # тикер без префикса -> clean_symbol
     crypto_pairs: dict[str, str] = {}   # пара без префикса -> clean_symbol
@@ -330,7 +333,7 @@ async def _fetch_position_prices(clean_symbols: list[str]) -> dict[str, float]:
         for ticker, clean_symbol in batch_map.items():
             data = res.get(ticker)
             if isinstance(data, dict) and data.get("price"):
-                out[clean_symbol] = data["price"]
+                out[clean_symbol] = {"price": data["price"], "name": data.get("name")}
     return out
 
 
@@ -352,7 +355,8 @@ async def get_portfolio_with_pnl(portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> di
     for pos, clean_symbol in zip(positions, clean_symbols):
         # Нет живой цены (внешний API недоступен, тикер не найден) —
         # оставляем среднюю: позиция покажет P&L = 0, а не сломает страницу
-        current_price = prices.get(clean_symbol, pos.avg_price)
+        price_data = prices.get(clean_symbol) or {}
+        current_price = price_data.get("price", pos.avg_price)
 
         invested = pos.quantity * pos.avg_price
         current_val = pos.quantity * current_price
@@ -369,7 +373,10 @@ async def get_portfolio_with_pnl(portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> di
             "current_price": current_price,
             "pnl": round(pnl, 2),
             "pnl_pct": round(pnl_pct, 2),
-            "sector": pos.sector
+            "sector": pos.sector,
+            # Короткое имя («Сибур Х1Р06») — только у облигаций; у акций None,
+            # фронтенд показывает читаемый тикер как прежде
+            "name": price_data.get("name"),
         })
 
     total_pnl = total_value - total_invested

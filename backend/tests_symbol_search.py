@@ -1,9 +1,9 @@
 """Проверка поиска инструментов для автодополнения (services/symbol_search_service.py).
 
 Покрывает (БЕЗ сети — сырые ответы ISS/Binance подменяются фиксатурами):
-  * разбор /iss/securities.json: фильтр групп (только акции TQBR, валюты CETS,
-    известные индексы; облигации и прочие индексы отбрасываются), is_traded,
-    дедупликация по SECID;
+  * разбор /iss/securities.json: фильтр групп (только акции TQBR, облигации
+    досок TQOB/TQCB/TQOD, валюты CETS, известные индексы; прочие индексы
+    и облигации чужих досок отбрасываются), is_traded, дедупликация по SECID;
   * релевантность: точный тикер > начало тикера > вхождение в тикер >
     начало названия > вхождение в название; совпадения только по ISIN/REGNUMBER
     не попадают в выдачу;
@@ -46,8 +46,12 @@ def iss_response(rows):
 data = iss_response([
     iss_row("SBER", "Сбербанк", "Сбербанк России ПАО ао", "stock_shares"),
     iss_row("SBERP", "Сбербанк-п", "Сбербанк России ПАО ап", "stock_shares"),
-    # облигация — терминал не умеет её показывать (цена только с доски TQBR)
-    iss_row("RU000A10DS74", "Сбер Sb51R", "Сбербанк ПАО 001Р-SBER51", "stock_bonds"),
+    # корпоративная облигация на доске TQCB — цена берётся с неё (fetch_moex_price)
+    iss_row("RU000A10DS74", "Сбер Sb51R", "Сбербанк ПАО 001Р-SBER51", "stock_bonds",
+            primary="TQCB", market_board="TQCB"),
+    # облигация с чужой доской (не TQOB/TQCB/TQOD) — цена не запросится
+    iss_row("RU000BONDX9", "Облигация прочая", "Прочая облигация", "stock_bonds",
+            primary="TQOV", market_board="TQOV"),
     # акция не с TQBR (например, иностранный сектор) — отбрасывается
     iss_row("BA", "Boeing", "Boeing Co", "stock_shares", market_board="TQIR"),
     # не торгуемая бумага — отбрасывается
@@ -63,7 +67,11 @@ data = iss_response([
 items = svc._parse_moex_securities(data, "SBER")
 secids = [i["ticker"] for i in items]
 check("SBER" in secids and "SBERP" in secids, f"Акции TQBR найдены: {secids}")
-check("RU000A10DS74" not in secids, "Облигации (stock_bonds) не попадают в подсказки")
+bond_item = next((i for i in items if i["ticker"] == "RU000A10DS74"), None)
+check(bond_item is not None and bond_item["type"] == "bond"
+      and bond_item["symbol"] == "MOEX:RU000A10DS74",
+      f"Корпоративная облигация TQCB подсказывается с типом bond: {bond_item}")
+check("RU000BONDX9" not in secids, "Облигации чужих досок (не TQOB/TQCB/TQOD) не подсказываются")
 check("BA" not in secids, "Акции не с рыночной доской TQBR отбрасываются")
 check("SBEROLD" not in secids, "is_traded=0 отбрасывается")
 check("USD000UTSTOM" not in secids, "Валюты не появляются в выдаче по запросу 'SBER'")
@@ -152,6 +160,54 @@ check(set(merged[1].keys()) == {"symbol", "ticker", "name", "type", "exchange", 
 # --- 7. Короткий запрос — пустая выдача без обращений -------------------------
 short = asyncio.run(svc.search_symbols("S"))
 check(short == {"results": []}, "Запрос из 1 символа не порождает поиск")
+
+# --- 8. Нормализация запроса «ОФЗ29030» без пробела ----------------------------
+# ISS ищет literal-подстроку и сортирует выдачу не по релевантности:
+# «ОФЗ29030» не встречается ни в SECID (SU29030RMFS2), ни в SHORTNAME
+# («ОФЗ 29030»), а запрос с пробелом упирался в лимит 30 строк «ОФЗ …».
+# Паттерн как в tests_candle_store: подмена _get_json с восстановлением.
+from urllib.parse import unquote
+
+OFZ29030_ROW = iss_row("SU29030RMFS2", "ОФЗ 29030", "ОФЗ-ПК 29р-30",
+                       "stock_bonds", primary="TQOB", market_board="TQOB")
+
+captured_urls = []
+
+
+async def fake_iss_search(url, headers=None):
+    captured_urls.append(url)
+    q = unquote(url.split("q=")[1].split("&")[0])
+    if q in ("ОФЗ 29030", "29030"):
+        return iss_response([OFZ29030_ROW])
+    return iss_response([])          # literal «ОФЗ29030» ISS не находит
+
+
+saved_iss_get = svc.moex_service._get_json
+svc.moex_service._get_json = fake_iss_search
+try:
+    items = asyncio.run(svc._search_moex("ОФЗ29030", 8))
+    check(bool(items) and items[0]["ticker"] == "SU29030RMFS2"
+          and items[0]["type"] == "bond",
+          f"«ОФЗ29030» без пробела находит серию через вариант с пробелом: {items}")
+    check([unquote(u.split("q=")[1].split("&")[0]) for u in captured_urls]
+          == ["ОФЗ29030", "ОФЗ 29030"],
+          "Порядок попыток: literal запрос, затем повтор с пробелом")
+    check("limit=100" in captured_urls[0],
+          "ISS-поиск запрашивает 100 строк (сортировка ISS не по релевантности)")
+
+    captured_urls.clear()
+    items_spaced = asyncio.run(svc._search_moex("ОФЗ 29030", 8))
+    check(bool(items_spaced) and items_spaced[0]["ticker"] == "SU29030RMFS2",
+          f"«ОФЗ 29030» с пробелом находит серию с первого запроса: {items_spaced}")
+    check(len(captured_urls) == 1, "С пробелом повторные запросы не нужны")
+
+    captured_urls.clear()
+    items_digits = asyncio.run(svc._search_moex("СУ29030", 8))
+    check(bool(items_digits) and items_digits[0]["ticker"] == "SU29030RMFS2",
+          f"Цифровой хвост «29030» — последний фолбэк: {items_digits}")
+    check(len(captured_urls) == 3, "Три попытки: literal, с пробелом, по цифрам")
+finally:
+    svc.moex_service._get_json = saved_iss_get
 
 print("\nALL TESTS PASSED" if not failures else f"\n{failures} TEST(S) FAILED")
 raise SystemExit(1 if failures else 0)
