@@ -11,6 +11,7 @@ from pathlib import Path
 from .services import moex_service, crypto_service, telegram_news_service
 from .services import us_service
 from .services import us_news_service
+from .services import crypto_news_service
 from .services import us_financials_service
 from .services import portfolio_service
 from .services import watchlist_service
@@ -1422,12 +1423,35 @@ async def get_us_ticker_news(ticker: str, force_refresh: bool = Query(default=Fa
     return {"symbol": f"US:{clean_ticker}", "news": news, "revalidating": revalidating}
 
 
+@app.get("/api/news/crypto/{ticker}")
+async def get_crypto_ticker_news(ticker: str, force_refresh: bool = Query(default=False)):
+    """Новости криптопары (BINANCE:BTCUSDT) из Yahoo Finance (v1/finance/search).
+
+    Yahoo ищет новости по ИМЕНИ монеты ('BTCUSDT' -> 'Bitcoin' через
+    crypto_service.fetch_coin_name; по символу 'BTC-USD' его блок news
+    пуст), в ленту идут только записи с 'BTC-USD' среди relatedTickers.
+    Кэш и накопление истории — в news_cache под ключом 'BINANCE:PAIR' (то
+    же TTL/лимит/SWR-механика, что у Telegram- и Yahoo-лент; перевод
+    заголовков en -> ru — общий с us_news_service). revalidating=True —
+    отдана устаревшая лента и фетч уже идёт в фоне: фронт дожидается его
+    через GET /api/news/refresh/wait и перезапрашивает ленту. Тикер
+    принимает 'BTCUSDT' или 'BINANCE:BTCUSDT' — префикс срезается.
+    """
+    clean_ticker = ticker.replace("BINANCE:", "").upper().strip()
+    news, revalidating = await crypto_news_service.fetch_crypto_ticker_news(
+        clean_ticker,
+        force_refresh=force_refresh
+    )
+    return {"symbol": f"BINANCE:{clean_ticker}", "news": news, "revalidating": revalidating}
+
+
 @app.get("/api/news/refresh/wait")
 async def wait_news_refresh(ticker: str | None = Query(default=None)):
     """Long-poll: ждёт завершения фонового переобновления кэша новостей.
 
     ticker — лента, которую переобновляет фон: 'US:AAPL' — Yahoo-кэш
-    (us_news_service), пустой/прочее — Telegram-кэш (''). Возвращает
+    (us_news_service), 'BINANCE:BTCUSDT' — крипто-кэш (crypto_news_service),
+    пустой/прочее — Telegram-кэш (''). Возвращает
     {"refreshed": bool}: True — фетч завершился (фронт перезапрашивает
     ленту), False — обновление не запускалось или не уложилось в таймаут.
     """
@@ -1435,6 +1459,9 @@ async def wait_news_refresh(ticker: str | None = Query(default=None)):
     if requested.startswith("US:"):
         # US-ключи ведёт свой сервис: события переобновления живут в нём
         refreshed = await us_news_service.wait_for_background_refresh(requested)
+    elif requested.startswith("BINANCE:"):
+        # Крипто-ключи ('BINANCE:PAIR') — свой сервис, ключи не пересекаются
+        refreshed = await crypto_news_service.wait_for_background_refresh(requested)
     else:
         refreshed = await telegram_news_service.wait_for_background_refresh(
             requested, timeout=90.0
