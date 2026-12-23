@@ -128,6 +128,20 @@ _TABLE_DEFS = (
         "key": "cashflow",
         "label": "Отчет о движении денежных средств",
         "pattern": r"отч[её]т\s+о\s+движении\s+денежных\s+средств",
+        # Страницы-сканы, у которых OCR исказил заголовок («юпўўпя о
+        # ─тш¤■хэшш ─хыЄёэ√ї ёЁхдсЄв», Ленэнерго 6м2025): форма узнается
+        # по строкам самой таблицы. Секции деятельности стоят не на одной
+        # странице (операционная — на первой, инвестиции и финансы — на
+        # продолжении), поэтому маркеры дополняются шапкой «Движение
+        # денежных средств» и итоговой строкой «Чистые денежные
+        # средства, полученные/использованные…».
+        "signature": (
+            r"операционн\w* деятельност",
+            r"инвестиционн\w* деятельност",
+            r"финансов\w{1,3} деятельност",
+            r"движение денежных средств",
+            r"чист\w* денежн\w* средств",
+        ),
     },
     {
         "key": "equity",
@@ -143,6 +157,14 @@ _TABLE_DEFS = (
         # баланс не находится, и ключ перехватывает обзорная таблица
         # финобзора с колонками «Значение 1..N» без периодов.
         "pattern": r"бухгалтерск\w*\s+баланс|отч[её]т\s+о\s+финансовом\s+пол\S{0,5}нии",
+        # То же для заголовка «оп∙щет о финансовом положении»
+        # (Ленэнерго 6м2025, годовой 2025): итоговые строки баланса
+        # («Итого активы / обязательства / капитал») OCR читает чисто.
+        "signature": (
+            r"итого\b.{0,20}актив",
+            r"итого\b.{0,20}обязател",
+            r"итого\b.{0,20}капитал",
+        ),
     },
     {
         # Примечание о сегментах: у отчетов с ОДДС прямого метода
@@ -475,6 +497,69 @@ def _find_heading(
         if best is None or numbers > best[0]:
             best = (numbers, idx)
     return best[1] if best else None
+
+
+def _find_statement_heading(
+    lines: list[Line], definition: dict,
+) -> Optional[int]:
+    """Заголовок формы на странице-скане по признакам её строк.
+
+    OCR читает названия форм так искаженно, что не спасает ни строгий
+    шаблон, ни очистка пунктуации: «оп∙щет о финансовом положении»
+    (Ленэнерго 6м2025), «Консолидированный °яўхет о Движении Денежных
+    средств» (годовой 2025), «юпўўпя о ─тш¤■хэшш ─хыЄёэ√ї ёЁхдсЄв».
+    Строки самой таблицы при этом распознаются надежно: у баланса это
+    итоги «Итого активы / обязательства / капитал», у ОДДС — секции
+    «операционной / инвестиционной / финансовой деятельности». Форма
+    узнается по ним (нужно ≥ 2 разных признака — у страниц других форм
+    и примечаний встречается максимум один), а заголовком становится
+    самая длинная строка над строкой единиц: название формы всегда
+    длиннее подписей-дат вокруг нее, а строки данных лежат ниже единиц.
+    """
+    patterns = definition.get("signature")
+    if not patterns:
+        return None
+    if _is_toc_page(lines):
+        return None
+    # Оглавление без слова «Содержание» — как в _find_heading.
+    if sum(1 for line in lines if _DOT_LEADER_RE.search(line.text)) >= 3:
+        return None
+    hits: set[int] = set()
+    for line in lines:
+        text = line.text.lower()
+        for order, pattern in enumerate(patterns):
+            if order not in hits and re.search(pattern, text, re.IGNORECASE):
+                hits.add(order)
+    if len(hits) < 2:
+        return None
+
+    units_idx = next(
+        (i for i, line in enumerate(lines) if _UNITS_RE.search(line.text)),
+        None,
+    )
+    limit = units_idx if units_idx is not None else min(len(lines), 8)
+    best: Optional[int] = None
+    for idx in range(min(limit, len(lines))):
+        line = lines[idx]
+        text = line.text.strip()
+        if len(text) < 25 or _is_headerish(line) or _is_footer(text):
+            continue
+        # Название формы — текст без чисел («сокращённ1» OCR вставляет
+        # внутрь слова, и токен числом не считается). Когда строка единиц
+        # не распознана и верхней границей служат первые 8 строк, это
+        # отсекает строки данных: они длиннее короткого заголовка.
+        if any(_is_number(t.text) for t in line.tokens):
+            continue
+        if best is None or len(text) > len(lines[best].text):
+            best = idx
+    if best is None:
+        return None
+    numbers = sum(
+        1 for line in lines[best + 1:] for t in line.tokens if _is_number(t.text)
+    )
+    if numbers < 4:
+        return None
+    return best
 
 
 def _cluster(values: list[float], tolerance: float) -> list[list[float]]:
@@ -1625,6 +1710,11 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
                 # OCR-мусор в заголовке («денежных сред,ств») ломал
                 # строгий паттерн, и таблица целиком выпадала из разбора.
                 heading_idx = _find_heading(lines, pattern, denoise=True)
+            if heading_idx is None and page_idx in ocr_pages:
+                # Третий проход — только для страниц-сканов: заголовок
+                # искалечен OCR целиком, форма узнается по строкам
+                # таблицы (см. _find_statement_heading).
+                heading_idx = _find_statement_heading(lines, definition)
             if heading_idx is None:
                 continue
             table = _parse_table(

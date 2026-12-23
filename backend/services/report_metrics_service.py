@@ -756,6 +756,10 @@ BANK_ONLY_METRICS = (
             # строку — прибыльная секция ПУС всегда раньше секции СД.
             r"^(?:а[кщ]?ц?ионер\w* (?:материнск\w+ )?(?:банка|компании)"
             r"|банка|компании)$",
+            # «Собственникам Компании» — подпись прибыли акционерам
+            # в отчетах Ленэнерго (6м2025/6м2026); банк — тот же смысл
+            # в банковской отчетности.
+            r"^собственникам (?:компании|банка)$",
             # Имя компании прямо в строке: «Акционеров ПАО ДОМ.РФ».
             # Капитал («Акционерный капитал») — не прибыль акционерам.
             r"^(?!.*капитал)а[кщ]?ц?ионер\w*(?: .+)?$",
@@ -878,6 +882,9 @@ BANK_ONLY_METRICS = (
             r"^прибыль до налога",
             # ВТБ: «Прибыль до налогообложения».
             r"^прибыль до налогооблож",
+            # OCR меняет слова местами (Ленэнерго 6м2025: «Прибыль
+            # налогообложения до»).
+            r"^прибыль налогообложени\w* до$",
             r"^profit before (?:income )?tax$",
         ),
     ),
@@ -2355,12 +2362,23 @@ _REFERENCE_UNITS = {
 
 
 def _apply_reference_values(columns: list[dict], symbol: object) -> None:
-    """Дополняет колонки показателями из справочника тикера."""
+    """Дополняет колонки показателями из справочника тикера.
+
+    Показатели, которых нет в шаблоне сектора, не применяются: их строки
+    убраны из таблицы подгруппы (натуральные показатели электрогенерации
+    и нефтегаза), и без фильтра справочник создавал бы колонки
+    («справочник (smart-lab)»), в которых не заполнена ни одна видимая
+    строка.
+    """
     reference = REFERENCE_VALUES_BY_TICKER.get(_bare_ticker(str(symbol or "")))
     if not reference:
         return
+    template = SECTOR_TEMPLATES.get(sector_for_symbol(symbol))
+    shown = frozenset(template) if template else None
     by_key = {str(column.get("key") or ""): column for column in columns}
     for metric_key, per_period in reference.items():
+        if shown is not None and metric_key not in shown:
+            continue
         for period_key, value in per_period.items():
             column = by_key.get(period_key)
             if column is None:
@@ -2517,9 +2535,10 @@ FIN_HOLDING_TEMPLATE = (
 # =============================================================================
 # ШАБЛОНЫ ПОДГРУПП ЭНЕРГЕТИКИ
 # =============================================================================
-# Состав каждой таблицы = натуральные показатели подгруппы (по типу
-# бизнеса — теперь только у электрогенерации) + общий блок энергетики —
-# порядок строк по колонке «Общие показатели»: выручка → опер. прибыль →
+# Состав каждой таблицы = общий блок энергетики (натуральные показатели
+# электрогенерации и нефтегаза в строках не выводятся; у Сургутнефтегаза —
+# на месте; статьи и справочник сохраняются). Порядок строк по колонке
+# «Общие показатели»: выручка → опер. прибыль →
 # EBITDA → чистая прибыль → опер. ДП → CAPEX → FCF → FCF/акцию → EPS → активы →
 # чистые активы → долг → чистый долг → капитализация → EV → EV/EBITDA →
 # баланс-стоимость → BV/акцию → рентаб. EBITDA → чистая рентаб. → ROE →
@@ -2615,16 +2634,10 @@ _ENERGY_OILGAS_WITHOUT = frozenset({
 })
 
 ENERGY_GENERATION_TEMPLATE = (
-    # Натуральные показатели электрогенерации (КИУМ и ЛЭП в строках
-    # подгруппы не выводятся: КИУМ на smart-lab есть только у Интер РАО,
-    # ЛЭП — у Ленэнерго; статьи и справочник сохраняются — строки можно
-    # вернуть в шаблон, когда понадобится).
-    "installed_capacity",
-    "heat_capacity",
-    "electricity_output",
-    "electricity_supply",
-    "heat_supply",
-    "capacity_price",
+    # Натуральные показатели электрогенерации (мощность, выработка,
+    # отпуск энергии, цена/мощность) в строках подгруппы не выводятся —
+    # как у нефтегаза; статьи и справочник сохраняются — строки можно
+    # вернуть в шаблон, когда понадобится.
     # Общий блок энергетики без строк-исключений.
     *(
         key for key in _ENERGY_COMMON_KEYS
@@ -4284,10 +4297,19 @@ def period_key(label: object, fallback_text: str = "") -> str:
     return period.key if period else ""
 
 
-# Статья, общая для двух форм отчетности: «Прибыль до налогообложения»
+# Статьи, общие для двух форм отчетности: «Прибыль до налогообложения»
 # стоит и в ОПиУ, и первой содержательной строкой в ОДДС. Значение одно,
 # поэтому совпадение чисел подтверждает гипотезу о единицах таблицы.
-_SHARED_SCALE_ARTICLE = "profit_before_tax"
+# ОДДС части эмитентов открывается строкой «Прибыль за период» вместо
+# прибыли до налога (Ленэнерго 6м2026) — статьи сверяются по очереди,
+# до первого совпадения периодов.
+_SHARED_SCALE_ARTICLES = ("profit_before_tax", "net_profit")
+
+# Общая статья баланса и ОДДС: «Денежные средства и их эквиваленты» —
+# актив баланса равен последней строке ОДДС («…на конец отчетного
+# периода»). По ней выводится масштаб баланса, у которого OCR потерял
+# строку единиц («(в пуыс·чах российских рублях…)» — Ленэнерго 6м2025).
+_BALANCE_SCALE_ARTICLE = "cash"
 
 # Все множители, которые возвращает _unit_scale: млрд, млн, тысячи.
 _SCALE_CANDIDATES = (1.0, 0.001, 1e-6)
@@ -4295,23 +4317,35 @@ _SCALE_CANDIDATES = (1.0, 0.001, 1e-6)
 
 def _table_article_values(table: dict, metric_key: str,
                           context_years: Optional[dict] = None,
+                          prefer: Optional[str] = None,
                           ) -> dict[str, float]:
     """Сырые значения статьи таблицы по ключам периодов, без масштаба.
 
     Берется первая совпавшая строка: «Прибыль до налогообложения» в
     каждой форме одна. Периоды распознаются той же логикой, что и при
     сборе колонок (context_years — опора для шапок без года, см.
-    _table_periods).
+    _table_periods). prefer — регэксп по названию статьи: строки, где он
+    нашелся, важнее прочих совпадений (в ОДДС два остатка денежных
+    средств — «на начало» и «на конец» периода; с балансом сравнивается
+    «на конец»).
     """
     metric = PARSING_BY_KEY[metric_key]
     periods: dict[int, str] = {}
     for index, period in _table_periods(table, context_years):
         periods[index] = period.key
+    matching = [
+        row for row in table.get("rows") or []
+        if _match_priority(metric, str(row.get("label") or "")) is not None
+    ]
+    if prefer:
+        preferred = [
+            row for row in matching
+            if re.search(prefer, _norm(str(row.get("label") or "")))
+        ]
+        if preferred:
+            matching = preferred
     values: dict[str, float] = {}
-    for row in table.get("rows") or []:
-        label = str(row.get("label") or "")
-        if _match_priority(metric, label) is None:
-            continue
+    for row in matching:
         cells = row.get("cells") or []
         for index, period in periods.items():
             if index >= len(cells) or period in values:
@@ -4327,33 +4361,40 @@ def _table_article_values(table: dict, metric_key: str,
 def _infer_missing_scale(table: dict,
                          references: list[tuple[dict, float]],
                          context_years: Optional[dict] = None,
+                         articles: tuple[str, ...] = _SHARED_SCALE_ARTICLES,
+                         prefer: Optional[str] = None,
                          ) -> Optional[float]:
     """Масштаб таблицы без строки единиц — сверкой общей статьи.
 
     Страницы-сканы теряют строку «(в миллионах российских рублей)» у
     отдельных форм документа (Интер РАО 3м2026: OCR не распознал ее над
-    ОПиУ, у баланса и ОДДС — распознал). Документ весь в одних единицах,
-    а «Прибыль до налогообложения» — одна и та же цифра в ОПиУ и в
-    начале ОДДС: у верного масштаба значения совпадают с точностью до
-    округления, у остальных расходятся в тысячи раз. Опора — только
-    таблицы той же загрузки с распознанными единицами; малые значения
-    (меньше 1 млрд) для сличения слишком ненадежны.
+    ОПиУ, у баланса и ОДДС — распознал; Ленэнерго 6м2026 — над ОПиУ,
+    6м2025 — искажает слово «тысячах», и баланс остался без единиц).
+    Документ весь в одних единицах, а общие статьи — одни и те же цифры
+    в разных формах («Прибыль до налогообложения» в ОПиУ и начале ОДДС,
+    «Денежные средства… на конец периода» в ОДДС и активе баланса):
+    у верного масштаба значения совпадают с точностью до округления,
+    у остальных расходятся в тысячи раз. Статьи сверяются по очереди
+    (articles). Опора — только таблицы той же загрузки с распознанными
+    единицами; малые значения (меньше 1 млрд) для сличения слишком
+    ненадежны.
     """
-    own = _table_article_values(table, _SHARED_SCALE_ARTICLE, context_years)
-    if not own:
-        return None
-    for reference, ref_scale in references:
-        ref = _table_article_values(reference, _SHARED_SCALE_ARTICLE)
-        for period, own_raw in own.items():
-            ref_raw = ref.get(period)
-            if ref_raw is None:
-                continue
-            target = ref_raw * ref_scale
-            if abs(target) < 1.0:
-                continue
-            for candidate in _SCALE_CANDIDATES:
-                if abs(own_raw * candidate - target) <= abs(target) * 0.02:
-                    return candidate
+    for article in articles:
+        own = _table_article_values(table, article, context_years, prefer)
+        if not own:
+            continue
+        for reference, ref_scale in references:
+            ref = _table_article_values(reference, article, None, prefer)
+            for period, own_raw in own.items():
+                ref_raw = ref.get(period)
+                if ref_raw is None:
+                    continue
+                target = ref_raw * ref_scale
+                if abs(target) < 1.0:
+                    continue
+                for candidate in _SCALE_CANDIDATES:
+                    if abs(own_raw * candidate - target) <= abs(target) * 0.02:
+                        return candidate
     return None
 
 
@@ -4525,7 +4566,7 @@ def _same_unit_cell(cell: Optional[dict], target: float) -> bool:
 # первичных формах нет, без нее не выводились EBITDA, Долг/EBITDA и
 # колонка 4 квартала; шаблон амортизации терпит опечатку OCR в корне
 # («Амортизщия», ОДДС Газпрома 9м2025).
-PARSER_VERSION = 7
+PARSER_VERSION = 8
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
@@ -4614,6 +4655,14 @@ def build_columns(tables: list[dict]) -> list[dict]:
 
     for table in balance_tables:
         scale = _unit_scale(table.get("units"))
+        if scale is None:
+            # Строка единиц у баланса потеряна или испорчена OCR — масштаб
+            # выводится сверкой денежных средств с ОДДС той же загрузки
+            # (см. _infer_missing_scale / _BALANCE_SCALE_ARTICLE).
+            scale = _infer_missing_scale(
+                table, references, context_years,
+                articles=(_BALANCE_SCALE_ARTICLE,), prefer=r"конец",
+            )
         rows = table.get("rows") or []
         for index, period in _table_periods(table, context_years):
             targets = [
