@@ -184,8 +184,8 @@ for sector in ENERGY_SECTORS:
 # =============================================================================
 # 3. Индивидуальные натуральные показатели подгрупп
 # =============================================================================
-# Строки натуральных показателей в шаблоне электрогенерации (КИУМ и ЛЭП
-# из шаблона убраны, но статьи продолжают распознаваться).
+# Строки натуральных показателей из шаблона электрогенерации убраны
+# (как у нефтегаза) — статьи и справочник продолжают работать.
 GENERATION_KEYS = (
     "installed_capacity", "heat_capacity", "electricity_output",
     "electricity_supply", "heat_supply", "capacity_price",
@@ -205,17 +205,18 @@ OILGAS_LABELS = ("Добыча нефти, млн т", "Переработка �
                  "Добыча газа, млрд м³")
 
 generation_keys = catalog_keys(svc.SECTOR_ENERGY_GENERATION)
-generation_labels = catalog_labels(svc.SECTOR_ENERGY_GENERATION)
-check(generation_keys[:len(GENERATION_KEYS)] == list(GENERATION_KEYS),
-      "электрогенерация: натуральные показатели в начале таблицы")
-for label in GENERATION_LABELS:
-    check(label in generation_labels, f"электрогенерация: строка «{label}»")
-for absent in ("capacity_factor", "power_lines_length"):
+check(svc.ENERGY_GENERATION_TEMPLATE == tuple(
+    generation_keys), "электрогенерация: каталог == шаблон")
+
+# Натуральные показатели электрогенерации и нефтегаза: у подгрупп из
+# шаблона убраны (статьи продолжают распознаваться), у Сургутнефтегаза —
+# на месте.
+for absent in GENERATION_KEYS + ("capacity_factor", "power_lines_length"):
     check(absent not in generation_keys,
           f"электрогенерация: строка «{absent}» убрана из шаблона")
-
-# Натуральные показатели нефтегаза: у подгруппы из шаблона убраны
-# (статьи продолжают распознаваться), у Сургутнефтегаза — на месте.
+for label in GENERATION_LABELS:
+    check(label not in catalog_labels(svc.SECTOR_ENERGY_GENERATION),
+          f"электрогенерация: строки «{label}» нет в таблице")
 for absent in OILGAS_KEYS:
     check(absent not in catalog_keys(svc.SECTOR_ENERGY_OILGAS),
           f"нефтегаз: строка «{absent}» убрана из шаблона")
@@ -226,14 +227,7 @@ check(surgut_keys[:len(OILGAS_KEYS)] == list(OILGAS_KEYS),
 for label in OILGAS_LABELS:
     check(label in surgut_labels, f"Сургутнефтегаз: строка «{label}»")
 
-# Натуральные строки в группе «Натуральные показатели».
-for row in svc.metrics_catalog(svc.SECTOR_ENERGY_GENERATION)[:len(GENERATION_KEYS)]:
-    check(row["group"] == svc.GROUP_PHYSICAL,
-          f"«{row['label']}» — натуральный показатель")
-
 # Порядок шаблонов совпадает с каталогом.
-check(svc.ENERGY_GENERATION_TEMPLATE == tuple(
-    generation_keys), "электрогенерация: каталог == шаблон")
 check(svc.ENERGY_OILGAS_TEMPLATE == tuple(
     catalog_keys(svc.SECTOR_ENERGY_OILGAS)), "нефтегаз: каталог == шаблон")
 check(svc.ENERGY_SURGUT_TEMPLATE == tuple(
@@ -356,98 +350,74 @@ check(prod_values.get("electricity_output") == {"v": 20.1, "u": "raw"},
 check(prod_values.get("capacity_factor") == {"v": 48.3, "u": "pct"},
       "«КИУМ» собирается из производственной таблицы")
 
-# Справочник (smart-lab, годы + кварталы): недостающие периоды —
-# отдельными колонками с прочерками в финансовых строках.
+# Справочник применяется только по показателям, оставшимся в шаблоне
+# подгруппы: натуральные строки электрогенерации убраны, и колонки
+# «справочник (smart-lab)», заполненные только ими, не создаются.
 columns = []
 svc._apply_reference_values(columns, "MOEX:IRAO")
-check(len(columns) == 15, "справочник IRAO: 5 годовых + 10 квартальных колонок")
-by_key = {column["key"]: column for column in columns}
-check(set(by_key) == {f"{year}-12-31:year" for year in range(2020, 2025)}
-      | {f"{end}:quarter" for end in (
-          "2024-03-31", "2024-06-30", "2024-09-30", "2024-12-31",
-          "2025-03-31", "2025-09-30", "2025-12-31",
-          "2026-03-31", "2026-06-30", "2026-09-30")},
-      "периоды справочника — годы 2020–2024 и кварталы 2024Q1–2026Q3")
-check("2025-06-30:quarter" not in by_key,
-      "квартал без данных справочника (2025Q2) не создается")
-check(by_key["2024-12-31:year"]["values"].get("installed_capacity")
-      == {"v": 31.2, "u": "raw"},
-      "2024: установленная мощность 31,2 ГВт")
-check(by_key["2024-12-31:year"]["values"].get("electricity_output")
-      == {"v": 131.6, "u": "raw"},
-      "2024: выработка 131,6 млрд кВт·ч")
-check(by_key["2024-12-31:year"]["values"].get("capacity_factor")
-      == {"v": 48.2, "u": "pct"},
-      "2024: КИУМ 48,2%")
-check(by_key["2024-12-31:year"]["values"].get("capacity_price")
-      == {"v": -3971.0, "u": "raw"},
-      "2024: цена/мощность −3971 ₽/кВт (как на smart-lab)")
-check(by_key["2026-03-31:quarter"]["values"].get("installed_capacity")
-      == {"v": 31.3, "u": "raw"},
-      "2026Q1: установленная мощность 31,3 ГВт")
-check(by_key["2026-03-31:quarter"]["values"].get("electricity_output")
-      == {"v": 35.5, "u": "raw"},
-      "2026Q1: выработка 35,5 млрд кВт·ч")
-check(by_key["2026-03-31:quarter"]["values"].get("capacity_factor")
-      == {"v": 52.5, "u": "pct"},
-      "2026Q1: КИУМ 52,5%")
-check(by_key["2026-09-30:quarter"]["values"].get("installed_capacity")
-      == {"v": 28.5, "u": "raw"},
-      "2026Q3: установленная мощность 28,5 ГВт")
-check(by_key["2026-09-30:quarter"]["values"].get("capacity_price")
-      == {"v": -1093.0, "u": "raw"},
-      "2026Q3: цена/мощность −1093 ₽/кВт")
-check(by_key["2026-03-31:quarter"]["label"] == "2026Q1"
-      and by_key["2026-03-31:quarter"]["quarter"] == 1,
-      "квартальная колонка справочника — подпись и номер квартала")
-check("revenue" not in by_key["2024-12-31:year"]["values"],
-      "в колонках справочника нет выдуманных финансовых значений")
+check(columns == [],
+      "справочник IRAO не создает колонок: строки убраны из шаблона")
+columns = []
+svc._apply_reference_values(columns, "MOEX:HYDR")
+check(columns == [],
+      "справочник HYDR не создает колонок: строки убраны из шаблона")
 
-# Существующая колонка дополняется; распознанное не перетирается.
+# Существующая колонка не дополняется показателями вне шаблона.
 columns = [{
     "key": "2026-03-31:quarter", "label": "2026Q1", "full_label": "2026Q1",
     "kind": "quarter", "year": 2026, "quarter": 1, "end": "2026-03-31",
     "sort": 20260331, "values": {"installed_capacity": {"v": 34.0, "u": "raw"}},
 }]
 svc._apply_reference_values(columns, "IRAO")
-check(len(columns) == 15, "недостающие периоды добавлены к существующей колонке")
-check(columns[0]["values"]["installed_capacity"] == {"v": 34.0, "u": "raw"},
-      "распознанное из отчета приоритетнее справочника")
-check(columns[0]["values"].get("capacity_factor") == {"v": 52.5, "u": "pct"},
-      "остальные показатели справочника добавлены")
+check(len(columns) == 1, "показатели вне шаблона колонки не создают")
+check(columns[0]["values"] == {"installed_capacity": {"v": 34.0, "u": "raw"}},
+      "распознанное значение не трогается справочником")
+
+# Пока строка возвращена в шаблон, справочник снова работает: недостающие
+# периоды — отдельными колонками, показатели вне шаблона не применяются.
+original_template = svc.SECTOR_TEMPLATES[svc.SECTOR_ENERGY_GENERATION]
+svc.SECTOR_TEMPLATES[svc.SECTOR_ENERGY_GENERATION] = (
+    original_template + ("installed_capacity",))
+try:
+    columns = []
+    svc._apply_reference_values(columns, "MOEX:IRAO")
+    check(len(columns) == 15,
+          "справочник IRAO: 5 годовых + 10 квартальных колонок по строке шаблона")
+    by_key = {column["key"]: column for column in columns}
+    check("2025-06-30:quarter" not in by_key,
+          "квартал без данных справочника (2025Q2) не создается")
+    check(by_key["2024-12-31:year"]["values"].get("installed_capacity")
+          == {"v": 31.2, "u": "raw"},
+          "2024: установленная мощность 31,2 ГВт")
+    check(by_key["2026-03-31:quarter"]["values"].get("installed_capacity")
+          == {"v": 31.3, "u": "raw"},
+          "2026Q1: установленная мощность 31,3 ГВт")
+    check("capacity_factor" not in by_key["2024-12-31:year"]["values"],
+          "показатели вне шаблона в колонки не попадают")
+    check("revenue" not in by_key["2024-12-31:year"]["values"],
+          "в колонках справочника нет выдуманных финансовых значений")
+    check(by_key["2026-03-31:quarter"]["label"] == "2026Q1"
+          and by_key["2026-03-31:quarter"]["quarter"] == 1,
+          "квартальная колонка справочника — подпись и номер квартала")
+
+    # Существующая колонка дополняется; распознанное не перетирается.
+    columns = [{
+        "key": "2026-03-31:quarter", "label": "2026Q1", "full_label": "2026Q1",
+        "kind": "quarter", "year": 2026, "quarter": 1, "end": "2026-03-31",
+        "sort": 20260331, "values": {"installed_capacity": {"v": 34.0, "u": "raw"}},
+    }]
+    svc._apply_reference_values(columns, "IRAO")
+    check(len(columns) == 15,
+          "недостающие периоды добавлены к существующей колонке")
+    check(columns[0]["values"]["installed_capacity"] == {"v": 34.0, "u": "raw"},
+          "распознанное из отчета приоритетнее справочника")
+finally:
+    svc.SECTOR_TEMPLATES[svc.SECTOR_ENERGY_GENERATION] = original_template
 
 # Тикер без справочника ничего не меняет.
 columns = []
 svc._apply_reference_values(columns, "MOEX:GAZP")
 check(columns == [], "у тикеров без справочника колонки не создаются")
-
-# РусГидро: годы 2021–2025 и кварталы 2025Q3–2026Q3 (что публикует
-# smart-lab); КИУМ и ЛЭП у HYDR остаются прочерками.
-columns = []
-svc._apply_reference_values(columns, "MOEX:HYDR")
-by_key = {column["key"]: column for column in columns}
-check(set(by_key) == {f"{year}-12-31:year" for year in range(2021, 2026)}
-      | {f"{end}:quarter" for end in (
-          "2025-09-30", "2025-12-31", "2026-03-31",
-          "2026-06-30", "2026-09-30")},
-      "справочник HYDR — годы 2021–2025 и кварталы 2025Q3–2026Q3")
-check(by_key["2025-12-31:year"]["values"].get("installed_capacity")
-      == {"v": 38.7, "u": "raw"},
-      "HYDR 2025: установленная мощность 38,7 ГВт")
-check(by_key["2025-12-31:year"]["values"].get("heat_capacity")
-      == {"v": 19.0, "u": "raw"},
-      "HYDR 2025: тепл. мощность 19,0 Гкал/ч")
-check(by_key["2026-06-30:quarter"]["values"].get("electricity_output")
-      == {"v": 36.0, "u": "raw"},
-      "HYDR 2026Q2: выработка 36,0 млрд кВт·ч")
-check(by_key["2026-09-30:quarter"]["values"].get("electricity_supply")
-      == {"v": 34.7, "u": "raw"},
-      "HYDR 2026Q3: отпуск э/э 34,7 млрд кВт·ч")
-check("capacity_factor" not in by_key["2026-06-30:quarter"]["values"],
-      "HYDR: КИУМ не выдумывается (smart-lab не публикует)")
-check(by_key["2026-09-30:quarter"]["values"].get("capacity_price")
-      == {"v": 25868.0, "u": "raw"},
-      "HYDR 2026Q3: цена/мощность 25 868 ₽/кВт")
 
 # =============================================================================
 # 7. Общий шаблон не пострадал
