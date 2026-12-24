@@ -98,6 +98,23 @@ assert(Math.abs(yearChange - ((3767.768 - 4420.565) / 4420.565) * 100) < 1e-9,
   'год 2025 сравнивается с 2024');
 assert(R.reportsChangeFor('revenue', 1, columns) === null,
   'у полугодия 2025 нет предыдущего полугодия — прочерк');
+
+// Накопленные кварталы сравниваются только с той же накопленностью:
+// 6 месяцев 2026 (months=6) не сравниваются с годом 2025 (months=12),
+// но сравниваются с 6 месяцами 2025.
+const cumulativeColumns = [
+  { kind: 'quarter', months: 12, values: { revenue: { v: 3767.768, u: 'bn' } } }, // 2025Q4 (год)
+  { kind: 'quarter', months: 6, values: { revenue: { v: 2059.279, u: 'bn' } } },  // 2026Q2 (6 мес)
+];
+assert(R.reportsChangeFor('revenue', 1, cumulativeColumns) === null,
+  'накопленный 2 квартал не сравнивается с накопленным годом');
+const cumColumnsWithPeer = [
+  { kind: 'quarter', months: 6, values: { revenue: { v: 1907.603, u: 'bn' } } }, // 2025Q2 (6 мес)
+  { kind: 'quarter', months: 6, values: { revenue: { v: 2059.279, u: 'bn' } } }, // 2026Q2 (6 мес)
+];
+const cumPeerChange = R.reportsChangeFor('revenue', 1, cumColumnsWithPeer);
+assert(Math.abs(cumPeerChange - ((2059.279 - 1907.603) / 1907.603) * 100) < 1e-9,
+  'накопленный 2 квартал 2026 сравнивается с 6 месяцами 2025');
 assert(R.reportsChangeFor('revenue', 0, columns) === null,
   'у года 2024 нет предыдущего года — прочерк');
 assert(R.reportsChangeFor('missing', 3, columns) === null,
@@ -138,6 +155,18 @@ assert(Math.abs(evNoDebt.v - 6230 / 2000) < 1e-9,
   'EV/EBITDA без строки долга: EV ≈ капитализация');
 const peHalf = R.reportsMarketCell('pe', { kind: 'half', values: { net_profit: { v: 100, u: 'bn' } } }, CAP);
 assert(Math.abs(peHalf.v - 6230 / 200) < 1e-9, 'P/E полугодия: ×2');
+// Накопленный квартал («нарастающим итогом», months задает бэкенд):
+// полугодие в колонке 2 квартала — фактор ×2, а не квартальный ×4.
+const peCumQ = R.reportsMarketCell('pe', {
+  kind: 'quarter', months: 6, values: { net_profit: { v: 100, u: 'bn' } },
+}, CAP);
+assert(Math.abs(peCumQ.v - 6230 / 200) < 1e-9,
+  'P/E накопленного квартала (months=6): ×2, а не ×4');
+const peCumQ4 = R.reportsMarketCell('pe', {
+  kind: 'quarter', months: 12, values: { net_profit: { v: 100, u: 'bn' } },
+}, CAP);
+assert(Math.abs(peCumQ4.v - 6230 / 100) < 1e-9,
+  'P/E накопленного 4 квартала (months=12): годовой фактор ×1');
 assert(R.reportsMarketCell('pe', { kind: 'quarter', values: { net_profit: { v: 100, u: 'raw' } } }, CAP) === null,
   'статья «как в отчёте» без единиц не годится для рыночного расчёта');
 assert(R.reportsMarketCell('pe', qColumn, null) === null,
@@ -249,6 +278,17 @@ R.reportsSetWindowOffset('year', 0);
 const winYears = R.reportsWindowRange(8, 'year');
 assert(winYears.start === 3 && winYears.end === 8,
   `окно годов по умолчанию — последние 5 (${winYears.start}…${winYears.end})`);
+
+// Фильтры таблицы — только кварталы и годы: полугодия и 9 месяцев видны
+// квартальными позициями «нарастающим итогом», своих чипов у них нет.
+assert(R.reportsDefaultFilter([{ kind: 'year' }, { kind: 'half' }]) === 'year',
+  'полугодия без кварталов — фильтр по умолчанию «годы»');
+assert(R.reportsDefaultFilter([{ kind: 'half' }, { kind: 'quarter' }, { kind: 'year' }]) === 'quarter',
+  'есть кварталы — фильтр по умолчанию «кварталы»');
+assert(R.reportsDefaultFilter([{ kind: 'year' }]) === 'year',
+  'только годы — фильтр по умолчанию «годы»');
+assert(R.reportsDefaultFilter([]) === 'year',
+  'колонок нет — кварталов нет, фильтр по умолчанию «годы» (как раньше)');
 
 // === 5. Множественная загрузка файлов (uploadFiles) ===
 // Фейковый document: кнопки и поля ввода раздела — плоские объекты.

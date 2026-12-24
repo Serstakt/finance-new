@@ -3630,8 +3630,19 @@ def _same_unit(left: Optional[dict], right: Optional[dict]) -> bool:
     return bool(left and right and left.get("u") == right.get("u"))
 
 
-def _annual_factor(kind: object) -> float:
-    """Множитель приведения потока за период к году (как на smart-lab)."""
+def _annual_factor(kind: object, months: object = None) -> float:
+    """Множитель приведения потока за период к году (как на smart-lab).
+
+    months — накопленная длина потока в месяцах (производные кварталы
+    «нарастающим итогом», см. _derive_cumulative_quarters): полугодие в
+    квартальной колонке — фактор 2, а не квартальный 4.
+    """
+    try:
+        value = int(months) if months else 0
+    except (TypeError, ValueError):
+        value = 0
+    if value:
+        return 12.0 / value
     return {
         "quarter": 4.0,
         "half": 2.0,
@@ -3766,7 +3777,8 @@ def _derive_quarter_flows(ordered: list[dict]) -> None:
                 # накопленных периодов) — производные от них (Рентаб.
                 # EBITDA, Долг / EBITDA, CAPEX/Выручка) не успели
                 # посчитаться при сборе: досчитываем.
-                _derive_column(values, str(column.get("kind") or ""))
+                _derive_column(values, str(column.get("kind") or ""),
+                               column.get("months"))
 
 
 def _derive_q4_columns(ordered: list[dict]) -> None:
@@ -3844,8 +3856,82 @@ def _derive_q4_columns(ordered: list[dict]) -> None:
         ), reverse=True)
 
 
-def _derive_column(values: dict, kind: str = "") -> None:
-    """Производные показатели — только если есть исходные данные."""
+# Квартальная позиция накопленного периода: полугодие — 2-й квартал года,
+# 9 месяцев — 3-й, год — 4-й (нарастающим итогом, как на smart-lab).
+_CUMULATIVE_QUARTER_MONTHS = {"half": 6, "nine": 9, "year": 12}
+
+
+def _derive_cumulative_quarters(ordered: list[dict]) -> None:
+    """Квартальные колонки «нарастающим итогом» для накопленных периодов.
+
+    Компании с полугодовой и годовой отчетностью (ЛУКОЙЛ) публикуют только
+    накопленные периоды («за 6 месяцев», «за год») — чистого квартала в
+    файле нет и досчитать его нельзя без соседних колонок того же года
+    («6 мес − 3 мес»). Такой отчет — это отчет за 2-й/3-й/4-й квартал:
+    показываем накопленную колонку и в разделе «Кварталы» — производной
+    колонкой с пометкой months (длина потока), по которой мультипликаторы
+    приводятся к году. Чистый квартал на ту же дату (из отчета,
+    «год − 9 месяцев», лестницы накоплений) главнее — под него накопленная
+    колонка не создается.
+
+    Колонка создается на чтении (company_financials) и в кэш загрузок не
+    пишется — загруженные таблицы от этого не меняются.
+    """
+    real_quarter_ends = {
+        str(column.get("end") or "")
+        for column in ordered if column.get("kind") == "quarter"
+    }
+    created: list[dict] = []
+    for column in ordered:
+        kind = str(column.get("kind") or "")
+        months = _CUMULATIVE_QUARTER_MONTHS.get(kind)
+        if not months or not (column.get("values") or {}):
+            continue
+        end = str(column.get("end") or "")
+        if not end or end in real_quarter_ends:
+            continue
+        year = column.get("year")
+        quarter = months // 3
+        source_label = str(column.get("label") or "")
+        source_full = str(column.get("full_label") or source_label)
+        created.append({
+            "key": f"{end}:quarter",
+            "label": f"{year}Q{quarter}",
+            "full_label": (
+                f"{source_full} · нарастающим итогом ({months} мес.)"
+            ),
+            "kind": "quarter",
+            "year": year,
+            "quarter": quarter,
+            "end": end,
+            "sort": int(end.replace("-", "")),
+            "months": months,
+            "cumulative": True,
+            "derived_from": source_label,
+            # Потоки и баланс накопленного периода — те же значения, что у
+            # исходной колонки (выручка за 6 месяцев и есть выручка 2
+            # квартала нарастающим итогом); рентабельности уже посчитаны
+            # по исходному типу периода с тем же фактором приведения.
+            "values": {
+                key: dict(cell)
+                for key, cell in (column.get("values") or {}).items()
+            },
+        })
+
+    if created:
+        ordered.extend(created)
+        ordered.sort(key=lambda column: (
+            int(column.get("sort") or 0), str(column.get("kind") or ""),
+        ), reverse=True)
+
+
+def _derive_column(values: dict, kind: str = "",
+                   months: object = None) -> None:
+    """Производные показатели — только если есть исходные данные.
+
+    months — накопленная длина потока в месяцах (см. _annual_factor):
+    годовые рентабельности накопленного квартала считаются по нему.
+    """
     revenue = values.get("revenue")
     operating = values.get("operating_profit")
     amortization = values.get("amortization")
@@ -4035,7 +4121,7 @@ def _derive_column(values: dict, kind: str = "") -> None:
             values["net_operating_income"] = noi
     assets = values.get("total_assets")
     equity = values.get("equity")
-    factor = _annual_factor(kind)
+    factor = _annual_factor(kind, months)
     loan_book = values.get("loan_portfolio")
     derived_bank = (
         # ROE/ROA/NIM — поток к запасу: годовые (фактор по типу периода).
@@ -4071,7 +4157,8 @@ def _derive_column(values: dict, kind: str = "") -> None:
 
 
 def _finalize_column(column: dict) -> dict:
-    _derive_column(column["values"], str(column.get("kind") or ""))
+    _derive_column(column["values"], str(column.get("kind") or ""),
+                   column.get("months"))
     column["values"] = {
         key: {"v": value["v"], "u": value["u"]}
         for key, value in column["values"].items()
@@ -5041,6 +5128,11 @@ def company_financials(ticker: str) -> Optional[dict]:
     # накопленных колонок того же года, если строк за отдельный квартал
     # в отчетах не было.
     _derive_quarter_flows(ordered)
+
+    # Накопленные периоды (полугодие, 9 месяцев, год) — как квартальные
+    # позиции «нарастающим итогом»: у ЛУКОЙЛа квартальных колонок в файлах
+    # нет, а отчет за 6 месяцев — это отчет за 2 квартал.
+    _derive_cumulative_quarters(ordered)
 
     # Натуральные показатели энергетики (мощность, выработка, КИУМ…) —
     # из справочника годовых значений: существующие годовые колонки
