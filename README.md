@@ -93,3 +93,53 @@ python -m backend.main          # или: uvicorn backend.main:app --reload
 ```
 
 Откройте http://localhost:8000
+
+## Автозапуск при входе в систему
+
+Сервер можно запускать автоматически при входе в Windows — фоном, без окон и без IDEA.
+Один раз выполните из корня проекта:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\install_autostart.ps1
+```
+
+Скрипт создаёт задачу планировщика `FinanceBackend` (триггер — вход текущего пользователя).
+Сервер стартует скрыто и сразу готов на http://127.0.0.1:8000 — процесс в диспетчере задач
+называется `finance-new.exe`, логи пишутся в `logs/backend.log`.
+
+### Повседневные команды
+
+| Действие | Как |
+|----------|-----|
+| Остановить сервер | `scripts\stop_backend.bat` (или двойной клик в Проводнике) |
+| Запустить с видимой консолью | `scripts\start_backend.bat` (остановка: Ctrl+C или закрыть окно) |
+| Запустить фоном, как при автозапуске | `Start-ScheduledTask FinanceBackend` |
+| Смотреть логи фонового процесса | `tail -f logs/backend.log` (Git Bash) или `Get-Content logs\backend.log -Wait -Tail 20` (PowerShell) |
+
+### Разработка фичи
+
+Процесс читает код один раз при старте (reload-режим не используется), поэтому после
+правок кода или `git merge master` сервер нужно перезапустить. База SQLite вне git —
+данные не теряются. Удобный цикл:
+
+```bash
+scripts\stop_backend.bat    # остановить фоновый
+scripts\start_backend.bat   # разрабатывать с видимой консолью
+# ...работа над фичей...
+scripts\stop_backend.bat    # или Ctrl+C в консоли
+Start-ScheduledTask FinanceBackend   # вернуть фоновый режим
+```
+
+### Отключение автозапуска
+
+```powershell
+Disable-ScheduledTask -TaskName FinanceBackend     # выключить временно
+Enable-ScheduledTask  -TaskName FinanceBackend     # включить обратно
+Unregister-ScheduledTask -TaskName FinanceBackend  # удалить совсем
+```
+
+Задача запускает копию базового интерпретатора `…\Python312\finance-new.exe`
+(создаётся скриптом автоматически; чтобы убрать — удалите этот файл и задачу).
+После обновления Python или пересоздания venv выполните `install_autostart.ps1`
+заново — он пересоздаст копию по пути из `venv/pyvenv.cfg`.
+
