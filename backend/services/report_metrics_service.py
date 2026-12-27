@@ -349,6 +349,10 @@ _DEBT_TOTAL_PATTERNS = (
 _DEBT_PART_PATTERNS = (
     r"^долгосрочн\w* (?:кредит\w*|займ\w*|заемн\w*)",
     r"^краткосрочн\w* (?:кредит\w*|займ\w*|заемн\w*)",
+    # Текущая часть долгосрочных заемных средств — тоже долг (НОВАТЭК
+    # 6м2026: smart-lab показывает 268,2 млрд = 215,0 долгосрочные +
+    # 53,1 текущая часть).
+    r"^текущая часть",
 )
 _DEBT_PART_PRIORITY = len(_DEBT_TOTAL_PATTERNS)
 
@@ -365,10 +369,15 @@ METRICS = (
     MetricDef(
         "revenue", "Выручка", UNIT_MONEY, GROUP_INCOME, "income",
         patterns=(
+            # Итог секции выручки главнее слагаемых (НОВАТЭК 6м2026:
+            # «Итого выручка от реализации» 836,3 млрд — smart-lab берет
+            # ее, а не «углеводороды» 816,6).
+            r"^итого выручка",
             r"^выручка от реализации",
             r"^выручка$",
             r"\bвыручка\b",
             r"^revenue\b",
+            r"^total revenue",
         ),
         core=True,
     ),
@@ -543,6 +552,10 @@ METRICS = (
     MetricDef(
         "equity", "Капитал", UNIT_MONEY, GROUP_BALANCE, "balance",
         patterns=(
+            # Капитал, относящийся к акционерам, главнее «Итого капитала»
+            # с долей миноритариев (НОВАТЭК 6м2026: «Чистые активы»
+            # smart-lab — 2 907 млрд, а не 2 922).
+            r"^капитал\w* относящ\w* к акционер",
             r"^итого капитал$",
             r"^итого капитал",
             r"^total equity$",
@@ -1716,6 +1729,25 @@ RAW_ONLY_METRICS = (
 # недостающие периоды — отдельными колонками (финансовые строки в них
 # прочерк).
 ENERGY_REFERENCE_VALUES = {
+    "NVTK": {  # Новатэк — smart-lab.ru/q/NVTK/f/q/MSFO/, снято 2026-12-27.
+        # CAPEX и FCF НОВАТЭК раскрывает только в пресс-релизе: ОДДС
+        # промежуточной отчетности агрегирован («инвестиционная
+        # деятельность» нетто = 43,9 млрд за 1п 2026 — это не CAPEX).
+        # Периоды — по колонкам smart-lab: «2026Q2»/«2026 1п» — отчет
+        # за 1п 2026 (24.07.2026), «2025Q4» — отчет за 2025 (11.02.2026).
+        # EBITDA из пресс-релиза (430,4 млрд за 1п 2026 — с долей
+        # совместных предприятий) в справочник не заведена: она
+        # противоречила бы выведенным из отчета рентаб. EBITDA и
+        # Долг/EBITDA, которые остаются честными (ОП + амортизация).
+        "capex": {
+            "2026-06-30:quarter": 91.7, "2026-06-30:half": 91.7,
+            "2025-12-31:quarter": 73.7,
+        },
+        "fcf": {
+            "2026-06-30:quarter": 80.5, "2026-06-30:half": 80.5,
+            "2025-12-31:quarter": 233.9,
+        },
+    },
     "IRAO": {  # Интер РАО — smart-lab.ru/q/IRAO/f/y/ и /q/IRAO/f/q/MSFO/
         "installed_capacity": {
             "2020-12-31:year": 31.1, "2021-12-31:year": 30.7,
@@ -4748,7 +4780,11 @@ def _same_unit_cell(cell: Optional[dict], target: float) -> bool:
 # деятельность, если отчет ее выделяет — ЛУКОЙЛ 1225), а не прибыль за
 # период; от нее же считаются чистые рентабельности. Кэши колонок
 # пересобираются из tables_json при первом чтении.
-PARSER_VERSION = 9
+# Потоковые (накопленные) виды периодов: их сравнительные колонки
+# прошлого периода в колонки документа не идут (см. build_columns).
+_FLOW_KINDS = frozenset({"quarter", "half", "nine"})
+
+PARSER_VERSION = 10
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
@@ -4860,12 +4896,32 @@ def build_columns(tables: list[dict]) -> list[dict]:
             for column in targets:
                 _collect_metrics(rows, index, "balance", scale, column["values"])
 
+    # Сравнительные колонки прошлого периода того же типа («За шесть
+    # месяцев, закончившихся 2025» в отчете за 1п 2026) свою колонку не
+    # создают: в таблице компании у отчета одна колонка своего периода,
+    # как на smart-lab (НОВАТЭК 6м2026: поля «за 2025 год 2 квартал»
+    # показывать не нужно). Балансовое сравнительное «На 31 декабря 2025»
+    # (kind «year») остается — это баланс на начало периода.
+    newest_flow: dict[str, int] = {}
+    for column in periods.values():
+        kind = str(column.get("kind") or "")
+        if kind in _FLOW_KINDS:
+            newest_flow[kind] = max(
+                newest_flow.get(kind, 0), int(column.get("sort") or 0),
+            )
+    comparatives = {
+        key for key, column in periods.items()
+        if str(column.get("kind") or "") in _FLOW_KINDS
+        and int(column.get("sort") or 0)
+        < newest_flow[str(column.get("kind") or "")]
+    }
+
     return [
         _finalize_column(periods[key])
         for key in sorted(periods, key=lambda item: (
             periods[item]["sort"], periods[item]["kind"],
         ))
-        if periods[key]["values"]
+        if periods[key]["values"] and key not in comparatives
     ]
 
 
@@ -4957,10 +5013,14 @@ def _columns_for_document(row: ReportDocument) -> list[dict]:
     распознанные таблицы (tables_json) хранятся целиком — PDF не нужен.
     Сохраненный columns_json остается запасным для загрузок без таблиц.
 
-    Периоды, которые пересборка не создала (сравнительные колонки 2025
-    в старых загрузках — текущий build_columns их не делает), возвращаются
-    из сохраненных колонок: обновление кода не должно убирать данные,
-    которые пользователь уже видел. Артефакты ТЕКУЩЕГО года (склеенные
+    Периоды, которые пересборка не создала (годовые колонки прошлых лет в
+    старых загрузках), возвращаются из сохраненных колонок: обновление
+    кода не должно убирать данные, которые пользователь уже видел.
+    Исключение — сравнительные колонки потоковых периодов прошлого
+    («за шесть месяцев 2025» в отчете за 1п 2026, НОВАТЭК 6м2026):
+    пересборка их больше не делает, и из старого кэша они тоже не
+    переносятся — иначе при чтении вернулась бы колонка, которую
+    убрали по правилу build_columns. Артефакты ТЕКУЩЕГО года (склеенные
     OCR-шапки, прежние ошибки типа периода) не воскрешаются: пересборка
     дает правильные колонки тех же дат из тех же таблиц.
     """
@@ -4973,9 +5033,22 @@ def _columns_for_document(row: ReportDocument) -> list[dict]:
         rebuilt = build_columns(tables)
         if rebuilt:
             years = {int(column.get("year") or 0) for column in rebuilt}
+            flow_newest: dict[str, int] = {}
+            for column in rebuilt:
+                kind = str(column.get("kind") or "")
+                if kind in _FLOW_KINDS:
+                    flow_newest[kind] = max(
+                        flow_newest.get(kind, 0),
+                        int(column.get("sort") or 0),
+                    )
             extras = [
                 column for column in stored
                 if int(column.get("year") or 0) not in years
+                and not (
+                    str(column.get("kind") or "") in _FLOW_KINDS
+                    and int(column.get("sort") or 0)
+                    < flow_newest.get(str(column.get("kind") or ""), 0)
+                )
             ]
             return rebuilt + extras
     return stored

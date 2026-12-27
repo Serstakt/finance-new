@@ -1284,6 +1284,30 @@ def _scan_pages(pages: list[list[Line]]) -> list[int]:
     return [i + 1 for i, lines in enumerate(pages) if not lines]
 
 
+# Страница с вырожденным текстовым слоем: строк мало, и цифр в них
+# немного. Настоящая страница с таблицей держит десятки строк и сотни
+# цифр; «вырожденная» — это скан, у которого текстовым слоем остался
+# только колонтитул («ПАО «НОВАТЭК»» над таблицей-картинкой) или шапка
+# отчета, либо страница с битой кодировкой шрифта, из которой таблица
+# не собирается. Такой слой таблицу не даст — страницу нужно распознать
+# OCR, как и полностью пустую.
+_PAGE_SUSPECT_LINES = 6
+_PAGE_SUSPECT_DIGITS = 24
+
+
+def _page_needs_ocr(lines: list[Line]) -> bool:
+    """Пустая или почти пустая страница: контент лежит картинкой."""
+    if not lines:
+        return True
+    if len(lines) > _PAGE_SUSPECT_LINES:
+        return False
+    digits = sum(
+        sum(ch.isdigit() for ch in token.text)
+        for line in lines for token in line.tokens
+    )
+    return digits < _PAGE_SUSPECT_DIGITS
+
+
 def _toc_entries(pages: list[list[Line]]) -> dict[int, str]:
     """Страница -> название раздела по оглавлению (если оно есть в PDF)."""
     for lines in pages[:8]:
@@ -1584,6 +1608,17 @@ def _token_digits(token: Token) -> int:
     return sum(ch.isdigit() for ch in token.text) if _ocr_numeric(token.text) else 0
 
 
+def _token_has_group_sep(text: str) -> bool:
+    """В числовом токене есть разделитель разрядов («793'299», «15 081,1»).
+
+    НОВАТЭК и другие эмитенты пишут числа с апострофом-разделителем, а OCR
+    принимает его то за единицу («793'299» → «7931299» — на одну цифру
+    больше), то вовсе теряет («337'925» → «337925»). Чтение, где
+    разделитель уцелел, — свидетельство, что движок видел ячейку целиком.
+    """
+    return bool(re.search(r"['’´`]\s*\d|\d[\s\u00a0]\d", text))
+
+
 def _token_covers(outer: Token, inner: Token) -> bool:
     """Диапазон x одного токена содержит диапазон другого."""
     return outer.x0 <= inner.x0 + 1.0 and outer.x1 >= inner.x1 - 1.0
@@ -1599,7 +1634,13 @@ def _merge_ocr_lines(base: list[Line], alt: list[Line]) -> list[Line]:
 
       * чьих мест в базе нет вовсе (ячейка пропущена);
       * которые накрывают токен базы с бо́льшим числом цифр (в базе
-        число оборвано).
+        число оборвано);
+      * с разделителем разрядов там, где в базе токен без разделителей
+        и с другим числом цифр (НОВАТЭК 6м2026: «793'299» в одном чтении
+        и «7931299» во втором — апостроф принят за единицу, и у
+        искажённого чтения цифр формально больше; «больше цифр» тут
+        верит именно испорченному варианту, поэтому при разногласии
+        чтение с разделителем перевешивает).
 
     Токены, пересекающие в базе две и больше ячеек, не переносим — это
     склейка соседних колонок. Не-числа и строки без пары по Y не
@@ -1631,10 +1672,26 @@ def _merge_ocr_lines(base: list[Line], alt: list[Line]) -> list[Line]:
             if len(overlapped) != 1:
                 continue
             host_token = overlapped[0]
-            if (
+            host_digits = _token_digits(host_token)
+            alt_digits = _token_digits(token)
+            if host_digits == alt_digits:
+                continue
+            host_sep = _token_has_group_sep(host_token.text)
+            alt_sep = _token_has_group_sep(token.text)
+            if host_sep and not alt_sep:
+                # «Лишняя» цифра alt — фантом от апострофа-разделителя,
+                # база с разделителем вернее.
+                continue
+            replaces = (
                 _token_covers(token, host_token)
-                and _token_digits(token) > _token_digits(host_token)
-            ):
+                and (alt_digits > host_digits or (alt_sep and not host_sep))
+            ) or (
+                # Токен базы чуть шире (край ячейки дочитан иначе), но
+                # только у alt есть настоящий разделитель разрядов.
+                _token_covers(host_token, token)
+                and alt_sep and not host_sep
+            )
+            if replaces:
                 host.tokens[host.tokens.index(host_token)] = token
                 host.tokens.sort(key=lambda item: item.x0)
     return merged
@@ -1660,16 +1717,19 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
         pages = [_page_lines(page) for page in document]
         page_count = document.page_count
 
-        # Страницы-сканы (нет текстового слоя) пробуем распознать OCR.
+        # Страницы-сканы (нет текстового слоя или он вырожденный — только
+        # колонтитул над таблицей-картинкой) пробуем распознать OCR.
         # Ошибка OCR не должна ломать загрузку: остаётся текстовый слой
         # и пояснение, что для сканов нужен OCR.
-        blank_pages = [idx for idx, lines in enumerate(pages) if not lines]
+        ocr_candidates = [
+            idx for idx, lines in enumerate(pages) if _page_needs_ocr(lines)
+        ]
         ocr_pages: set[int] = set()
         ocr_error = ""
-        if blank_pages and _ocr_supported():
+        if ocr_candidates and _ocr_supported():
             try:
                 recognized = _run_windows_ocr(
-                    document, blank_pages[:_OCR_MAX_PAGES],
+                    document, ocr_candidates[:_OCR_MAX_PAGES],
                 )
             except Exception as exc:  # noqa: BLE001 — OCR не критичен
                 recognized = {}
@@ -1836,7 +1896,7 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
                 "Windows — проверяйте числа по исходному PDF."
             ),
         })
-        if len(blank_pages) > _OCR_MAX_PAGES:
+        if len(ocr_candidates) > _OCR_MAX_PAGES:
             notes.insert(1, {
                 "title": "OCR обработал не все страницы",
                 "reason": (
@@ -2016,6 +2076,28 @@ def _document_to_dict(row: ReportDocument) -> dict:
     }
 
 
+# Информационные заметки о самом OCR: когда таблиц не нашлось вовсе,
+# в ошибку загрузки идёт причина по таблицам, а не эта справка —
+# «проверяйте числа по исходному PDF» не объясняет, что не распозналось.
+_OCR_NOTE_TITLES = frozenset((
+    "Распознавание OCR",
+    "OCR обработал не все страницы",
+))
+
+
+def _primary_reason(notes: list[dict]) -> str:
+    """Причина неудачи разбора для ошибки загрузки: заметка о конкретной
+    таблице информативнее справки об OCR (НОВАТЭК 6м2026: «Страницы-сканы
+    (стр. 1, 2, 3) распознаны…» маскировала, какая форма не распознана)."""
+    informative = next(
+        (note for note in notes if note.get("title") not in _OCR_NOTE_TITLES),
+        None,
+    )
+    if informative and informative.get("reason"):
+        return informative["reason"]
+    return notes[0]["reason"] if notes else "таблицы отчётности не найдены"
+
+
 def ingest_upload(filename: str, data: bytes,
                   ticker: str | None = None) -> dict:
     """Разбирает загруженный PDF/ZIP/7z, сохраняет таблицы в БД и отдаёт запись.
@@ -2050,8 +2132,7 @@ def ingest_upload(filename: str, data: bytes,
         columns.extend(report_metrics_service.build_columns(parsed["tables"]))
 
     if not tables:
-        reason = notes[0]["reason"] if notes else "таблицы отчётности не найдены"
-        raise ValueError(f"Таблицы не распознаны: {reason}")
+        raise ValueError(f"Таблицы не распознаны: {_primary_reason(notes)}")
 
     # ZIP может содержать несколько PDF; один и тот же период (например,
     # год из годового отчёта и из баланса промежуточного) должен остаться

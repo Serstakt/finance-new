@@ -143,9 +143,9 @@ tables = [
 
 columns = svc.build_columns(tables)
 by_label = {column["label"]: column for column in columns}
-check([column["label"] for column in columns] ==
-      ["2025 1п", "2025", "2026 1п"],
-      "колонки: сравнительное полугодие 2025, балансовый 2025 и текущее 1п 2026")
+check([column["label"] for column in columns] == ["2025", "2026 1п"],
+      "колонки: балансовый 2025 и текущее 1п 2026 — сравнительное "
+      "полугодие 2025 своей колонки не создает (НОВАТЭК 6м2026)")
 
 h1 = by_label["2026 1п"]["values"]
 check(h1["revenue"] == {"v": 2059.279, "u": "bn"},
@@ -175,13 +175,9 @@ check(h1["ebitda_margin"] == {"v": 39.5936, "u": "pct"},
 check(h1["debt_ebitda"] == {"v": 0.3909, "u": "x"},
       "долг / EBITDA посчитан")
 
-h1_2025 = by_label["2025 1п"]["values"]
-check(h1_2025.get("revenue") == {"v": 1907.603, "u": "bn"},
-      "сравнительная колонка полугодия 2025 заполнена")
-check(h1_2025.get("eps") == {"v": 456.47, "u": "share"},
-      "сравнительная колонка: EPS 1п 2025 из своей колонки")
-check("total_assets" not in h1_2025,
-      "в балансе нет 30 июня 2025 — активы не выдумываются")
+check("2025 1п" not in by_label,
+      "сравнительная колонка полугодия 2025 не создается — как на "
+      "smart-lab, у отчета одна колонка своего периода")
 
 year_2025 = by_label["2025"]["values"]
 check(year_2025.get("total_assets") == {"v": 5474.421, "u": "bn"},
@@ -308,8 +304,9 @@ bank_tables = [
 bank_columns = svc.build_columns(bank_tables)
 bank_by_label = {column["label"]: column for column in bank_columns}
 check([column["label"] for column in bank_columns] ==
-      ["2025 9м", "2025Q3", "2025", "2026 9м", "2026Q3"],
-      "банк: кварталы, 9 месяцев и балансовый год — включая сравнительные 2025")
+      ["2025", "2026 9м", "2026Q3"],
+      "банк: кварталы, 9 месяцев и балансовый год — сравнительные "
+      "потоковые 2025 колонок не создают")
 
 nine = bank_by_label["2026 9м"]["values"]
 check(nine.get("net_interest_income") == {"v": 194.091, "u": "bn"},
@@ -341,11 +338,14 @@ check(nine.get("nim") == {"v": 5.7375, "u": "pct"},
 check(nine.get("cir") == {"v": 44.3403, "u": "pct"},
       "CIR = операционные расходы / чистый операционный доход")
 
-nine_2025 = bank_by_label["2025 9м"]["values"]
-check(nine_2025.get("net_interest_income") == {"v": 120.806, "u": "bn"},
-      "сравнительная колонка 9м 2025 заполнена")
-check(nine_2025.get("equity") is None,
-      "баланс на 31.12 не приклеивается к колонке 9м 2025")
+nine_2025 = next(
+    (c["values"] for c in bank_columns if c.get("year") == 2025
+     and c.get("kind") == "nine"),
+    None,
+)
+check(nine_2025 is None,
+      "сравнительная колонка 9м 2025 не создается — сравнительные "
+      "потоковые периоды прошлых лет в колонки документа не идут")
 
 year_2025 = bank_by_label["2025"]["values"]
 check(year_2025.get("total_assets") == {"v": 4520.011, "u": "bn"},
@@ -401,11 +401,12 @@ check(sber_q1.get("net_operating_income") == {"v": 1134.1, "u": "bn"},
       "Сбер: ЧОД = опер. доходы + резервы (небанковская уже внутри доходов)")
 check(sber_q1.get("cir") == {"v": 26.7613, "u": "pct"},
       "Сбер: CIR = операционные расходы / ЧОД")
-check([column["label"] for column in sber_cols] == ["2025Q1", "2026Q1"],
-      "Сбер: текущий квартал 2026 и сравнительный 1кв 2025")
-check(sber_values.get("2025Q1", {}).get("net_fee_income") ==
-      {"v": 203.2, "u": "bn"},
-      "Сбер: сравнительная колонка комиссионных")
+check([column["label"] for column in sber_cols] == ["2026Q1"],
+      "Сбер: только текущий квартал 2026 — сравнительный 1кв 2025 "
+      "колонку не создает")
+check("2025Q1" not in sber_values,
+      "Сбер: сравнительной колонки 2025 нет — значения ее колонки "
+      "не переносятся в текущий период")
 
 # =============================================================================
 # 4в. ОПиУ Т-Банка (финтех-формат): нет строк ЧПД и комиссионных — ЧПД
@@ -728,11 +729,11 @@ ocf_nine = (ocf_nine_2026.get("values") or {}).get("operating_cash_flow")
 check(ocf_nine == {"v": -350.5619, "u": "bn"},
       "Мосбиржа: операционный денежный поток — итоговая строка, не «до изменений»")
 ocf_nine_2025 = next(
-    (c for c in ocf_cols if c.get("year") == 2025), {},
+    (c for c in ocf_cols if c.get("year") == 2025), None,
 )
-check((ocf_nine_2025.get("values") or {}).get("operating_cash_flow") ==
-      {"v": 852.0668, "u": "bn"},
-      "Мосбиржа: сравнительная колонка 9м 2025 — свой итог ОДДС")
+check(ocf_nine_2025 is None,
+      "Мосбиржа: сравнительная колонка 9м 2025 не создается — "
+      "сравнительные потоковые периоды колонок не дают")
 
 # ОПиУ Мосбиржи: ЧПД выводится как «Процентные доходы…» + «Прочие
 # процентные доходы» − «Процентные расходы»; выручка = «Операционные
@@ -789,16 +790,10 @@ check(moex_q3.get("net_profit_shareholders") == {"v": 20.7999, "u": "bn"},
 check("roe" not in moex_q3,
       "Мосбиржа: ROE не считается без колонки капитала в том же периоде")
 
-# Сравнительный квартал 2025 — та же таблица, свои значения в своей колонке.
-moex_q3_2025 = next(
-    (c["values"] for c in moex_cols if c.get("label") == "2025Q3"), {},
-)
-check(moex_q3_2025.get("net_interest_income") == {"v": 12.6992, "u": "bn"},
-      "Мосбиржа: сравнительный 3кв 2025 — ЧПД из своей колонки")
-check(moex_q3_2025.get("revenue") == {"v": 33.5424, "u": "bn"},
-      "Мосбиржа: сравнительный 3кв 2025 — выручка")
-check(moex_q3_2025.get("operating_expenses") == {"v": 11.325, "u": "bn"},
-      "Мосбиржа: сравнительный 3кв 2025 — опер. расходы")
+# Сравнительный квартал 2025 — колонки больше не создает: у отчета
+# одна колонка своего периода (правило НОВАТЭК 6м2026).
+check(not any(c.get("label") == "2025Q3" for c in moex_cols),
+      "Мосбиржа: сравнительный 3кв 2025 колонку не создает")
 
 # ОФП Мосбиржи (МСФО): строки «Чистые активы» в балансе нет — выводим из
 # тождества баланса как итог капитала (278,1 млрд ₽ — как ЧА на smart-lab);
@@ -1230,12 +1225,10 @@ check(compressed_q1.get("cor") == {"v": 7.1231, "u": "pct"},
 check(compressed_q1.get("net_profit_total") == {"v": 25.0, "u": "bn"}
       and compressed_q1.get("net_profit_shareholders") == {"v": 24.0, "u": "bn"},
       "сжатая КФО: строки со своими статьями не приписываются заголовкам секций")
-# Сравнительный 1кв 2025: EPS-секция разбирается и в колонке прошлого года.
-compressed_q1_2025 = next(
-    (c["values"] for c in compressed_cols if c.get("label") == "2025Q1"), {},
-)
-check(compressed_q1_2025.get("eps") == {"v": 0.56, "u": "share"},
-      "сжатая КФО: EPS сравнительной колонки 2025 из строки-единиц")
+# Сравнительный 1кв 2025 колонки больше не создает (правило НОВАТЭК
+# 6м2026): у отчета одна колонка своего периода.
+check(not any(c.get("label") == "2025Q1" for c in compressed_cols),
+      "сжатая КФО: сравнительный 1кв 2025 колонку не создает")
 
 # =============================================================================
 # Годовое (аудиторское) ОПиУ Т-Банка: блок операционных расходов одной
@@ -1466,15 +1459,13 @@ irao_review_cols = svc.build_columns([
 ])
 irao_review_by_key = {c["key"]: c["values"] for c in irao_review_cols}
 irao_q3_2025 = irao_review_by_key.get("2025-09-30:quarter") or {}
-irao_q3_2024 = irao_review_by_key.get("2024-09-30:quarter") or {}
 irao_9m_2025 = irao_review_by_key.get("2025-09-30:nine") or {}
-check("2025-09-30:quarter" in irao_review_by_key
-      and "2024-09-30:quarter" in irao_review_by_key,
+check("2025-09-30:quarter" in irao_review_by_key,
       "IRAO 3Q2025: шапка ОПиУ без года восстановлена по датам ОДДС")
 check(irao_q3_2025.get("revenue") == {"v": 424.132, "u": "bn"},
       "IRAO 3Q2025: первая колонка вида — текущий год (2025)")
-check(irao_q3_2024.get("revenue") == {"v": 362.375, "u": "bn"},
-      "IRAO 3Q2025: вторая колонка вида — сравнительный 2024 год")
+check("2024-09-30:quarter" not in irao_review_by_key,
+      "IRAO 3Q2025: сравнительный 3кв 2024 колонку не создает")
 check(irao_q3_2025.get("net_profit") == {"v": 30.844, "u": "bn"},
       "IRAO 3Q2025: «Прибыль за период» — чистая прибыль квартала")
 check(irao_q3_2025.get("interest_expense") == {"v": 3.554, "u": "bn"},
@@ -1724,9 +1715,9 @@ gazp_balance = {
     ],
 }
 gazp_cols = svc.build_columns([gazp_income, gazp_balance])
-check([c["label"] for c in gazp_cols] == ["2025 1п", "2025Q2", "2026 1п", "2026Q2"],
-      "GAZP: из перемешанных шапок — сравнительные 1п и Q2 2025 рядом со "
-      "своими колонками 2026")
+check([c["label"] for c in gazp_cols] == ["2026 1п", "2026Q2"],
+      "GAZP: из перемешанных шапок — только свои колонки 2026, "
+      "сравнительные 1п и Q2 2025 колонок не создают")
 gazp_q2_values = next(
     (c["values"] for c in gazp_cols if c.get("label") == "2026Q2"), {},
 )
@@ -1734,18 +1725,9 @@ gazp_half_values = next(
     (c["values"] for c in gazp_cols
      if c.get("kind") == "half" and c.get("year") == 2026), {},
 )
-gazp_q2_2025_values = next(
-    (c["values"] for c in gazp_cols
-     if c.get("kind") == "quarter" and c.get("year") == 2025), {},
-)
-check(gazp_q2_2025_values.get("revenue") == {"v": 2001.001, "u": "bn"},
-      "GAZP: сравнительный Q2 2025 опознан по соседней колонке «За три»")
-gazp_half_2025_values = next(
-    (c["values"] for c in gazp_cols
-     if c.get("kind") == "half" and c.get("year") == 2025), {},
-)
-check(gazp_half_2025_values.get("revenue") == {"v": 4989.693, "u": "bn"},
-      "GAZP: сравнительное полугодие 2025 собрано из таблиц")
+check(not any(
+    c.get("year") == 2025 for c in gazp_cols
+), "GAZP: сравнительные колонки 2025 не создаются")
 check(gazp_q2_values.get("revenue") == {"v": 2502.7772, "u": "bn"},
       "GAZP: выручка Q2 в млрд ₽ (запятая, потерянная OCR, восстановлена)")
 check(gazp_q2_values.get("operating_profit") == {"v": 585.206, "u": "bn"},
@@ -1757,30 +1739,33 @@ check(gazp_half_values.get("total_assets") == {"v": 35987.222, "u": "bn"},
       "GAZP: баланс 30 июня приклеен к колонке 1п")
 
 # Объединение: артефакт текущего года (склеенная «2026») не воскрешается,
-# а устаревший кэш сравнительной 2025 перекрывается пересборкой — она сама
-# собирает сравнительные колонки из tables_json (правило extras не менялось:
-# период года, которого в пересборке нет вовсе, по-прежнему переносится).
+# старый кэш сравнительного полугодия 2025 не переносится (правило
+# НОВАТЭК 6м2026: колонок сравнительных потоковых периодов быть не
+# должно), а период года, которого в пересборке нет вовсе, переносится
+# как раньше — правило extras для годовых колонок не менялось.
 artifact_row = SimpleNamespace(
     tables_json=json.dumps([gazp_income, gazp_balance]),
     columns_json=json.dumps([
         {"key": "2026-12-31:year", "label": "2026", "kind": "year",
          "year": 2026, "quarter": None, "end": "2026-12-31", "sort": 20261231,
          "values": {"revenue": {"v": 999.0, "u": "bn"}}},
-        {"key": "2025-12-31:year", "label": "2025", "kind": "year",
-         "year": 2025, "quarter": None, "end": "2025-12-31", "sort": 20251231,
+        {"key": "2025-06-30:half", "label": "2025 1п", "kind": "half",
+         "year": 2025, "quarter": None, "end": "2025-06-30", "sort": 20250630,
          "values": {"revenue": {"v": 4989.693, "u": "bn"}}},
+        {"key": "2024-12-31:year", "label": "2024", "kind": "year",
+         "year": 2024, "quarter": None, "end": "2024-12-31", "sort": 20241231,
+         "values": {"total_assets": {"v": 3123.0, "u": "bn"}}},
     ]),
 )
 gazp_merged = svc._columns_for_document(artifact_row)
 check("2026-12-31:year" not in [c["key"] for c in gazp_merged],
       "GAZP: склеенная колонка «2026» пересобирается, а не переносится")
-check("2025-12-31:year" not in [c["key"] for c in gazp_merged],
-      "GAZP: устаревший кэш сравнительной «2025» перекрыт пересборкой")
+check("2025-06-30:half" not in [c["key"] for c in gazp_merged],
+      "GAZP: старый кэш сравнительного полугодия 2025 не переносится")
 check(any(
-    c["key"] == "2025-06-30:half"
-    and c["values"].get("revenue") == {"v": 4989.693, "u": "bn"}
+    c["key"] == "2024-12-31:year"
     for c in gazp_merged
-), "GAZP: сравнительные 2025 взяты из таблиц, а не из устаревшего кэша")
+), "GAZP: годовой период, которого в пересборке нет, переносится из кэша")
 
 # Подгруппы энергетики: тикер вне банков/бирж попадает в свою подгруппу,
 # тикерный сектор главнее содержимого колонок.
@@ -1873,8 +1858,10 @@ raw_values = next(
 check(raw_values.get("revenue") == {"v": 523325.0, "u": "raw"},
       "IRAO 3м: при несовпадении статьи масштаб остается «как в отчёте»")
 
-# Пересборка колонок из tables_json не теряет сохраненные сравнительные
-# периоды (текущий build_columns их не создает — старые загрузки хранят).
+# Пересборка колонок из tables_json: сохраненные сравнительные потоковые
+# периоды («2025Q1» в старых загрузках) больше не переносятся — колонок
+# сравнительных периодов быть не должно (НОВАТЭК 6м2026), а своя колонка
+# пересобирается актуальной логикой.
 fake_row = SimpleNamespace(
     tables_json=json.dumps([irao_q1_income, irao_q1_cashflow]),
     columns_json=json.dumps([
@@ -1887,13 +1874,11 @@ fake_row = SimpleNamespace(
     ]),
 )
 rebuilt = svc._columns_for_document(fake_row)
-check([c["key"] for c in rebuilt]
-      == ["2026-03-31:quarter", "2025-03-31:quarter"],
-      "пересборка из tables_json добавляет значения и сохраняет периоды")
+check([c["key"] for c in rebuilt] == ["2026-03-31:quarter"],
+      "пересборка из tables_json: своя колонка актуальной логикой, "
+      "сравнительный период из старого кэша не переносится")
 check(rebuilt[0]["values"].get("ebitda", {}).get("v") == 52.266,
       "пересобранная колонка посчитана актуальной логикой (EBITDA есть)")
-check(rebuilt[1]["values"] == {"revenue": {"v": 441.258, "u": "bn"}},
-      "сохраненная сравнительная колонка перенесена без изменений")
 
 # =============================================================================
 # Долг без строки «Итого»: части (долго- + краткосрочные кредиты/займы)
@@ -2179,8 +2164,9 @@ try:
     check(first is not None and any(
         c.get("key") == "2026-09-30:quarter" for c in first["columns"]
     ), "чтение компании при устаревшей версии пересобирает колонки из таблиц")
-    check(any(c.get("key") == "2025-09-30:quarter" for c in first["columns"]),
-          "сравнительная колонка прежнего кэша сохраняется при пересборке")
+    check(all(c.get("key") != "2025-09-30:quarter"
+              for c in first["columns"]),
+          "сравнительная колонка прежнего кэша при пересборке не возвращается")
     with rs.get_session() as db:
         cached = db.query(rs.ReportDocument).filter(
             rs.ReportDocument.id == cache_id).first()
