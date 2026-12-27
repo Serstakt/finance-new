@@ -56,10 +56,10 @@
   };
 
   // Фильтры — только кварталы и годы. Полугодия и 9 месяцев в данных
-  // колонок остаются, но отдельного фильтра под них нет: накопленные
-  // периоды и так видны в «Кварталах» позициями «нарастающим итогом»
-  // (бэкенд строит из полугодия 2-й квартал года, из 9 месяцев — 3-й,
-  // из года — 4-й, см. _derive_cumulative_quarters на бэкенде).
+  // колонок остаются, но отдельного фильтра под них нет: они видны в
+  // «Кварталах» позициями кварталов года (бэкенд строит из полугодия
+  // 2-й квартал года, из 9 месяцев — 3-й, из года — 4-й, см.
+  // _derive_cumulative_quarters на бэкенде).
   const FILTERS = [
     { key: 'quarter', label: 'Кварталы' },
     { key: 'year', label: 'Годы' },
@@ -249,9 +249,10 @@
     if (!currentCell || currentCell.v == null || !Number.isFinite(currentCell.v)) return null;
     // Предыдущий период того же типа: для кварталов — прошлый квартал,
     // для годов — прошлый год. Колонки отсортированы от старых к новым,
-    // поэтому предыдущий ищется влево от текущей колонки. У накопленных
-    // кварталов (months — «нарастающий итог») сравнение только с такой же
-    // накопленностью: 6 месяцев 2026 года нельзя сравнивать с годом 2025.
+    // поэтому предыдущий ищется влево от текущей колонки. У кварталов с
+    // потоком нестандартной длины (months — длина потока в месяцах,
+    // бэкенд: полугодие в позиции 2 квартала) сравнение только с колонкой
+    // той же длины: 6 месяцев 2026 года нельзя сравнивать с годом 2025.
     let previous = null;
     for (let i = columnIndex - 1; i >= 0; i -= 1) {
       if (columns[i].kind !== current.kind) continue;
@@ -278,9 +279,10 @@
     if (!cap || !Number.isFinite(cap) || cap <= 0 || !column) return null;
     const capBn = cap / 1e9;
     const values = column.values || {};
-    // Накопленные кварталы («нарастающим итогом», бэкенд задает months —
-    // сколько месяцев потока в колонке): полугодие в колонке 2 квартала
-    // приводится к году ×2, а не квартальным ×4.
+    // Кварталы с потоком нестандартной длины (бэкенд задает months —
+    // сколько месяцев потока в колонке, см. _derive_cumulative_quarters):
+    // полугодие в колонке 2 квартала приводится к году ×2, а не
+    // квартальным ×4.
     const factor = column.months
       ? 12 / column.months
       : (ANNUAL_FACTORS[column.kind] || 1);
@@ -713,8 +715,9 @@
   }
 
   // Документ-источник колонки: последняя загрузка, чьи распознанные
-  // периоды включают label колонки. Накопленные кварталы («нарастающим
-  // итогом») ссылаются на загрузку исходного периода — derived_from.
+  // периоды включают label колонки. Квартальные позиции накопленных
+  // периодов (бэкенд строит их из полугодия/9 месяцев/года) ссылаются
+  // на загрузку исходного периода — derived_from.
   function documentForColumn(columns) {
     const docs = (state.detail && state.detail.documents) || [];
     const byPeriod = new Map();
@@ -728,18 +731,26 @@
       || null);
   }
 
+  // Тип периода в шапке колонки. У квартальной позиции с потоком
+  // нестандартной длины (months — месяцев потока в колонке, задает
+  // бэкенд) пометка длины: 2025Q4 ЛУКОЙЛа — потоки за 6 месяцев (год
+  // минус полугодие), а не чистый квартал. Чистый квартал (months=3
+  // или без months) показывается без пометки.
+  function periodKindLabel(column) {
+    const kindLabel = KIND_LABELS[column.kind] || '';
+    if (column.kind !== 'quarter' || !column.months || column.months === 3) {
+      return kindLabel;
+    }
+    return `${kindLabel} · (${column.months} мес.)`;
+  }
+
   function financialTableHtml(columns) {
     const metrics = (state.detail && state.detail.metrics) || [];
     const changeMode = state.view === 'change';
     const docByColumn = changeMode ? [] : documentForColumn(columns);
 
     const periodCells = columns.map((column) => {
-      // Накопленный квартал (months) — видимый тип «квартал» с пометкой,
-      // чтобы 6 месяцев полугодия не читались как чистый квартал.
-      const kindLabel = KIND_LABELS[column.kind] || '';
-      const kind = column.months && column.kind === 'quarter'
-        ? `${kindLabel} · нараст. итог (${column.months} мес.)`
-        : kindLabel;
+      const kind = periodKindLabel(column);
       const title = column.full_label || column.label || '';
       return `<th title="${escapeHtml(title)}">
         <div class="reports-period-label">${escapeHtml(column.label || '')}</div>
@@ -1980,6 +1991,7 @@
   window.reportsFormatChange = formatChange;
   window.reportsChangeFor = changeFor;
   window.reportsCanChangeView = canChangeView;
+  window.reportsPeriodKindLabel = periodKindLabel;
   // Окно периодов (range/disabled стрелок) и его сдвиг — для тестов.
   window.reportsWindowRange = windowRange;
   window.reportsWindowNavState = windowNavState;
