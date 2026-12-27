@@ -3633,9 +3633,9 @@ def _same_unit(left: Optional[dict], right: Optional[dict]) -> bool:
 def _annual_factor(kind: object, months: object = None) -> float:
     """Множитель приведения потока за период к году (как на smart-lab).
 
-    months — накопленная длина потока в месяцах (производные кварталы
-    «нарастающим итогом», см. _derive_cumulative_quarters): полугодие в
-    квартальной колонке — фактор 2, а не квартальный 4.
+    months — длина потока колонки в месяцах (производные квартальные
+    колонки накопленных периодов, см. _derive_cumulative_quarters):
+    полугодие в квартальной колонке — фактор 2, а не квартальный 4.
     """
     try:
         value = int(months) if months else 0
@@ -3857,25 +3857,46 @@ def _derive_q4_columns(ordered: list[dict]) -> None:
 
 
 # Квартальная позиция накопленного периода: полугодие — 2-й квартал года,
-# 9 месяцев — 3-й, год — 4-й (нарастающим итогом, как на smart-lab).
+# 9 месяцев — 3-й, год — 4-й (как нумерует smart-lab).
 _CUMULATIVE_QUARTER_MONTHS = {"half": 6, "nine": 9, "year": 12}
 
 
+def _months_between(start_iso: str, end_iso: str) -> int:
+    """Полных календарных месяцев между концами периодов одного года."""
+    try:
+        start = date.fromisoformat(start_iso)
+        end = date.fromisoformat(end_iso)
+    except (TypeError, ValueError):
+        return 0
+    months = (end.year - start.year) * 12 + end.month - start.month
+    return months if months > 0 else 0
+
+
 def _derive_cumulative_quarters(ordered: list[dict]) -> None:
-    """Квартальные колонки «нарастающим итогом» для накопленных периодов.
+    """Квартальные колонки для компаний без квартальной отчетности.
 
     Компании с полугодовой и годовой отчетностью (ЛУКОЙЛ) публикуют только
     накопленные периоды («за 6 месяцев», «за год») — чистого квартала в
-    файле нет и досчитать его нельзя без соседних колонок того же года
-    («6 мес − 3 мес»). Такой отчет — это отчет за 2-й/3-й/4-й квартал:
-    показываем накопленную колонку и в разделе «Кварталы» — производной
-    колонкой с пометкой months (длина потока), по которой мультипликаторы
-    приводятся к году. Чистый квартал на ту же дату (из отчета,
-    «год − 9 месяцев», лестницы накоплений) главнее — под него накопленная
-    колонка не создается.
+    файле нет. Колонка квартальной позиции периода (полугодие → 2-й квартал
+    года, 9 месяцев → 3-й, год → 4-й) показывает ПОТОК ЗА ПЕРИОД, как строит
+    кварталы smart-lab: 2025Q4 ЛУКОЙЛа = год минус полугодие (1860 млрд ₽,
+    а не 3768 млрд накопленного года); колонки, для которых предыдущей
+    накопленной колонки того же года нет (первое полугодие), показывают
+    свой период как есть — поток за 6 месяцев и есть 6 месяцев. Балансовые
+    статьи — запас на дату конца периода, переносятся из исходной колонки
+    без вычитания. EPS разности не пересчитывается: прибыль на акцию
+    считается от средневзвешенного числа акций своей колонки, разность
+    разных баз бессмысленна (smart-lab пересчитывает EPS по числу акций,
+    которых в отчетах нет) — у колонки с вычтенными потоками EPS не
+    показывается. Рентабельности считаются по потокам колонки
+    (_derive_column), мультипликаторы приводятся к году по months — длине
+    потока в месяцах.
 
-    Колонка создается на чтении (company_financials) и в кэш загрузок не
-    пишется — загруженные таблицы от этого не меняются.
+    Чистый квартал на ту же дату (из отчета, «год − 9 месяцев», лестницы
+    накоплений) главнее — под него колонка не создается.
+
+    Колонка создается на чтении (company_financials) и в кэш загрузок
+    не пишется — загруженные таблицы от этого не меняются.
     """
     real_quarter_ends = {
         str(column.get("end") or "")
@@ -3894,28 +3915,81 @@ def _derive_cumulative_quarters(ordered: list[dict]) -> None:
         quarter = months // 3
         source_label = str(column.get("label") or "")
         source_full = str(column.get("full_label") or source_label)
+        source_values = column.get("values") or {}
+        # Предыдущая накопленная колонка того же года, ближайшая по дате
+        # (для года это чаще всего полугодие, для 9 месяцев — полугодие
+        # или квартал): поток за период = накопленное минус предыдущее.
+        prev = None
+        prev_end = ""
+        for other in ordered:
+            if other is column or other.get("year") != year:
+                continue
+            other_end = str(other.get("end") or "")
+            if (
+                not other_end
+                or other_end >= end
+                or not (other.get("values") or {})
+            ):
+                continue
+            if other_end > prev_end:
+                prev, prev_end = other, other_end
+        values: dict = {}
+        for key in _Q4_BALANCE_KEYS:
+            cell = source_values.get(key)
+            if cell:
+                values[key] = dict(cell)
+        prev_values = (prev or {}).get("values") or {}
+        # Потоки есть в обеих колонках одной единицы — разность периодов;
+        # в предыдущей колонке их нет (первое полугодие года) — поток
+        # периода как есть. EPS — только у колонки «как есть», см. docstring.
+        subtracted = False
+        for key in FLOW_KEYS:
+            cell = source_values.get(key)
+            if not cell:
+                continue
+            prev_cell = prev_values.get(key) if prev else None
+            if (
+                prev is not None
+                and key != "eps"
+                and prev_cell is not None
+                and _same_unit(cell, prev_cell)
+            ):
+                values[key] = {
+                    "v": round(cell["v"] - prev_cell["v"], 6),
+                    "u": cell["u"],
+                }
+                subtracted = True
+            elif prev is None:
+                values[key] = dict(cell)
+        flow_months = (
+            _months_between(prev_end, end) if subtracted and prev else months
+        )
+        if flow_months <= 0:
+            flow_months = months
+        if subtracted:
+            full_label = (
+                f"{source_full} · потоки за период: {source_label} минус "
+                f"{str(prev.get('label') or '')} ({flow_months} мес.)"
+            )
+        else:
+            full_label = (
+                f"{source_full} · потоки за период ({flow_months} мес.)"
+            )
+        _rederive_flow_cells(values)
+        _derive_column(values, "quarter", flow_months)
         created.append({
             "key": f"{end}:quarter",
             "label": f"{year}Q{quarter}",
-            "full_label": (
-                f"{source_full} · нарастающим итогом ({months} мес.)"
-            ),
+            "full_label": full_label,
             "kind": "quarter",
             "year": year,
             "quarter": quarter,
             "end": end,
             "sort": int(end.replace("-", "")),
-            "months": months,
-            "cumulative": True,
+            "months": flow_months,
+            "cumulative": not subtracted,
             "derived_from": source_label,
-            # Потоки и баланс накопленного периода — те же значения, что у
-            # исходной колонки (выручка за 6 месяцев и есть выручка 2
-            # квартала нарастающим итогом); рентабельности уже посчитаны
-            # по исходному типу периода с тем же фактором приведения.
-            "values": {
-                key: dict(cell)
-                for key, cell in (column.get("values") or {}).items()
-            },
+            "values": values,
         })
 
     if created:
@@ -4020,6 +4094,23 @@ def _derive_column(values: dict, kind: str = "",
     # маржинальности ниже: иначе Газпром 6м2026 получает прибыль (557,2)
     # без «Чистой рентабельности» — она считается раньше, чем появляется
     # восстановленная прибыль.
+    # «Чистая прибыль» — прибыль, относящаяся к акционерам (подпись строки
+    # в каталоге именно такая). Когда отчет разрывает прибыль на
+    # продолжающуюся деятельность и прекращенную («Чистая прибыль от
+    # продолжающейся деятельности, относящаяся к акционерам» + «(Чистый
+    # убыток) чистая прибыль, относящаяся к акционерам», ЛУКОЙЛ 1225),
+    # обе строки сходятся в разные ключи: показываем строку продолжающейся
+    # деятельности — ту же, что берет smart-lab (92,5 млрд ₽ за 2025 год,
+    # а не убыток 1064 млрд с разовой распродажей зарубежных активов);
+    # рентабельности ниже считаются от этой же строки.
+    shareholders_profit = values.get("net_profit_shareholders")
+    if (
+        shareholders_profit is not None
+        and values.get("net_profit") != shareholders_profit
+    ):
+        values["net_profit"] = dict(shareholders_profit)
+        net_profit = values["net_profit"]
+
     pretax = values.get("profit_before_tax")
     income_tax = values.get("income_tax")
     if (
@@ -4653,7 +4744,11 @@ def _same_unit_cell(cell: Optional[dict], target: float) -> bool:
 # первичных формах нет, без нее не выводились EBITDA, Долг/EBITDA и
 # колонка 4 квартала; шаблон амортизации терпит опечатку OCR в корне
 # («Амортизщия», ОДДС Газпрома 9м2025).
-PARSER_VERSION = 8
+# 8 → 9: «Чистая прибыль» — строка акционерам (продолжающаяся
+# деятельность, если отчет ее выделяет — ЛУКОЙЛ 1225), а не прибыль за
+# период; от нее же считаются чистые рентабельности. Кэши колонок
+# пересобираются из tables_json при первом чтении.
+PARSER_VERSION = 9
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
