@@ -1469,7 +1469,7 @@
 
   const getChartInstance = () => {
     if (typeof klinecharts === 'undefined') {
-      setStatus('⚠ Библиотека KLineChart не загрузилась (CDN cdn.jsdelivr.net недоступен)', true);
+      setStatus('⚠ Библиотека KLineChart не загрузилась (js/vendor/klinecharts.min.js не отдался — см. F12 → Network)', true);
       return null;
     }
     registerCustomOverlays();

@@ -199,8 +199,8 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeWlCon
 // Quill пишет выравнивание/отступы классами ql-*, цвет — inline-style,
 // списки — <ol><li data-list="bullet|ordered">. Всё остальное (скрипты,
 // iframe, обработчики, произвольные классы/стили) вырезается.
-// Основной санитайзер — DOMPurify (CDN); если он недоступен, работает
-// эквивалентный DOM-фильтр ниже.
+// Основной санитайзер — DOMPurify (js/vendor/); если он не загрузился,
+// работает эквивалентный DOM-фильтр ниже.
 const NOTES_ALLOWED_TAGS = new Set([
   'B', 'STRONG', 'I', 'EM', 'U', 'S', 'STRIKE', 'FONT', 'BR', 'DIV', 'P',
   'UL', 'OL', 'LI', 'SPAN', 'BLOCKQUOTE', 'PRE', 'CODE', 'H1', 'H2', 'H3', 'A',
@@ -255,7 +255,7 @@ function notesIsSafeHref(value) {
 
 const NOTES_LIST_VALUES_RE = /^(?:bullet|ordered|checked|unchecked)$/;
 
-// Резервный DOM-санитайзер (если DOMPurify не загрузился с CDN).
+// Резервный DOM-санитайзер (если DOMPurify не загрузился).
 function notesSanitizeFallback(html) {
   const doc = (typeof DOMParser !== 'undefined')
     ? new DOMParser().parseFromString(String(html || ''), 'text/html')
@@ -625,8 +625,9 @@ function notesCreateQuill(editor) {
   return quill;
 }
 
-// Резервный редактор, если CDN Quill недоступен: обычный contenteditable
-// с тем же автосохранением/санитайзером (без панели форматирования).
+// Резервный редактор, если Quill (js/vendor/quill.js) не загрузился:
+// обычный contenteditable с тем же автосохранением/санитайзером
+// (без панели форматирования).
 function notesInitFallbackEditor(editor) {
   const listEl = document.getElementById('notes-list');
   if (listEl) listEl.classList.add('notes-fallback');
