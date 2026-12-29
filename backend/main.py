@@ -956,6 +956,19 @@ async def get_portfolio_symbols():
     return {"symbols": portfolio_service.list_position_symbols()}
 
 
+@app.get("/api/portfolio/avg-prices")
+async def get_portfolio_avg_prices():
+    """Средние цены позиций без котировок: {"positions": [...]}.
+
+    Лёгкий запрос для линии средней цены на графике watchlist: полный
+    /api/portfolio тянет живые цены через внешние API и для линии
+    не нужен. Средняя — средневзвешенная по всем портфелям, где есть
+    тикер («тикер есть в портфеле» — факт глобальный, как у
+    /api/portfolio-symbols и меток сделок на графике).
+    """
+    return {"positions": portfolio_service.list_position_avg_prices()}
+
+
 @app.delete("/api/portfolio/{symbol}")
 async def remove_position_endpoint(
         symbol: str,

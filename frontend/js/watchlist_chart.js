@@ -1333,15 +1333,65 @@
     });
   };
 
+  // Линия средней цены позиции на графике (тумблер «Средняя»): пунктир во
+  // всю ширину холста + подпись «Ср.: …» у левого края. Цвет — синий
+  // TradingView (#2962FF): читается на обеих темах и не путается с
+  // зелёными/красными метками сделок и пунктиром текущей цены. Объекты
+  // создаются программно из позиций портфеля (refreshAvgLine ниже) и
+  // разметкой не являются: в сериализацию (persistOverlays/
+  // serializeOverlays) не попадают — overlayIds хранит только фигуры
+  // пользователя, а id линии живут в отдельном avgLineIds.
+  const AVG_LINE_COLOR = '#2962FF';
+  const registerAvgLineOverlay = () => {
+    if (typeof klinecharts === 'undefined') return;
+    klinecharts.registerOverlay({
+      name: 'tc-avg-line',
+      totalStep: 2,
+      needDefaultPointFigure: false,
+      createPointFigures: ({ coordinates, bounding, overlay, precision, thousandsSeparator }) => {
+        if (!coordinates || !coordinates.length) return [];
+        const y = coordinates[0].y;
+        const avg = overlay && overlay.extendData ? Number(overlay.extendData.avg) : NaN;
+        const figures = [{
+          type: 'line',
+          attrs: { coordinates: [{ x: 0, y }, { x: bounding.width, y }] },
+          styles: { style: 'dashed', color: AVG_LINE_COLOR, size: 1, dashedValue: [4, 4] },
+          ignoreEvent: true,
+        }];
+        if (Number.isFinite(avg)) {
+          const pricePrecision = precision && Number.isFinite(precision.price) ? precision.price : 2;
+          figures.push({
+            type: 'text',
+            isCheckEvent: false,
+            attrs: [{
+              x: 8,
+              y: y - 4,
+              text: `Ср.: ${formatPriceValue(avg, pricePrecision, thousandsSeparator)}`,
+              baseline: 'bottom',
+            }],
+            // backgroundColor задан явно: текстовая фигура klinecharts
+            // сначала рисует фоновый прямоугольник текста, и без явного
+            // значения цвет линии просачивался в фон — подпись рисовалась
+            // синим текстом на синем прямоугольнике (сплошная плашка)
+            styles: { style: 'fill', color: AVG_LINE_COLOR, size: 11, family: chartChrome().font, backgroundColor: 'transparent' },
+          });
+        }
+        return figures;
+      },
+    });
+  };
+
   // Все кастомные overlay-шаблоны (прямоугольник, стрелка, кисть,
-  // измеритель, метки сделок) + пере-регистрация встроенных без осевых
-  // меток. registerOverlay идемпотентен — безопасно звать повторно.
+  // измеритель, метки сделок, линия средней цены) + пере-регистрация
+  // встроенных без осевых меток. registerOverlay идемпотентен — безопасно
+  // звать повторно.
   const registerCustomOverlays = () => {
     registerRectOverlay();
     registerArrowOverlay();
     registerBrushOverlay();
     registerMeasureOverlay();
     registerTradeOverlay();
+    registerAvgLineOverlay();
     registerCleanAxisOverlays();
   };
 
@@ -2408,6 +2458,8 @@
       // Метки сделок — данные журнала, а не разметка (страховка на случай
       // снимка, собранного старой сборкой с другими правилами сериализации)
       if (s.name === 'tc-trade') continue;
+      // Линия средней цены — данные позиции, а не разметка (та же страховка)
+      if (s.name === 'tc-avg-line') continue;
       const points = convertSpecPoints(s.points);
       if (!points.length) continue;
       const id = chartInstance.createOverlay({
@@ -2550,11 +2602,124 @@
     }
   };
 
-  // Инвалидация из раздела Портфель (portfolio.js после записи сделки):
-  // кеш сбрасываем и сразу перерисовываем метки текущего тикера
+  // ---- Линия средней цены позиции на графике ----
+  // Позиции (positions.avg_price) читаются в кеш с TTL — по тем же
+  // причинам, что и журнал сделок выше: тикеры меняются часто, ответ
+  // лёгкий (/api/portfolio/avg-prices без живых котировок), линия нужна
+  // сразу при смене тикера. Средняя — средневзвешенная по ВСЕМ портфелям,
+  // где есть тикер (принцип «тикер есть в портфеле — факт глобальный»,
+  // тот же, что у меток сделок); связь с тикером графика — по базовому
+  // тикеру (portfolioBaseTicker). Инвалидация кеша — из раздела Портфель
+  // после записи позиции/сделки (window.wlChartInvalidateTrades).
+  let avgLineIds = [];     // id overlay-линии текущего тикера (не в overlayIds — разметкой не считается)
+  let avgPricesCache = null; // { list: [...], fetchedAt }
+  let avgRefreshSeq = 0;   // номер пересчёта: у параллельных пересчётов результат устаревшего отбрасывается
+  const AVG_TTL_MS = 60000;
+
+  // Показ линии — переключатель «Средняя» в шапке графика (рядом с
+  // «Сделки»). По умолчанию выключен; выбор — настройка уровня сессии
+  // (sessionStorage, как у «Сделки»).
+  const AVG_TOGGLE_KEY = 'wlChartShowAvgPrice';
+  let avgVisible = false;
+  try { avgVisible = sessionStorage.getItem(AVG_TOGGLE_KEY) === '1'; } catch (e) { /* нет sessionStorage — работаем выключенными */ }
+
+  const syncAvgButton = () => {
+    const btn = document.getElementById('tc-avg-price-btn');
+    if (!btn) return;
+    btn.classList.toggle('active', avgVisible);
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-pressed', String(avgVisible));
+  };
+
+  const fetchPortfolioAvgPrices = async () => {
+    if (avgPricesCache && Date.now() - avgPricesCache.fetchedAt < AVG_TTL_MS) return avgPricesCache.list;
+    try {
+      const res = await window.fetchWithTimeout(`${API_BASE}/api/portfolio/avg-prices`, {}, 15000);
+      const data = await res.json();
+      // Форму ответа проверяем, а не статус: сбой бэкенда отдаёт {detail}
+      // без positions — такой результат в кеш не попадает
+      if (!data || !Array.isArray(data.positions)) throw new Error('Некорректный ответ средних цен');
+      avgPricesCache = { list: data.positions, fetchedAt: Date.now() };
+    } catch (e) {
+      // Позиции недоступны — график работает без линии, но кеш не затираем:
+      // следующий тикер попробует снова
+      console.debug('Средние цены портфеля недоступны:', e);
+      return avgPricesCache ? avgPricesCache.list : [];
+    }
+    return avgPricesCache.list;
+  };
+
+  const removeAvgLine = () => {
+    if (chartInstance) {
+      for (const id of avgLineIds) {
+        try { chartInstance.removeOverlay(id); } catch (e) { /* уже удалён */ }
+      }
+    }
+    avgLineIds = [];
+  };
+
+  const refreshAvgLine = async (ticker) => {
+    if (!chartInstance || !ticker || !avgVisible) return;
+    const seq = ++avgRefreshSeq;
+    const requested = ticker;
+    removeAvgLine();
+    const positions = await fetchPortfolioAvgPrices();
+    // Пока позиции грузились: тикер/ТФ сменили или стартовал более свежий
+    // пересчёт (инвалидация из Портфеля поверх загрузки графика) —
+    // результаты этого пересчёта отбрасываем
+    if (seq !== avgRefreshSeq) return;
+    if (!chartInstance || lastTicker !== requested) return;
+    const base = portfolioBaseTicker(requested);
+    const pos = positions.find(p => portfolioBaseTicker(p.symbol) === base);
+    const avg = pos ? Number(pos.avg_price) : NaN;
+    if (!Number.isFinite(avg) || avg <= 0) return;
+    const list = chartInstance.getDataList();
+    // Точка привязки не влияет на вид линии (она во всю ширину холста),
+    // но должна попадать в загруженные данные — берём последний бар
+    if (!list.length) return;
+    const id = chartInstance.createOverlay({
+      name: 'tc-avg-line',
+      // Линия — данные позиции: не перетаскивается и не удаляется правым
+      // кликом (в отличие от пользовательской разметки)
+      lock: true,
+      extendData: { avg },
+      points: [{ timestamp: list[list.length - 1].timestamp, value: avg }],
+      onRightClick: () => true,
+    });
+    if (id) avgLineIds.push(id);
+  };
+
+  // Переключатель «Средняя» в шапке графика: показывает/прячет линию
+  // средней цены позиции. Состояние — sessionStorage (уровень сессии),
+  // по умолчанию выключено. Включение рисует линию текущего тикера
+  // (если он в портфеле), выключение снимает её с холста; кеш позиций
+  // не трогаем — он пригодится при повторном включении.
+  const bindAvgToggle = () => {
+    const btn = document.getElementById('tc-avg-price-btn');
+    if (!btn || btn.dataset.avgBound) return;
+    btn.dataset.avgBound = '1';
+    syncAvgButton(); // восстановленный из sessionStorage выбор — в кнопку
+    btn.addEventListener('click', () => {
+      avgVisible = !avgVisible;
+      try { sessionStorage.setItem(AVG_TOGGLE_KEY, avgVisible ? '1' : '0'); } catch (e) { /* настройка просто не сохранится */ }
+      syncAvgButton();
+      if (avgVisible) {
+        if (lastTicker) refreshAvgLine(lastTicker);
+      } else {
+        removeAvgLine();
+      }
+    });
+  };
+
+  // Инвалидация из раздела Портфель (portfolio.js после записи позиции/
+  // сделки): кеши сбрасываем и сразу перерисовываем метки и линию
+  // текущего тикера
   window.wlChartInvalidateTrades = function () {
     tradesCache = null;
-    if (lastTicker) refreshTradeMarks(lastTicker);
+    avgPricesCache = null;
+    if (lastTicker) {
+      refreshTradeMarks(lastTicker);
+      refreshAvgLine(lastTicker);
+    }
   };
 
   // ---- Данные: маппинг свечей и поллинг ----
@@ -3538,6 +3703,10 @@
       // Метки сделок портфеля: на смене тикера их снял removeOverlay(),
       // на смене ТФ пересоздаём, чтобы перепривязаться к барам нового ТФ
       refreshTradeMarks(ticker);
+      // Линия средней цены позиции: на смене тикера её тоже снял
+      // removeOverlay() — пересоздаём (на смене ТФ линия та же, но
+      // пересоздание выравнивает точку привязки по свежим данным)
+      refreshAvgLine(ticker);
       startPolling(ticker, interval);
       // Сохранённые линии сравнения этого тикера — поверх свежих данных
       // (не ждём: tcAddCompare сам проверит, что график не сменился)
@@ -5817,6 +5986,8 @@
     bindCompareDialog();
     // Кнопка «Сделки» в шапке: переключатель меток сделок портфеля
     bindTradesToggle();
+    // Кнопка «Средняя» в шапке: переключатель линии средней цены позиции
+    bindAvgToggle();
     // Кнопка «TradingView» в шапке: переключатель холст ↔ виджет.
     // Сохранённый в sessionStorage режим применяем сразу: класс .tv-mode
     // на области графика; виджет строится при первой загрузке тикера

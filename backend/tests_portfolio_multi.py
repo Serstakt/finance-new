@@ -25,7 +25,7 @@ from backend.services.portfolio_service import (
 
 PF_A = "testpf_a"
 PF_B = "testpf_b"
-TEST_SYMBOLS = ["MULTITXN", "MOEX:MULTITXN"]
+TEST_SYMBOLS = ["MULTITXN", "MOEX:MULTITXN", "BINANCE:MULTITXN"]
 
 failures = 0
 
@@ -86,6 +86,35 @@ check(by_pf[PF_A].quantity == 10 and by_pf[PF_A].avg_price == 100,
       "позиция портфеля А не задета сделкой портфеля Б")
 check(by_pf[PF_B].quantity == 1 and by_pf[PF_B].avg_price == 200,
       "позиция портфеля Б не задета сделкой портфеля А")
+
+# 4b. Средние цены для линии на графике (/api/portfolio/avg-prices):
+#     одна строка на базовый тикер независимо от портфелей и написаний,
+#     средняя — средневзвешенная по количеству всех позиций тикера.
+avg = {p["symbol"]: p for p in svc.list_position_avg_prices()}
+row = avg.get("MULTITXN")
+check(row is not None,
+      "средние цены: тикер из двух портфелей — одна строка по базовому тикеру")
+if row:
+    check(abs(row["quantity"] - 11) < 1e-9
+          and abs(row["avg_price"] - (10 * 100 + 1 * 200) / 11) < 1e-9,
+          "средние цены: средневзвешенная по обоим портфелям (11 шт, 1200/11)")
+#    Написание с префиксом другого источника (BINANCE:..., MOEX: срезается
+#    при вводе) клеится к тому же базовому тикеру — как метки сделок на
+#    графике сопоставляют позиции.
+with get_session() as db:
+    db.add(Position(portfolio_id=PF_B, symbol="BINANCE:MULTITXN",
+                    quantity=1, avg_price=340, sector="Не указан"))
+    db.commit()
+avg = {p["symbol"]: p for p in svc.list_position_avg_prices()}
+row = avg.get("MULTITXN")
+check(row is not None and abs(row["quantity"] - 12) < 1e-9
+      and abs(row["avg_price"] - (10 * 100 + 1 * 200 + 1 * 340) / 12) < 1e-9,
+      "средние цены: 'BINANCE:MULTITXN' склеен по базовому тикеру (12 шт)")
+with get_session() as db:
+    extra = db.get(Position, (PF_B, "BINANCE:MULTITXN"))
+    if extra is not None:
+        db.delete(extra)
+        db.commit()
 
 # 5. Продажа «не там» отклоняется: в портфеле А продаём больше, чем есть,
 #    но главное — портфель Б продаёт тикер, которого у него раньше не было.

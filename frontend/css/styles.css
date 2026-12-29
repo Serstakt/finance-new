@@ -3167,7 +3167,8 @@ dialog.modal-overlay::backdrop {
 .tc-chart-area.tv-mode #tc-undo-group,
 .tc-chart-area.tv-mode #tc-ind-dropdown,
 .tc-chart-area.tv-mode #tc-compare-btn,
-.tc-chart-area.tv-mode #tc-trades-btn {
+.tc-chart-area.tv-mode #tc-trades-btn,
+.tc-chart-area.tv-mode #tc-avg-price-btn {
   display: none;
 }
 

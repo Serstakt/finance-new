@@ -965,6 +965,36 @@ def list_position_symbols() -> list[str]:
         return sorted(r[0] for r in rows)
 
 
+def list_position_avg_prices() -> list[dict]:
+    """Средние цены позиций без котировок: [{symbol, avg_price, quantity}].
+
+    Для линии средней цены на графике watchlist: полный /api/portfolio
+    тянет живые цены через внешние API и может отвечать секундами, линии
+    достаточно сохранённой avg_price позиции. Агрегация по БАЗОВОМУ
+    тикеру (base_ticker): тикер может жить в нескольких портфелях
+    (составной PK positions) и в разных написаниях ('SBER' и 'MOEX:SBER');
+    средняя — средневзвешенная по количеству, как доливаются покупки
+    внутри одного портфеля. Символ в ответе — базовый тикер: график
+    сопоставляет позиции по нему тем же способом, что и метки сделок.
+    """
+    with get_session() as db:
+        rows = db.query(Position.symbol, Position.quantity, Position.avg_price).all()
+    by_base: dict[str, dict] = {}
+    for symbol, quantity, avg_price in rows:
+        acc = by_base.setdefault(base_ticker(symbol), {"quantity": 0.0, "cost": 0.0})
+        acc["quantity"] += quantity or 0.0
+        acc["cost"] += (quantity or 0.0) * (avg_price or 0.0)
+    result = []
+    for base, acc in by_base.items():
+        if acc["quantity"] > 0:
+            result.append({
+                "symbol": base,
+                "quantity": acc["quantity"],
+                "avg_price": acc["cost"] / acc["quantity"],
+            })
+    return sorted(result, key=lambda p: p["symbol"])
+
+
 # === ИМЕНОВАННЫЕ ПОРТФЕЛИ (CRUD селектора, зеркала watchlist_service) ===
 
 def _ordered_portfolios(db):
