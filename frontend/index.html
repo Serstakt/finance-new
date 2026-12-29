@@ -47,25 +47,28 @@
          Стили темы подключаются ДО styles.css: наши тёмные переопределения
          (.ql-toolbar/.ql-container) должны идти последними.
          Версия запинена: кастомная тёмная тема рассчитана на разметку 2.0.x. -->
-    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.snow.css">
+    <link rel="stylesheet" href="js/vendor/quill.snow.css">
     <link rel="stylesheet" href="css/styles.css?v=20261222portfolio-kind">
     <!-- DOMPurify — санитайзер HTML заметок (whitelist тегов/атрибутов).
          Загружается до js/ui.js: renderNotesTab/notesDoSave используют его
-         при каждом чтении/сохранении. Если CDN недоступен — в ui.js остаётся
-         резервный DOM-санитайзер (аккуратный, но более строгий). -->
-    <script defer src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js"></script>
-    <script defer src="https://cdn.jsdelivr.net/npm/quill@2.0.3/dist/quill.js"></script>
-    <!-- ВАЖНО: внешние скрипты (Sortable, KLineChart) загружаются АСИНХРОННО (defer).
-         Обычный <script src="..."> блокирует разбор страницы: если CDN недоступен
-         (блокировка провайдером/регионом, файрвол, антивирус, прокси), вкладка
-         «вечно грузит» и локальный сервер тут ни при чём. -->
-    <script defer src="https://cdnjs.cloudflare.com/ajax/libs/Sortable/1.15.0/Sortable.min.js"></script>
+         при каждом чтении/сохранении. Если файл не загрузился — в ui.js
+         остаётся резервный DOM-санитайзер (аккуратный, но более строгий). -->
+    <script defer src="js/vendor/purify.min.js"></script>
+    <script defer src="js/vendor/quill.js"></script>
+    <!-- ВАЖНО: скрипты (Sortable, KLineChart) загружаются АСИНХРОННО (defer).
+         Обычный <script src="..."> блокирует разбор страницы. Все библиотеки
+         лежат локально в js/vendor/ (ничего не тянется с CDN: jsdelivr
+         периодически отдаёт антибот-челлендж Cloudflare и скрипт «не
+         приезжает»), defer остался, чтобы не блокировать разбор страницы. -->
+    <script defer src="js/vendor/Sortable.min.js"></script>
     <!-- KLineChart для графика в Watchlist (свечи MOEX ISS + Binance) — см.
          js/watchlist_chart.js. Версия запинена на 9.6.0: код (кастомные
          overlay-фигуры, сериализация разметки) проверен именно на ней, а
          плавающий тег @9 при выходе новых минорных версий мог бы молча
-         сменить поведение API. -->
-    <script defer src="https://cdn.jsdelivr.net/npm/klinecharts@9.6.0/dist/klinecharts.min.js"></script>
+         сменить поведение API. Файл локальный (js/vendor/) — при обновлении
+         библиотеки менять файл руками, версию в имени не меняем (см.
+         заголовок в самом файле). -->
+    <script defer src="js/vendor/klinecharts.min.js"></script>
 </head>
 <body>
 <nav id="nav-bar">
@@ -497,9 +500,9 @@
                              отсчёт до закрытия бара стоит под этим тегом —
                              см. .tc-sym-countdown в #tc-chart-stage -->
                     </div>
-                    <!-- Сам график KLineChart. Библиотека грузится с CDN асинхронно:
-                         если CDN недоступен, показываем предупреждение вместо
-                         «вечной загрузки». -->
+                    <!-- Сам график KLineChart. Библиотека локальная (js/vendor/),
+                         грузится асинхронно; если файл не отдался, показываем
+                         предупреждение вместо «вечной загрузки». -->
                     <div class="tc-chart-stage" id="tc-chart-stage">
                         <div id="watchlist-kline" class="wl-chart-wrapper">
                             <div class="widget-fallback">Выберите тикер в списке</div>
@@ -1540,18 +1543,19 @@
      что к первому взаимодействию пользователя все модули уже инициализированы. -->
 <script defer src="js/command_palette.js"></script>
 
-<!-- Индикатор состояния внешних CDN: если Sortable/KLineChart недоступны,
+<!-- Индикатор состояния библиотек: все они локальные (js/vendor/), но если
+     какая-то не загрузилась (сервер не отдал статику, кривой деплой) —
      показываем предупреждение вместо «вечной загрузки». -->
 <script>
 window.addEventListener('load', function () {
-  var blocked = [];
-  if (typeof Sortable === 'undefined') blocked.push('cdnjs.cloudflare.com');
-  if (typeof klinecharts === 'undefined') blocked.push('cdn.jsdelivr.net');
-  if (blocked.length) {
+  var missing = [];
+  if (typeof Sortable === 'undefined') missing.push('js/vendor/Sortable.min.js');
+  if (typeof klinecharts === 'undefined') missing.push('js/vendor/klinecharts.min.js');
+  if (missing.length) {
     var bar = document.createElement('div');
     bar.id = 'cdn-warning';
-    bar.textContent = '⚠️ Внешние сервисы (' + blocked.join(', ') + ') не отвечают — часть виджетов недоступна. Данные терминала работают.';
-    bar.title = 'Проверьте блокировщик рекламы / файрвол / антивирус / прокси. Сам сервер запускается нормально.';
+    bar.textContent = '⚠️ Библиотеки (' + missing.join(', ') + ') не загрузились — часть виджетов недоступна. Данные терминала работают.';
+    bar.title = 'Проверьте, что сервер запущен и отдаёт js/vendor/ (F12 → Network). Сам сервер запускается нормально.';
     document.body.appendChild(bar);
     setTimeout(function () { bar.style.opacity = '0'; setTimeout(function(){ bar.remove(); }, 500); }, 12000);
   }

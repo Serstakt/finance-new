@@ -841,9 +841,15 @@ function updatePortfolioSummary(data) {
 
 // Отрисовка графиков
 function renderPortfolioCharts(data) {
+  // Chart.js мог не догрузиться (файл не отдался — см. ensurePortfolioChartJs).
+  // Таблица и сводка к этому моменту уже отрисованы: молча пропускаем
+  // диаграммы. Без стражи падение здесь (ReferenceError на new Chart)
+  // уводило loadPortfolio в catch, и тот затирал готовую таблицу строкой
+  // «Ошибка загрузки данных» — позиции из БД «пропадали» с экрана
+  if (!window.Chart) return;
   // Единый шрифт подписей Chart.js = шрифт терминала, размер — как у осей
   // canvas-графиков FUTOI (11px) (идемпотентно)
-  if (window.Chart && !window.Chart.defaults.font.fontApplied) {
+  if (!window.Chart.defaults.font.fontApplied) {
     window.Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
     window.Chart.defaults.font.size = 11;
     window.Chart.defaults.font.fontApplied = true;
@@ -902,6 +908,8 @@ function segmentColor(label, index) {
 
 // Круговая диаграмма распределения
 function renderPieChart(positions) {
+  // Прямые вызовы мимо renderPortfolioCharts (setChartMode) — та же стража
+  if (!window.Chart) return;
   const ctx = document.getElementById('portfolio-pie-chart').getContext('2d');
 
   let labels = [];
@@ -1008,6 +1016,8 @@ function renderPieChart(positions) {
 
 // Столбчатая диаграмма P&L
 function renderBarChart(positions) {
+  // Прямые вызовы мимо renderPortfolioCharts — та же стража
+  if (!window.Chart) return;
   const ctx = document.getElementById('portfolio-bar-chart').getContext('2d');
 
   if (portfolioBarChart) {
@@ -1433,6 +1443,37 @@ window.recalculateFromJournal = async function() {
   }
 };
 
+// Chart.js для диаграмм — локальный vendor-файл (js/vendor/, как и остальные
+// библиотеки в index.html), его загрузка не блокирует таблицу позиций.
+// Возвращаем промис: true — библиотека готова (уже была или дозагрузилась),
+// false — файл не отдался (onerror/таймаут). Раньше loadPortfolio вызывался
+// только из script.onload и ждал загрузки с CDN: при недоступности
+// cdn.jsdelivr.net (антибот-челлендж Cloudflare 403, сеть без интернета)
+// onload не срабатывал вовсе, и таблица навсегда оставалась на «Загрузке...»
+// при живых позициях в БД. Повторный вход в раздел после неудачи даёт новую
+// попытку (новый тег), как раньше: сервер мог «отойти»
+let portfolioChartJsPromise = null;
+function ensurePortfolioChartJs() {
+  if (window.Chart) return Promise.resolve(true);
+  if (portfolioChartJsPromise) return portfolioChartJsPromise;
+  portfolioChartJsPromise = new Promise(resolve => {
+    const script = document.createElement('script');
+    script.src = 'js/vendor/chart.umd.min.js';
+    // Подвисший запрос не держит диаграммы «навсегда в ожидании»:
+    // по таймауту считаем загрузку неудачной
+    const timer = setTimeout(() => finish(false), 15000);
+    const finish = (ok) => {
+      clearTimeout(timer);
+      portfolioChartJsPromise = null;  // следующее открытие раздела — новая попытка
+      resolve(ok && !!window.Chart);
+    };
+    script.onload = () => finish(true);
+    script.onerror = () => finish(false);
+    document.head.appendChild(script);
+  });
+  return portfolioChartJsPromise;
+}
+
 // Инициализация при загрузке страницы портфеля
 const originalNavigateTo = window.navigateTo;
 window.navigateTo = function(pageName) {
@@ -1443,15 +1484,15 @@ window.navigateTo = function(pageName) {
     // и счётчики могут смениться между визитами). Внутри же подхватывается
     // сохранённый activePortfolioId — loadPortfolio ниже пойдёт с ним
     window.loadPortfolios();
-    // Загружаем Chart.js динамически, если еще не загружен
-    if (!window.Chart) {
-      const script = document.createElement('script');
-      script.src = 'https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js';
-      script.onload = () => loadPortfolio();
-      document.head.appendChild(script);
-    } else {
-      loadPortfolio();
-    }
+    // Таблица позиций не зависит от Chart.js: рисуем сразу, как придут
+    // данные с бэкенда
+    loadPortfolio();
+    // Диаграммы — дозагрузка Chart.js в фоне: библиотека дошла —
+    // дорисовываем поверх готовой таблицы; не дошла — таблица, сводка
+    // и CRUD-кнопки всё равно работают
+    ensurePortfolioChartJs().then(ok => {
+      if (ok && window.lastPortfolioData) renderPortfolioCharts(window.lastPortfolioData);
+    });
     // Кеш символов для бейджа «в портфеле» в модалке алерта: тянем заранее,
     // чтобы первый запуск updateAlertPortfolioBadge отвечал мгновенно
     window.loadPortfolioSymbols();

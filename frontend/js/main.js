@@ -687,8 +687,9 @@ window.playAlertSound = function() {
   }
 };
 
-// Drag and Drop инициализация (Sortable грузится с CDN асинхронно — ждём его,
-// иначе при недоступности cdnjs здесь падал ReferenceError и весь код ниже не выполнялся)
+// Drag and Drop инициализация (Sortable грузится асинхронно из js/vendor/ —
+// ждём его, иначе при недоступности файла здесь падал ReferenceError и весь
+// код ниже не выполнялся)
 if (typeof Sortable !== 'undefined') {
   // Состояние текущего перетаскивания. Для раздела запоминаем его тикеры
   // (строки до следующего заголовка): Sortable тянет только сам заголовок,
@@ -812,7 +813,7 @@ if (typeof Sortable !== 'undefined') {
     }
   });
 } else {
-  console.warn('Sortable (cdnjs) не загружен — перетаскивание списка недоступно.');
+  console.warn('Sortable (js/vendor/Sortable.min.js) не загружен — перетаскивание списка недоступно.');
 }
 
 // Ресайзер
