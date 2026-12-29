@@ -176,6 +176,10 @@ const els = {
   // переключатель «Сделки» в шапке (рядом с «Сравнить»): метки сделок
   // портфеля на графике, по умолчанию выключен (состояние — sessionStorage)
   'tc-trades-btn': new El('button'),
+  // переключатель «Средняя» в шапке (рядом с «Сделки»): линия средней
+  // цены позиции на графике, по умолчанию выключен (состояние —
+  // sessionStorage)
+  'tc-avg-price-btn': new El('button'),
   'tc-compare-modal': new El('div'),
   'tc-compare-input': new El('input'),
   'tc-compare-error': new El('div'),
@@ -472,11 +476,16 @@ let quoteQueue = [];
 // распотреблять свечные ответы. Кеш журнала с TTL — запрос уходит один
 // раз, сброс — window.wlChartInvalidateTrades()
 let journalQueue = [{ transactions: [] }];
+// Средние цены позиций (/api/portfolio/avg-prices) — своя очередь по тем
+// же причинам: линия средней цены (tc-avg-line), кеш с TTL, сброс —
+// window.wlChartInvalidateTrades()
+let avgQueue = [{ positions: [] }];
 const fetchWithTimeout = async url => {
   fetchUrls.push(url);
   const s = String(url);
   const q = s.includes('/api/prices/') ? quoteQueue
     : s.includes('/api/portfolio/transactions') ? journalQueue
+    : s.includes('/api/portfolio/avg-prices') ? avgQueue
     : fetchQueue;
   const item = q.shift();
   if (!item) throw new Error('no queued response');
@@ -781,6 +790,62 @@ const candle = (day, close, month = 11) => ({
   await flush();
   assert(liveOverlays().filter(o => o.name === 'tc-trade').length === 0,
     'метки сделок: инвалидация пустым журналом убирает метки с графика');
+
+  // 1c) Линия средней цены позиции: кнопка «Средняя» в шапке (рядом с
+  //     «Сделки») по умолчанию выключена — линия не рисуется и позиции
+  //     не запрашиваются. Включение кликом (состояние — sessionStorage)
+  //     рисует пунктир на уровне средней цены тикера из портфеля:
+  //     средневзвешенную по всем портфелям считает бэкенд, график рисует
+  //     ответ, сопоставляя по базовому тикеру ('GAZP' ↔ 'MOEX:GAZP').
+  //     Тикер вне портфеля — линии нет. Инвалидация кеша — из раздела
+  //     Портфель (wlChartInvalidateTrades), как у журнала сделок
+  assert(avgQueue.length === 1,
+    'линия средней: при выключенном переключателе позиции не запрашиваются');
+  avgQueue = [{ positions: [
+    { symbol: 'GAZP', avg_price: 120.5, quantity: 30 },
+    { symbol: 'MOEX:LKOH', avg_price: 6200, quantity: 2 },
+  ] }];
+  els['tc-avg-price-btn']._listeners.click();
+  await flush();
+  let avgLines = liveOverlays().filter(o => o.name === 'tc-avg-line');
+  assert(avgLines.length === 1 && els['tc-avg-price-btn']._classes.has('active'),
+    'линия средней: включение рисует одну линию для тикера из портфеля');
+  assert(avgLines[0].opts && avgLines[0].opts.lock === true,
+    'линия средней: залочена (не перетаскивается, не удаляется правым кликом)');
+  assert(avgLines[0].points.length === 1 && avgLines[0].points[0].value === 120.5,
+    'линия средней: на уровне средней цены позиции (120,5)');
+  assert(avgLines[0].extendData && avgLines[0].extendData.avg === 120.5,
+    'линия средней: значение средней в extendData (подпись «Ср.: …»)');
+  // Инвалидация с другой средней (долили позицию в другом портфеле):
+  // линия переезжает на новое значение без смены тикера
+  avgQueue = [{ positions: [{ symbol: 'GAZP', avg_price: 110, quantity: 40 }] }];
+  sandbox.window.wlChartInvalidateTrades();
+  await flush();
+  avgLines = liveOverlays().filter(o => o.name === 'tc-avg-line');
+  assert(avgLines.length === 1 && avgLines[0].points[0].value === 110,
+    'линия средней: инвалидация из Портфеля обновляет линию на текущем тикере');
+  // Тикер вне портфеля: линии нет, позиции из кеша (TTL) — новых fetch нет
+  fetchQueue = [{ symbol: 'MOEX:SBER', interval: 24, candles: [candle(18, 305), candle(19, 308)] }];
+  quoteQueue = [];
+  await sandbox.window.wlChartLoad('SBER');
+  await flush();
+  assert(liveOverlays().filter(o => o.name === 'tc-avg-line').length === 0,
+    'линия средней: тикер вне портфеля — линии нет');
+  // Обратно на тикер из портфеля — линия восстанавливается из кеша
+  fetchQueue = [{ symbol: 'MOEX:GAZP', interval: 24, candles: [candle(18, 140), candle(19, 142)] }];
+  quoteQueue = [];
+  await sandbox.window.wlChartLoad('GAZP');
+  await flush();
+  avgLines = liveOverlays().filter(o => o.name === 'tc-avg-line');
+  assert(avgLines.length === 1 && avgLines[0].points[0].value === 110,
+    'линия средней: возврат на тикер из портфеля восстанавливает линию');
+  assert(fetchUrls.filter(u => String(u).includes('/api/portfolio/avg-prices')).length === 2,
+    'линия средней: кеш с TTL — запросов ровно два (включение + инвалидация), смены тикера их не добавляют');
+  // Выключение: линия снята с холста, подсветка кнопки погасла
+  els['tc-avg-price-btn']._listeners.click();
+  assert(liveOverlays().filter(o => o.name === 'tc-avg-line').length === 0
+    && !els['tc-avg-price-btn']._classes.has('active'),
+    'линия средней: выключение убирает линию и подсветку кнопки');
 
   // 2) Поллинг: обновление последней свечи + дописывание новой
   fetchQueue = [{

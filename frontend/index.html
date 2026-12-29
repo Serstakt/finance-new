@@ -435,6 +435,23 @@
                             </svg>
                             <span>Сделки</span>
                         </button>
+                        <!-- «Средняя» — переключатель линии средней цены позиции
+                             на графике (пунктир во всю ширину + подпись «Ср.:
+                             …», overlay tc-avg-line) для тикеров из портфеля.
+                             По умолчанию выключен, выбор живёт в sessionStorage
+                             (как у «Сделки»); средняя — средневзвешенная по всем
+                             портфелям, где есть тикер (/api/portfolio/avg-prices).
+                             Логика в js/watchlist_chart.js (bindAvgToggle,
+                             refreshAvgLine) -->
+                        <button type="button" class="tc-trades-btn" id="tc-avg-price-btn" aria-pressed="false" title="Средняя: показать линию средней цены позиции (для тикеров из портфеля)">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M3 6.5l4 4 3-2.5 5 5 3-2"/>
+                                <path d="M3 17.5h4"/>
+                                <path d="M9.5 17.5h4"/>
+                                <path d="M16 17.5h5"/>
+                            </svg>
+                            <span>Средняя</span>
+                        </button>
                         <!-- «TradingView» — переключатель графика: холст KLineChart
                              ↔ встроенный виджет TradingView Advanced Chart
                              (web-компонент tv-advanced-chart, данные тянет
