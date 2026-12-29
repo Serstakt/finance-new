@@ -1,0 +1,548 @@
+{
+ "meta": {
+  "id": 126,
+  "ticker": "MOEX:ALRS",
+  "filename": "2025Q2_12082025.zip",
+  "pages": 42,
+  "parser_version": 16
+ },
+ "tables": [
+  {
+   "key": "balance",
+   "units": "",
+   "page": 6,
+   "pages": [
+    6
+   ],
+   "title": "Бухгалтерский баланс",
+   "raw_title": "О ФИНАНСОВОМ ПОЛОЖЕНИИ (НЕАУДИРОВАННЫЙ)",
+   "columns": [
+    "Показатель",
+    "Значение 1",
+    "30 июня 2025 г. Прим.",
+    "31 декабря 2024 г."
+   ],
+   "rows": [
+    {
+     "label": "Гудвил",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "1 439",
+      "1 439"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "3 173",
+      "3 310"
+     ]
+    },
+    {
+     "label": "Основные",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "7 299 537",
+      "302 848"
+     ]
+    },
+    {
+     "label": "Активы в",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "8 2 047",
+      "2 787"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "1 833",
+      "1 191"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "10 295",
+      "294"
+     ]
+    },
+    {
+     "label": "Итого",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "308 324",
+      "311 869"
+     ]
+    },
+    {
+     "label": "Запасы",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "9 234 240",
+      "230 991"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "114",
+      "2016"
+     ]
+    },
+    {
+     "label": "Торговая и",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "10 14 973",
+      "13 381"
+     ]
+    },
+    {
+     "label": "Банковские",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "5 54 729",
+      "7 589"
+     ]
+    },
+    {
+     "label": "Денежные",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "6 60 642",
+      "81 127"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "364 698",
+      "335 104"
+     ]
+    },
+    {
+     "label": "Активы",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "4.2",
+      "1 986"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "4.2",
+      "9 776"
+     ]
+    },
+    {
+     "label": "Итого",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "364 698",
+      "346 866"
+     ]
+    },
+    {
+     "label": "Всего",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "673 022",
+      "658 735"
+     ]
+    },
+    {
+     "label": "Активы Капитал",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "11 12 473",
+      "12 473"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "11 10 431",
+      "10 431"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "(258)",
+      "(258)"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "387 891",
+      "348 337"
+     ]
+    },
+    {
+     "label": "Капитал,",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "410 537",
+      "370 983"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "247",
+      "(2 030)"
+     ]
+    },
+    {
+     "label": "Итого",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "410 784",
+      "368 953"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "12 90 304",
+      "128 704"
+     ]
+    },
+    {
+     "label": "Резерв по",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "17 4 000",
+      "3 879"
+     ]
+    },
+    {
+     "label": "Прочие",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "14 19 502",
+      "18 150"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "11 353",
+      "10 210"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "2 147",
+      "2 085"
+     ]
+    },
+    {
+     "label": "Прочие",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "64",
+      "270"
+     ]
+    },
+    {
+     "label": "Итого",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "127 370",
+      "163 298"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "86 040",
+      "67 927"
+     ]
+    },
+    {
+     "label": "Торговая и",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "15 38 786",
+      "46 038"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "1 013",
+      "422"
+     ]
+    },
+    {
+     "label": "Прочие",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "16 7 721",
+      "10 638"
+     ]
+    },
+    {
+     "label": "Дивиденды",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "11 1 308",
+      "1 296"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "134 868",
+      "126 321"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "4.2",
+      "163"
+     ]
+    },
+    {
+     "label": "Итого",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "134 868",
+      "126 484"
+     ]
+    },
+    {
+     "label": "Итого",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "262 238",
+      "289 782"
+     ]
+    },
+    {
+     "label": "Всего",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "673 022",
+      "658 735"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 1 2025",
+      null,
+      null
+     ]
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "columns": [
+   {
+    "key": "2024-12-31:year",
+    "label": "2024",
+    "end": "2024-12-31",
+    "values": {
+     "total_assets": {
+      "v": 1986.0,
+      "u": "raw"
+     },
+     "equity": {
+      "v": 370983.0,
+      "u": "raw"
+     },
+     "net_assets": {
+      "v": 370983.0,
+      "u": "raw"
+     },
+     "book_value": {
+      "v": 370983.0,
+      "u": "raw"
+     }
+    }
+   },
+   {
+    "key": "2025-06-30:half",
+    "label": "2025 1п",
+    "end": "2025-06-30",
+    "values": {
+     "total_assets": {
+      "v": 410784.0,
+      "u": "raw"
+     },
+     "equity": {
+      "v": 410537.0,
+      "u": "raw"
+     },
+     "net_assets": {
+      "v": 410537.0,
+      "u": "raw"
+     },
+     "book_value": {
+      "v": 410537.0,
+      "u": "raw"
+     }
+    }
+   }
+  ]
+ }
+}

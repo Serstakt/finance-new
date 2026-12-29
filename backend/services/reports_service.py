@@ -1900,7 +1900,7 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
             notes.insert(1, {
                 "title": "OCR обработал не все страницы",
                 "reason": (
-                    f"Страниц-сканов {len(blank_pages)}, распознаны первые "
+                    f"Страниц-сканов {len(ocr_candidates)}, распознаны первые "
                     f"{_OCR_MAX_PAGES} — остальные не попали в таблицы."
                 ),
             })

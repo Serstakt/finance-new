@@ -1,0 +1,240 @@
+{
+ "meta": {
+  "id": 98,
+  "ticker": "MOEX:ROSN",
+  "filename": "2026Q1_02062026.pdf",
+  "pages": 10,
+  "parser_version": 16
+ },
+ "tables": [
+  {
+   "key": "income",
+   "units": "(в миллиардах российских рублей)",
+   "page": 6,
+   "pages": [
+    6
+   ],
+   "title": "Отчет о прибылях и убытках",
+   "raw_title": "отчет о прибыли или убытке",
+   "columns": [
+    "Показатель",
+    "За 3 месяца, 31 марта 2026 г. данные)",
+    "За 3 месяца, 31 марта 2025 г. данные)"
+   ],
+   "rows": [
+    {
+     "label": "Выручка от реализации и доход от ассоциированных организаций и совместных предприятий",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Реализация нефти, газа, нефтепродуктов и нефтехимии",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 991",
+      "2 249"
+     ]
+    },
+    {
+     "label": "Вспомогательные услуги, прочая реализация и доход от ассоциированных организаций и совместных предприятий",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "41",
+      "34"
+     ]
+    },
+    {
+     "label": "Итого выручка от реализации и доход от ассоциированных организаций и совместных предприятий",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "2 032",
+      "2 283"
+     ]
+    },
+    {
+     "label": "Затраты и расходы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Производственные и операционные расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "180",
+      "228"
+     ]
+    },
+    {
+     "label": "Износ, истощение, амортизация и обесценение",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "398",
+      "231"
+     ]
+    },
+    {
+     "label": "Налоги, кроме налога на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "600",
+      "840"
+     ]
+    },
+    {
+     "label": "Прочие затраты и расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "524",
+      "628"
+     ]
+    },
+    {
+     "label": "Итого затраты и расходы",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "1 702",
+      "1 927"
+     ]
+    },
+    {
+     "label": "Операционная прибыль",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "330",
+      "356"
+     ]
+    },
+    {
+     "label": "Прочие (расходы)/доходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(42)",
+      "20"
+     ]
+    },
+    {
+     "label": "Прибыль до налогообложения",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "288",
+      "376"
+     ]
+    },
+    {
+     "label": "Расход по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(126)",
+      "(99)"
+     ]
+    },
+    {
+     "label": "Прибыль за период",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "162",
+      "277"
+     ]
+    },
+    {
+     "label": "Прибыль за период, относящаяся к акционерам",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "ПАО «НК «Роснефть»",
+     "indent": 1,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "115",
+      "170"
+     ]
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "columns": [
+   {
+    "key": "2026-03-31:quarter",
+    "label": "2026Q1",
+    "end": "2026-03-31",
+    "values": {
+     "revenue": {
+      "v": 2032.0,
+      "u": "bn"
+     },
+     "amortization": {
+      "v": 398.0,
+      "u": "bn"
+     },
+     "operating_profit": {
+      "v": 330.0,
+      "u": "bn"
+     },
+     "profit_before_tax": {
+      "v": 288.0,
+      "u": "bn"
+     },
+     "income_tax": {
+      "v": 126.0,
+      "u": "bn"
+     },
+     "net_profit": {
+      "v": 162.0,
+      "u": "bn"
+     },
+     "net_profit_total": {
+      "v": 162.0,
+      "u": "bn"
+     },
+     "ebitda": {
+      "v": 728.0,
+      "u": "bn"
+     },
+     "ebitda_margin": {
+      "v": 35.8268,
+      "u": "pct"
+     },
+     "net_margin": {
+      "v": 7.9724,
+      "u": "pct"
+     }
+    }
+   }
+  ]
+ }
+}

@@ -114,6 +114,51 @@ patterns на формулировках из отчетов (и отрицат�
 значений из синтетической таблицы (`build_columns`, расходы из скобок);
 default-каталог не изменен; прежние секторы не задеты.
 
+## Быстрый цикл корректировки (CLI)
+
+Весь цикл «найти отчет → загрузить → посмотреть → докрутить» — без
+сервера и браузера, командами из корня репозитория
+(`venv/Scripts/python.exe` или `python`):
+
+```bash
+# добыча: список отчетов компании и скачивание файлов (smart-lab →
+# прямые ссылки e-disclosure/сайтов эмитентов) в data/reports/ТИКЕР/
+python -m scripts.fetch_report reports SBER
+python -m scripts.fetch_report download SBER --latest 3   # или --quarter 2026Q3 --year 2026
+python -m scripts.fetch_report smartlab SBER --annual     # таблица значений (для *_REFERENCE_VALUES)
+python -m scripts.fetch_report name SBER                  # имена эмитента (MOEX ISS)
+
+# разбор и диагностика
+python -m scripts.report_cli ingest data/reports/SBER --ticker SBER
+python -m scripts.report_cli coverage --ticker SBER   # прочерки + непойманные строки
+python -m scripts.report_cli tables data/reports/SBER/отчет.pdf  # дамп таблиц
+python -m scripts.report_cli match "формулировка из отчета" --patterns
+python -m scripts.report_cli rebuild --ticker SBER    # пересборка колонок в БД
+```
+
+- `coverage` — главный диагностический инструмент: по колонкам компании
+  показывает прочерки шаблона сектора и список «непойманных» строк
+  (числа есть — метрики нет, `diagnose_tables`); источник — файл, `#id`
+  загрузки или весь тикер из БД.
+- После правок patterns пересборка не обязательна для новых загрузок
+  (они разбираются сразу актуальной логикой), но нужна для старых:
+  `rebuild --ticker` (без `--reparse` — быстро, из tables_json).
+- Файлы удобно складывать в `data/reports/<ТИКЕР>/` (в git не входят) —
+  `ingest` принимает и папку.
+
+### Регрессия по реальным отчетам
+
+`data/fixtures/*.json` — корпус фикстур (tables_json загрузок + снапшот
+колонок), коммитится в репозиторий. После любых правок общих patterns и
+парсера проверять, что прежние компании не изменились:
+
+```bash
+python -m backend.tests_report_fixtures
+# отличия ожидаемы (сознательно изменили логику) — обновить снапшоты:
+python -m backend.tests_report_fixtures --update
+python -m scripts.report_cli export-fixtures --force   # добавить новые загрузки в корпус
+```
+
 ## Проверка
 
 ```bash
@@ -121,6 +166,7 @@ python -m backend.tests_<name>_subsectors
 python -m backend.tests_fin_subsectors   # без регрессий
 python -m backend.tests_energy_subsectors
 python -m backend.tests_report_metrics
+python -m backend.tests_report_fixtures  # прежние загрузки не изменились
 ```
 
 Вручную: `python -m backend.main` → «Отчетность» → выбрать по компании

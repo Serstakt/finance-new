@@ -27,3 +27,7 @@ Thumbs.db
 *.bundle
 # Telegram-бот: секреты (токен/chat_id) не коммитим; шаблон .env.example — наоборот
 .env.local
+
+# Раздел «Отчетность»: скачанные отчеты (тяжелые бинарники) не коммитим;
+# data/fixtures — наоборот, корпус фикстур для tests_report_fixtures.
+data/reports/
