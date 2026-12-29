@@ -1,0 +1,1989 @@
+{
+ "meta": {
+  "id": 147,
+  "ticker": "MOEX:FESH",
+  "filename": "2025Q2_29082025.zip",
+  "pages": 33,
+  "parser_version": 16
+ },
+ "tables": [
+  {
+   "key": "income",
+   "units": "млн руб. ние 2025 года 2024 года",
+   "page": 6,
+   "pages": [
+    6
+   ],
+   "title": "Отчет о прибылях и убытках",
+   "raw_title": "о прибылях и убытках за шесть месяцев, закончившихся 30 июня 2025 года",
+   "columns": [
+    "Показатель",
+    "30 июня 2025 года",
+    "2024 года"
+   ],
+   "rows": [
+    {
+     "label": "Выручка",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "87 708",
+      "78 372"
+     ]
+    },
+    {
+     "label": "Себестоимость продаж",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(57 710)",
+      "(51 487)"
+     ]
+    },
+    {
+     "label": "Валовая прибыль до учета амортизации",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "29 998",
+      "26 885"
+     ]
+    },
+    {
+     "label": "Амортизация",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(7 224)",
+      "(7 914)"
+     ]
+    },
+    {
+     "label": "Административные расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(9 381)",
+      "(10 262)"
+     ]
+    },
+    {
+     "label": "Восстановление обесценения активов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 770",
+      null
+     ]
+    },
+    {
+     "label": "Прочие расходы, нетто",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(1 469)",
+      "(456)"
+     ]
+    },
+    {
+     "label": "Прибыль от операционной деятельности",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "13 694",
+      "8 253"
+     ]
+    },
+    {
+     "label": "Финансовые доходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 571",
+      "448"
+     ]
+    },
+    {
+     "label": "Финансовые расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(12 378)",
+      "(5 560)"
+     ]
+    },
+    {
+     "label": "Прочие неоперационные расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(220)",
+      "(315)"
+     ]
+    },
+    {
+     "label": "(неаудированный) Доля в прибыли объектов инвестирования, учитываемых методом долевого участия",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "13",
+      "12"
+     ]
+    },
+    {
+     "label": "Прибыль до налогообложения",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "2 680",
+      "2 838"
+     ]
+    },
+    {
+     "label": "Расходы по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(1 971)",
+      "(1 057)"
+     ]
+    },
+    {
+     "label": "Прибыль за период",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "709",
+      "1 781"
+     ]
+    },
+    {
+     "label": "Причитающиеся:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Акционерам Компании",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 212",
+      "2 142"
+     ]
+    },
+    {
+     "label": "Держателям неконтролирующих долей участия",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(503)",
+      "(361)"
+     ]
+    },
+    {
+     "label": "Прибыль на акцию (в рублях), базовая и разводненная",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "0,411",
+      "0,726"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "6"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "comprehensive",
+   "units": "млн руб. 2025 года 2024 года",
+   "page": 7,
+   "pages": [
+    7
+   ],
+   "title": "Отчет о совокупном доходе",
+   "raw_title": "Промежуточный сокращенный консолидированный отчет о совокупном доходе за шесть месяцев, закончившихся 30 июня 2025 года",
+   "columns": [
+    "Показатель",
+    "30 июня 2025 года",
+    "2024 года"
+   ],
+   "rows": [
+    {
+     "label": "Прибыль за период",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "709",
+      "1 781"
+     ]
+    },
+    {
+     "label": "(неаудированный) Прочий совокупный убыток",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Статьи, которые не будут впоследствии реклассифицированы в состав прибыли или убытка",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Влияние пересчета валют",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(17 703)",
+      "(2 364)"
+     ]
+    },
+    {
+     "label": "Переоценка флота за минусом налога на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "786",
+      null
+     ]
+    },
+    {
+     "label": "Прочий совокупный убыток за период",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "(16 917)",
+      "(2 364)"
+     ]
+    },
+    {
+     "label": "Общий совокупный убыток за период",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "(16 208)",
+      "(583)"
+     ]
+    },
+    {
+     "label": "Общий совокупный убыток, причитающийся:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Акционерам Компании",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(15 705)",
+      "(222)"
+     ]
+    },
+    {
+     "label": "Держателям неконтролирующих долей участия",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(503)",
+      "(361)"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "7"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "cashflow",
+   "units": "млн руб. ние 2025 года 2024 года",
+   "page": 10,
+   "pages": [
+    10,
+    11
+   ],
+   "title": "Отчет о движении денежных средств",
+   "raw_title": "о движении денежных средств за шесть месяцев, закончившихся 30 июня 2025 года",
+   "columns": [
+    "Показатель",
+    "30 июня 2025 года",
+    "2024 года"
+   ],
+   "rows": [
+    {
+     "label": "(неаудированный) Денежные средства от операционной деятельности",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Прибыль за период",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "709",
+      "1 781"
+     ]
+    },
+    {
+     "label": "Корректировки:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Амортизация",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "7 224",
+      "7 914"
+     ]
+    },
+    {
+     "label": "Восстановление обесценения активов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(1 770)",
+      null
+     ]
+    },
+    {
+     "label": "Убыток от реализации основных средств",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "534",
+      "640"
+     ]
+    },
+    {
+     "label": "Убыток по курсовым разницам",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "7 384",
+      "2 125"
+     ]
+    },
+    {
+     "label": "Чистые финансовые расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 423",
+      "2 987"
+     ]
+    },
+    {
+     "label": "Движение резерва под ожидаемые кредитные убытки и обесценение авансов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "888",
+      "146"
+     ]
+    },
+    {
+     "label": "Доля в прибыли объектов инвестирования, учитываемых методом долевого участия",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(13)",
+      "(12)"
+     ]
+    },
+    {
+     "label": "Расходы по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 971",
+      "1 057"
+     ]
+    },
+    {
+     "label": "Денежные средства от операционной деятельности до учета изменений в оборотном капитале и резервах",
+     "indent": 1,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "20 350",
+      "16 638"
+     ]
+    },
+    {
+     "label": "Изменение запасов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "428",
+      "106"
+     ]
+    },
+    {
+     "label": "Изменение дебиторской задолженности, активов по договорам, авансов выданных и прочих оборотных активов",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "19 012",
+      "(6 817)"
+     ]
+    },
+    {
+     "label": "Изменение кредиторской задолженности и обязательств по договорам",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(11 889)",
+      "2 959"
+     ]
+    },
+    {
+     "label": "Влияние изменений валютных курсов на оборотный капитал",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(6 328)",
+      "89"
+     ]
+    },
+    {
+     "label": "Денежные средства от операционной деятельности до уплаты налога на прибыль",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "21 573",
+      "12 975"
+     ]
+    },
+    {
+     "label": "Налог на прибыль уплаченный",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(3 253)",
+      "(774)"
+     ]
+    },
+    {
+     "label": "Денежные средства, полученные от операционной деятельности, нетто",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "18 320",
+      "12 201"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "10"
+     ]
+    },
+    {
+     "label": "средств",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(2 518)",
+      "(6 657)"
+     ]
+    },
+    {
+     "label": "Выручка от продажи прочих основных средств",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "154",
+      "12"
+     ]
+    },
+    {
+     "label": "Приобретение судов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "(6 101)"
+     ]
+    },
+    {
+     "label": "Приобретение дочерних компаний",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(704)",
+      null
+     ]
+    },
+    {
+     "label": "Расходы на доковый ремонт",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(1 323)",
+      "(1 019)"
+     ]
+    },
+    {
+     "label": "Возврат займов выданных",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "1 935"
+     ]
+    },
+    {
+     "label": "Приобретение/(продажа) прочих инвестиционных активов, нетто",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "52",
+      "22"
+     ]
+    },
+    {
+     "label": "Проценты полученные",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 546",
+      "337"
+     ]
+    },
+    {
+     "label": "Денежные средства, использованные в инвестиционной деятельности, нетто",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "(2 793)",
+      "(11 471)"
+     ]
+    },
+    {
+     "label": "Денежные средства от финансовой деятельности",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Получение кредитов и займов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "10 456"
+     ]
+    },
+    {
+     "label": "Погашение кредитов и займов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(3 002)",
+      "(2 639)"
+     ]
+    },
+    {
+     "label": "Погашение обязательств по аренде",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(338)",
+      "(1 364)"
+     ]
+    },
+    {
+     "label": "Проценты уплаченные",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(5 087)",
+      "(3 219)"
+     ]
+    },
+    {
+     "label": "Денежные средства, (использованные в) / полученные от финансовой деятельности, нетто",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "(8 427)",
+      "3 234"
+     ]
+    },
+    {
+     "label": "Влияние изменений валютных курсов на денежные средства и их эквиваленты",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(2 284)",
+      "(350)"
+     ]
+    },
+    {
+     "label": "Чистое увеличение денежных средств и их эквивалентов",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "4 816",
+      "3 614"
+     ]
+    },
+    {
+     "label": "Денежные средства и их эквиваленты на 1 января",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "20 279",
+      "4 641"
+     ]
+    },
+    {
+     "label": "Денежные средства и их эквиваленты на 30 июня",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "25 095",
+      "8 255"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "11"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "balance",
+   "units": "млн руб. ние 2026 года 2024 года",
+   "page": 5,
+   "pages": [
+    5
+   ],
+   "title": "Бухгалтерский баланс",
+   "raw_title": "о финансовом положении",
+   "columns": [
+    "Показатель",
+    "на 30 июня 2025 года",
+    "на 30 июня 2025 года"
+   ],
+   "rows": [
+    {
+     "label": "(неаудированный, кроме данных на 31",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2024",
+      null
+     ]
+    },
+    {
+     "label": "Поясне-",
+     "indent": 4,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "31",
+      null
+     ]
+    },
+    {
+     "label": "млн руб. ние",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2026",
+      "2024"
+     ]
+    },
+    {
+     "label": "Активы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Внеоборотные активы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Флот",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "43 081",
+      "53 893"
+     ]
+    },
+    {
+     "label": "Подвижной состав и прочие основные средства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "94 968",
+      "103 624"
+     ]
+    },
+    {
+     "label": "Гудвил",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "7 651",
+      "7 107"
+     ]
+    },
+    {
+     "label": "Нематериальные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2 275",
+      "2 166"
+     ]
+    },
+    {
+     "label": "Авансы на приобретение основных средств",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "11 851",
+      "12 347"
+     ]
+    },
+    {
+     "label": "Прочие внеоборотные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 466",
+      "1 854"
+     ]
+    },
+    {
+     "label": "Отложенные налоговые активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 425",
+      "1 697"
+     ]
+    },
+    {
+     "label": "Итого внеоборотные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "162 717",
+      "182 688"
+     ]
+    },
+    {
+     "label": "Оборотные активы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Запасы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 328",
+      "3 756"
+     ]
+    },
+    {
+     "label": "Дебиторская задолженность",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "29 235",
+      "41 085"
+     ]
+    },
+    {
+     "label": "Авансы выданные и прочие оборотные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "14 641",
+      "15 476"
+     ]
+    },
+    {
+     "label": "Апивы по договорам",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "5 684",
+      "12 823"
+     ]
+    },
+    {
+     "label": "Дебиторская задолженность по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 925",
+      "2 346"
+     ]
+    },
+    {
+     "label": "Денежные средства и их эквиваленты",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "25 095",
+      "20 279"
+     ]
+    },
+    {
+     "label": "Итого оборотные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "79 908",
+      "95 765"
+     ]
+    },
+    {
+     "label": "Итого активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "242 625",
+      "278 453"
+     ]
+    },
+    {
+     "label": "Капитал и обязательства",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Капитал",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Акционерный капитал",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2 951",
+      "2 951"
+     ]
+    },
+    {
+     "label": "Эмиссионный доход",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "23 697",
+      "23 697"
+     ]
+    },
+    {
+     "label": "Нераспределенная прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "155 819",
+      "154 163"
+     ]
+    },
+    {
+     "label": "Резервы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(30 816)",
+      "(13 501)"
+     ]
+    },
+    {
+     "label": "Итого капитал, принадлежащий акционерам Компании",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "151 651",
+      "167 310"
+     ]
+    },
+    {
+     "label": "Неконтролирующие доли участия",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "721",
+      "1 270"
+     ]
+    },
+    {
+     "label": "Итого капитал",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "152 372",
+      "168 580"
+     ]
+    },
+    {
+     "label": "Долгосрочные обязательства",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Долгосрочные кредиты и займы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "21 678",
+      "25 041"
+     ]
+    },
+    {
+     "label": "Обязательства по аренде, за вычетом краткосрочной части",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "16 501",
+      "16 825"
+     ]
+    },
+    {
+     "label": "Отложенное налоговое обязательство",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "6 341",
+      "8 566"
+     ]
+    },
+    {
+     "label": "Прочие долгосрочные обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 945",
+      "3 509"
+     ]
+    },
+    {
+     "label": "Итого долгосрочные обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "48 465",
+      "53 941"
+     ]
+    },
+    {
+     "label": "Краткосрочные обязательства",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Краткосрочные кредиты и займы и краткосрочная часть долгосрочных кредитов и займов",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "8841",
+      "9 037"
+     ]
+    },
+    {
+     "label": "Кредиторская задолженность",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "23 291",
+      "29 200"
+     ]
+    },
+    {
+     "label": "Обязательства по договорам",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "6 372",
+      "12 352"
+     ]
+    },
+    {
+     "label": "Кредиторская задолженность по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "958",
+      "2119"
+     ]
+    },
+    {
+     "label": "Обязательства по аренде, краткосрочная часть",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2 326",
+      "3 224"
+     ]
+    },
+    {
+     "label": "Итого краткосрочные обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "41 788",
+      "55 932"
+     ]
+    },
+    {
+     "label": "Итого обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "90 253",
+      "109 873"
+     ]
+    },
+    {
+     "label": "Итого капитал и обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "242 625",
+      "278 453"
+     ]
+    },
+    {
+     "label": "П.В. Иванов, Л.Г. Зв гинц в,",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Генеральный дир ор Заместител гене 29 августа 2025 года",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Прилагаемые пояснения являются неотъемлемой частью промежуточной сокращенной консолидированной финансовой",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "5"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "segments",
+   "units": "млн руб.",
+   "page": 27,
+   "pages": [
+    27,
+    26
+   ],
+   "title": "Сегментная информация",
+   "raw_title": "Ниже приводится сегментная информация по основным отчетным сегментам Группы за период, закончившийся 30 июня 2024 года.",
+   "columns": [
+    "Показатель",
+    "Значение 1",
+    "Линейно- логисти-",
+    "Железно-",
+    "Значение 4",
+    "млн руб.",
+    "Топлив- млн руб.",
+    "Инвести- ционные и управлен-",
+    "Исключе-",
+    "Исключе- ния /",
+    "Значение 10"
+   ],
+   "rows": [
+    {
+     "label": "Реализация услуг сторонним потребителям",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 378",
+      "67 113",
+      "578",
+      null,
+      "9 055",
+      "248",
+      null,
+      null,
+      null,
+      "78 372"
+     ]
+    },
+    {
+     "label": "Межсегментные продажи",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "4 425",
+      "672",
+      "4 586",
+      null,
+      "6 251",
+      "1 387",
+      null,
+      null,
+      "(17 321)",
+      null
+     ]
+    },
+    {
+     "label": "Сегментная выручка",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "5 803",
+      "67 785",
+      "5 164",
+      null,
+      "15 306",
+      "1 635",
+      null,
+      null,
+      "(17 321)",
+      "78 372"
+     ]
+    },
+    {
+     "label": "Итого сегментные расходы (*)",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(4 451)",
+      "(62 550)",
+      "(2 762)",
+      null,
+      "(6 904)",
+      "(1 525)",
+      "(5 719)",
+      null,
+      "22 162",
+      "(61 749)"
+     ]
+    },
+    {
+     "label": "Сегментный результат",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "1 352",
+      "5 235",
+      "2 402",
+      null,
+      "8 402",
+      "110",
+      "(5 719)",
+      null,
+      "4 841",
+      "16 623"
+     ]
+    },
+    {
+     "label": "Сегментные неденежные статьи",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Амортизация",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(2 112)",
+      "(3 612)",
+      "(1 374)",
+      null,
+      "(576)",
+      "(1)",
+      "(238)",
+      null,
+      "(1)",
+      "(7 914)"
+     ]
+    },
+    {
+     "label": "Прочие существенные статьи доходов/ расходов",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Финансовые расходы, нетто",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(435)",
+      "(478)",
+      "(1 581)",
+      null,
+      "1 761",
+      "21",
+      "(2 503)",
+      null,
+      "(1 897)",
+      "(5 112)"
+     ]
+    },
+    {
+     "label": "Прочие (расходы) и доходы, нетто",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(521)",
+      "112",
+      "(171)",
+      null,
+      "209",
+      "3",
+      "4 755",
+      null,
+      "(4 843)",
+      "(456)"
+     ]
+    },
+    {
+     "label": "Доля в результате объектов инвестирования, учитываемых методом долевого участия",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "12",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "12"
+     ]
+    },
+    {
+     "label": "Расходы по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "78",
+      "366",
+      "181",
+      null,
+      "(1 595)",
+      "(25)",
+      "(63)",
+      null,
+      "1",
+      "(1 057)"
+     ]
+    },
+    {
+     "label": "Итоговый результат сегмента",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "(1 638)",
+      "1 527",
+      "(543)",
+      null,
+      "7 993",
+      "106",
+      "(3 769)",
+      null,
+      "(1 895)",
+      "1 781"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "43 245",
+      null,
+      "57 398",
+      null,
+      "3 778",
+      null,
+      "5 485"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "99 718",
+      null,
+      "123 371",
+      null,
+      "27 163",
+      null,
+      "39 342"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "51 503",
+      null,
+      "51 922",
+      null,
+      "26 797",
+      null,
+      "27 396"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "35 971",
+      null,
+      "34 180",
+      null,
+      "29 518",
+      null,
+      "33 618"
+     ]
+    },
+    {
+     "label": "рынке)",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "144",
+      null,
+      "140",
+      null,
+      "210",
+      null,
+      "197"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "230 581",
+      null,
+      "267 011",
+      null,
+      "87 466",
+      null,
+      "106 038"
+     ]
+    },
+    {
+     "label": "Гудвил",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "7 650",
+      null,
+      "7 107",
+      null,
+      null,
+      null,
+      null
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "4 394",
+      null,
+      "4 335",
+      null,
+      "2 787",
+      null,
+      "3 835"
+     ]
+    },
+    {
+     "label": "Консолидировано",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      null,
+      null,
+      null,
+      "242 625",
+      null,
+      "278 453",
+      null,
+      "90 253",
+      null,
+      "109 873"
+     ]
+    },
+    {
+     "label": "потребителям",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 217",
+      "76 723",
+      "335",
+      null,
+      "9 207",
+      "226",
+      null,
+      null,
+      null,
+      "87 708"
+     ]
+    },
+    {
+     "label": "Межсегментные продажи",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "6 905",
+      "783",
+      "5 719",
+      null,
+      "6 160",
+      "1 188",
+      null,
+      null,
+      "(20 755)",
+      null
+     ]
+    },
+    {
+     "label": "Сегментная выручка",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "8 122",
+      "77 506",
+      "6 054",
+      null,
+      "15 367",
+      "1 414",
+      null,
+      null,
+      "(20 755)",
+      "87 708"
+     ]
+    },
+    {
+     "label": "Итого сегментные расходы (*)",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(3 584)",
+      "(73 314)",
+      "(2 271)",
+      null,
+      "(6 586)",
+      "(1 337)",
+      "(4 803)",
+      null,
+      "24 804",
+      "(67 091)"
+     ]
+    },
+    {
+     "label": "Сегментный результат",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "4 538",
+      "4 192",
+      "3 783",
+      null,
+      "8 781",
+      "77",
+      "(4 803)",
+      null,
+      "4 049",
+      "20 617"
+     ]
+    },
+    {
+     "label": "Сегментные неденежные статьи",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Амортизация",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(2 291)",
+      "(2 364)",
+      "(1 483)",
+      null,
+      "(714)",
+      "(2)",
+      "(370)",
+      null,
+      null,
+      "(7 224)"
+     ]
+    },
+    {
+     "label": "Восстановление обесценения активов",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "946",
+      "824",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "1 770"
+     ]
+    },
+    {
+     "label": "Прочие существенные статьи доходов/ расходов",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Финансовые расходы, нетто",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "170",
+      "3 351",
+      "(3 119)",
+      null,
+      "(1 365)",
+      "(1)",
+      "(9 845)",
+      null,
+      "2",
+      "(10 807)"
+     ]
+    },
+    {
+     "label": "Прочие (расходы) и доходы, нетто",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(526)",
+      "(130)",
+      "(493)",
+      null,
+      "(33)",
+      "1",
+      "3 762",
+      null,
+      "(4 050)",
+      "(1 469)"
+     ]
+    },
+    {
+     "label": "Доля в результате объектов инвестирования, учитываемых методом долевого участия",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "13",
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      "13"
+     ]
+    },
+    {
+     "label": "Расходы по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "364",
+      "(1 559",
+      "33",
+      null,
+      "(1 263)",
+      "(19)",
+      "473",
+      null,
+      null,
+      "(1 971)"
+     ]
+    },
+    {
+     "label": "Итоговый результат сегмента",
+     "indent": 0,
+     "bold": true,
+     "section": false,
+     "cells": [
+      "3 204",
+      "4 314",
+      "(1 279)",
+      null,
+      "5 197",
+      "56",
+      "(10 783)",
+      null,
+      null,
+      "709"
+     ]
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "columns": [
+   {
+    "key": "2025-06-30:half",
+    "label": "2025 1п",
+    "end": "2025-06-30",
+    "values": {
+     "revenue": {
+      "v": 87.708,
+      "u": "bn"
+     },
+     "cost_of_revenue": {
+      "v": 57.71,
+      "u": "bn"
+     },
+     "amortization": {
+      "v": 7.224,
+      "u": "bn"
+     },
+     "operating_expenses": {
+      "v": 9.381,
+      "u": "bn"
+     },
+     "operating_profit": {
+      "v": 13.694,
+      "u": "bn"
+     },
+     "interest_expense": {
+      "v": 12.378,
+      "u": "bn"
+     },
+     "profit_before_tax": {
+      "v": 2.68,
+      "u": "bn"
+     },
+     "income_tax": {
+      "v": 1.971,
+      "u": "bn"
+     },
+     "net_profit": {
+      "v": 1.212,
+      "u": "bn"
+     },
+     "net_profit_total": {
+      "v": 0.709,
+      "u": "bn"
+     },
+     "net_profit_shareholders": {
+      "v": 1.212,
+      "u": "bn"
+     },
+     "eps": {
+      "v": 0.411,
+      "u": "share"
+     },
+     "operating_cash_flow": {
+      "v": 18.32,
+      "u": "bn"
+     },
+     "cash": {
+      "v": 25.095,
+      "u": "bn"
+     },
+     "total_assets": {
+      "v": 242.625,
+      "u": "bn"
+     },
+     "equity": {
+      "v": 152.372,
+      "u": "bn"
+     },
+     "debt": {
+      "v": 30.519,
+      "u": "bn"
+     },
+     "long_term_liabilities": {
+      "v": 48.465,
+      "u": "bn"
+     },
+     "short_term_liabilities": {
+      "v": 41.788,
+      "u": "bn"
+     },
+     "total_liabilities": {
+      "v": 90.253,
+      "u": "bn"
+     },
+     "ebitda": {
+      "v": 20.918,
+      "u": "bn"
+     },
+     "net_debt": {
+      "v": 5.424,
+      "u": "bn"
+     },
+     "net_assets": {
+      "v": 152.372,
+      "u": "bn"
+     },
+     "book_value": {
+      "v": 152.372,
+      "u": "bn"
+     },
+     "ebitda_margin": {
+      "v": 23.8496,
+      "u": "pct"
+     },
+     "net_margin": {
+      "v": 1.3819,
+      "u": "pct"
+     },
+     "debt_ebitda": {
+      "v": 1.459,
+      "u": "x"
+     },
+     "roe": {
+      "v": 1.5908,
+      "u": "pct"
+     },
+     "roa": {
+      "v": 0.5844,
+      "u": "pct"
+     }
+    }
+   }
+  ]
+ }
+}

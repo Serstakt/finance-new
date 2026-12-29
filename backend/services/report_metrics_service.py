@@ -5334,6 +5334,61 @@ def build_columns(tables: list[dict]) -> list[dict]:
     ]
 
 
+def diagnose_tables(tables: list[dict]) -> list[dict]:
+    """Строки с числами, не пойманные ни одним показателем каталога.
+
+    Диагностика допиливания разбора (используется coverage в
+    scripts/report_cli.py): если в таблице компании прочерк, а в документе
+    статья с числами есть, её нормализованное название не совпало ни с
+    одним patterns — она попадает в этот список, и остается дописать
+    шаблон, а не искать, куда «потерялось» значение. Служебные строки
+    (примечания, номера строк) пропускаются, как и в _collect_metrics;
+    повторяющиеся названия по таблицам склеиваются — repeat показывает,
+    сколько раз строка встретилась.
+    """
+    found: dict[tuple[str, str], dict] = {}
+    for table in tables:
+        table_key = str(table.get("key") or "?")
+        headers = table.get("columns") or []
+        title = str(table.get("title") or table.get("raw_title") or "")
+        for table_row in table.get("rows") or []:
+            label = str(table_row.get("label") or "")
+            if not label.strip():
+                continue
+            norm = _norm(label)
+            if re.match(r"^(прим|стр)", norm):
+                continue
+            cells = table_row.get("cells") or []
+            sample_index = next(
+                (i for i, cell in enumerate(cells)
+                 if cell is not None and _parse_number(cell) is not None),
+                None,
+            )
+            if sample_index is None:
+                continue
+            if any(_match_priority(metric, label) is not None
+                   for metric in PARSING_METRICS):
+                continue
+            dedup = (table_key, norm)
+            entry = found.get(dedup)
+            if entry is None:
+                header = ""
+                if 0 <= sample_index < len(headers):
+                    header = str(headers[sample_index])
+                entry = {
+                    "table": table_key,
+                    "title": title,
+                    "label": label,
+                    "norm": norm,
+                    "header": header,
+                    "sample": cells[sample_index],
+                    "repeat": 0,
+                }
+                found[dedup] = entry
+            entry["repeat"] += 1
+    return list(found.values())
+
+
 # =============================================================================
 # КОМПАНИИ ИЗ WATCHLIST
 # =============================================================================

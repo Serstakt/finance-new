@@ -1,0 +1,1106 @@
+{
+ "meta": {
+  "id": 18,
+  "ticker": "MOEX:SVCB",
+  "filename": "IFRS_FS_Sovsombank_3m2026_RUS - obobshhennaya.pdf.zip",
+  "pages": 61,
+  "parser_version": 16
+ },
+ "tables": [
+  {
+   "key": "comprehensive",
+   "units": "Прим. млн руб. млн руб.",
+   "page": 5,
+   "pages": [
+    5
+   ],
+   "title": "Отчет о совокупном доходе",
+   "raw_title": "Обобщенный промежуточный консолидированный отчет о совокупном доходе",
+   "columns": [
+    "Показатель",
+    "За три месяца по 31 марта (не аудировано) 2026 г. млн руб.",
+    "За три месяца по 31 марта (не аудировано) 2025 г. млн руб."
+   ],
+   "rows": [
+    {
+     "label": "Процентные доходы, рассчитанные по методу эффективной процентной ставки",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "160 951",
+      "157 853"
+     ]
+    },
+    {
+     "label": "Прочие процентные доходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "19041",
+      "25 931"
+     ]
+    },
+    {
+     "label": "Процентные расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(117 892)",
+      "(146 915)"
+     ]
+    },
+    {
+     "label": "Расходы, связанные со страхованием вкладов",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(2 136)",
+      "(1 981)"
+     ]
+    },
+    {
+     "label": "Чистый процентный доход",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "59 964",
+      "34 888"
+     ]
+    },
+    {
+     "label": "Расходы по кредитным убыткам",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(23 150)",
+      "(12 009)"
+     ]
+    },
+    {
+     "label": "Чистый процентный доход после расходов по кредитным убыткам",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "36 814",
+      "22 879"
+     ]
+    },
+    {
+     "label": "Комиссионные доходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "14 868",
+      "12 107"
+     ]
+    },
+    {
+     "label": "Комиссионные расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(3 308)",
+      "(3 313)"
+     ]
+    },
+    {
+     "label": "Чистый комиссионный доход",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "11 560",
+      "8 794"
+     ]
+    },
+    {
+     "label": "Чистая прибыль по операциям с финансовыми инструментами, переоцениваемыми по справедливой стоимости через прибыль или убыток",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 678",
+      "15 426"
+     ]
+    },
+    {
+     "label": "Чистый(ая) (убыток)/прибыль в результате прекращения признания финансовых активов, оцениваемых по справедливой стоимости через прочий совокупный доход",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(59)",
+      "66"
+     ]
+    },
+    {
+     "label": "Чистая(ый) прибыльЦубыток) по операциям с иностранной валютой, драгоценными металлами и производными финансовыми инструментами",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "5 296",
+      "(14 899)"
+     ]
+    },
+    {
+     "label": "Прочее обесценение и резервы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(3 986)",
+      "(1 645)"
+     ]
+    },
+    {
+     "label": "Прочие операционные доходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4 836",
+      "8 893"
+     ]
+    },
+    {
+     "label": "банковской",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "7 765",
+      "7 841"
+     ]
+    },
+    {
+     "label": "Прочие доходы от деятельности",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Операционные доходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "56 139",
+      "39"
+     ]
+    },
+    {
+     "label": "Выручка и прочие доходы от страховой и небанковской деятельности",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "38",
+      "32 503"
+     ]
+    },
+    {
+     "label": "Себестоимость и прочие расходы по страховой и небанковской деятельности",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(24 010)",
+      "(14 795)"
+     ]
+    },
+    {
+     "label": "Финансовые расходы от страховой деятельности",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(4 125)",
+      "(4 554)"
+     ]
+    },
+    {
+     "label": "Чистая прибыль по небанковской деятельности",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "10 165",
+      "13 154"
+     ]
+    },
+    {
+     "label": "Переоценка зданий и инвестиционной собственности",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(8)",
+      null
+     ]
+    },
+    {
+     "label": "Расходы на персонал",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(25 690)",
+      "(23 952)"
+     ]
+    },
+    {
+     "label": "Прочие общехозяйственные и административные расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(15 895)",
+      "(14 606)"
+     ]
+    },
+    {
+     "label": "Непроцентные расходы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(41 593)",
+      "(38 555)"
+     ]
+    },
+    {
+     "label": "Прибыль до налога на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "24 711",
+      "14 113"
+     ]
+    },
+    {
+     "label": "Расход по налогу на прибыль",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(5 009)",
+      "(1 577)"
+     ]
+    },
+    {
+     "label": "отчетный",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "19 702",
+      "12 536"
+     ]
+    },
+    {
+     "label": "Прибыль за период",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Прибыль за отчетный период, приходящаяся на:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Банка",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "18 977",
+      "12 021"
+     ]
+    },
+    {
+     "label": "- акционеров",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "- неконтрольную долю участия",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "725",
+      "515"
+     ]
+    },
+    {
+     "label": "Базовая прибыль на обыкновенную акцию, приходящаяся на акционеров Банка",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "(в рублях на акцию)",
+     "indent": 3,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "0,83",
+      "0,56"
+     ]
+    },
+    {
+     "label": "Разводненная прибыль на обыкновенную акцию, приходящаяся на акционеров",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Банка (в рублях на акцию)",
+     "indent": 3,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "0,83",
+      "0,52"
+     ]
+    },
+    {
+     "label": "Прочий совокупный доходЈ(расход)",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Прочий совокупный ДохоД/(расхоД), подлежащий впоследствии переклассификации в состав прибыли или убытка при выполнении определенных условий",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Чистая величина изменения справедливой стоимости долговых инструментов, оцениваемых по справедливой стоимости через прочий совокупный доход, за вычетом налогов",
+     "indent": 3,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "707",
+      "1 397"
+     ]
+    },
+    {
+     "label": "Величина изменения оценочного резерва под ожидаемые кредитные убытки по долговым инструментам, оцениваемым по справедливой стоимости через прочий совокупный доход, за вычетом налогов",
+     "indent": 3,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(6)",
+      "(21)"
+     ]
+    },
+    {
+     "label": "Прочий совокупный ОохоД/(расхоД), не подлежащий впоследствии переклассификации в состав прибыли или убытка",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Чистый доход/(расход) по операциям с инвестиционными ценными бумагами, оцениваемыми по справедливой стоимости через прочий совокупный доход, за",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "вычетом налогов",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "139",
+      "(80)"
+     ]
+    },
+    {
+     "label": "Прочий совокупный доход, за вычетом налогов",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "840",
+      "1 296"
+     ]
+    },
+    {
+     "label": "Итого совокупный доход",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "20 542",
+      "13 832"
+     ]
+    },
+    {
+     "label": "Совокупный доход, приходящийся на:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "- акционеров Банка",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "19817",
+      "13 317"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "725",
+      "515"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "balance",
+   "units": "Прим. млн руб. млн руб.",
+   "page": 6,
+   "pages": [
+    6
+   ],
+   "title": "Бухгалтерский баланс",
+   "raw_title": "Обобщенный промежуточный консолидированный отчет о финансовом положении",
+   "columns": [
+    "Показатель",
+    "на 31 марта 2026 г.",
+    "на 31 марта 2026 г."
+   ],
+   "rows": [
+    {
+     "label": "31",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2026",
+      null
+     ]
+    },
+    {
+     "label": "(не",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "31",
+      "2025"
+     ]
+    },
+    {
+     "label": "Прим.",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Активы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Денежные средства и их эквиваленты",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "524 028",
+      "709 732"
+     ]
+    },
+    {
+     "label": "Обязательные резервы на счетах в ЦБ РФ",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "13 656",
+      "12 061"
+     ]
+    },
+    {
+     "label": "Средства, размещенные в банках",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "21 364",
+      "6 703"
+     ]
+    },
+    {
+     "label": "Финансовые инструменты, переоцениваемые по справедливой стоимости через прибыль или убыток:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "- находящиеся в собственности Группы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "367 594",
+      "308 989"
+     ]
+    },
+    {
+     "label": "- обремененные залогом по договорам «репо»",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "50 943",
+      "76 846"
+     ]
+    },
+    {
+     "label": "Финансовые инструменты, оцениваемые по справедливой стоимости через прочий совокупный доход:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "- находящиеся в собственности Группы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "67 224",
+      "63 791"
+     ]
+    },
+    {
+     "label": "- обремененные залогом по договорам «репо»",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "5 256"
+     ]
+    },
+    {
+     "label": "Кредиты клиентам и облигации корпоративных клиентов, оцениваемые по амортизированной стоимости:",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "- находящиеся в собственности Группы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2 856 639",
+      "3 048 204"
+     ]
+    },
+    {
+     "label": "- обремененные залогом по договорам «репо»",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4",
+      "4"
+     ]
+    },
+    {
+     "label": "Инвестиции в ассоциированные компании, учитываемые методом долевого участия",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "37 686",
+      "36 982"
+     ]
+    },
+    {
+     "label": "Инвестиционная собственность",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "5 439",
+      "3 313"
+     ]
+    },
+    {
+     "label": "Основные средства и нематериальные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "56 939",
+      "55 142"
+     ]
+    },
+    {
+     "label": "Активы в форме права пользования",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "12 797",
+      "12 522"
+     ]
+    },
+    {
+     "label": "Гудвилл",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4111",
+      "4111"
+     ]
+    },
+    {
+     "label": "Текущий актив по налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4 237",
+      "3 835"
+     ]
+    },
+    {
+     "label": "Отложенный налоговый актив",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "55 415",
+      "51 035"
+     ]
+    },
+    {
+     "label": "Прочие активы",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "116 462",
+      "121 485"
+     ]
+    },
+    {
+     "label": "Итого активы",
+     "indent": 5,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4 194 538",
+      "4 520 011"
+     ]
+    },
+    {
+     "label": "Обязательства",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Средства ЦБ РФ",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "53 148",
+      "56 062"
+     ]
+    },
+    {
+     "label": "Депозиты и счета банков",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "257 024",
+      "282 439"
+     ]
+    },
+    {
+     "label": "Текущие счета и депозиты клиентов",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 005 028",
+      "3 428 370"
+     ]
+    },
+    {
+     "label": "Выпущенные долговые ценные бумаги",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "79 379",
+      "72 349"
+     ]
+    },
+    {
+     "label": "Отложенное налоговое обязательство",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 704",
+      "3 287"
+     ]
+    },
+    {
+     "label": "Текущая задолженность по налогу на прибыль",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 524",
+      "3 234"
+     ]
+    },
+    {
+     "label": "Субординированная задолженность",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "47 516",
+      "47 054"
+     ]
+    },
+    {
+     "label": "Доли неконтролирующих участников в дочерних компаниях",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 422",
+      "111"
+     ]
+    },
+    {
+     "label": "Прочие обязательства",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "309 585",
+      "211 608"
+     ]
+    },
+    {
+     "label": "Итого обязательства",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 760 330",
+      "4 104 514"
+     ]
+    },
+    {
+     "label": "Капитал",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Уставный капитал",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2 252",
+      "2 252"
+     ]
+    },
+    {
+     "label": "Прочие вклады в капитал",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "64 538",
+      "64 538"
+     ]
+    },
+    {
+     "label": "Резервы переоценки по финансовым инструментам, оцениваемым по справедливой стоимости через прочий совокупный доход",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(17 115)",
+      "(17 955)"
+     ]
+    },
+    {
+     "label": "Резерв на переоценку имущества",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4 199",
+      "4 213"
+     ]
+    },
+    {
+     "label": "Нераспределенная прибыль",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "353 837",
+      "336 144"
+     ]
+    },
+    {
+     "label": "Итого капитал, приходящийся на акционеров Банка, без учета бессрочных субординированных облигаций",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "407 711",
+      "389 192"
+     ]
+    },
+    {
+     "label": "Бессрочные субординированные облигации",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "20 650",
+      "19 871"
+     ]
+    },
+    {
+     "label": "Итого капитал, приходящийся на акционеров Банка",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "428 361",
+      "409 063"
+     ]
+    },
+    {
+     "label": "Неконтрольные доли участия",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "5 847",
+      "6 434"
+     ]
+    },
+    {
+     "label": "Итого капитал",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "434 208",
+      "415 497"
+     ]
+    },
+    {
+     "label": "Итого обязательства",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4 194",
+      "4 520 011"
+     ]
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "columns": [
+   {
+    "key": "2026-03-31:quarter",
+    "label": "2026Q1",
+    "end": "2026-03-31",
+    "values": {
+     "interest_income": {
+      "v": 179.992,
+      "u": "bn"
+     },
+     "interest_expense": {
+      "v": 117.892,
+      "u": "bn"
+     },
+     "net_interest_income": {
+      "v": 59.964,
+      "u": "bn"
+     },
+     "provisions": {
+      "v": 23.15,
+      "u": "bn"
+     },
+     "net_fee_income": {
+      "v": 11.56,
+      "u": "bn"
+     },
+     "net_profit": {
+      "v": 18.977,
+      "u": "bn"
+     },
+     "operating_income_total": {
+      "v": 56.139,
+      "u": "bn"
+     },
+     "revenue": {
+      "v": 0.038,
+      "u": "bn"
+     },
+     "cost_of_revenue": {
+      "v": 24.01,
+      "u": "bn"
+     },
+     "nonbank_net_income": {
+      "v": 10.165,
+      "u": "bn"
+     },
+     "operating_expenses": {
+      "v": 41.593,
+      "u": "bn"
+     },
+     "profit_before_tax": {
+      "v": 24.711,
+      "u": "bn"
+     },
+     "income_tax": {
+      "v": 5.009,
+      "u": "bn"
+     },
+     "net_profit_shareholders": {
+      "v": 18.977,
+      "u": "bn"
+     },
+     "eps": {
+      "v": 0.83,
+      "u": "share"
+     },
+     "cash": {
+      "v": 524.028,
+      "u": "bn"
+     },
+     "loan_portfolio": {
+      "v": 2856.639,
+      "u": "bn"
+     },
+     "total_assets": {
+      "v": 4194.538,
+      "u": "bn"
+     },
+     "deposits": {
+      "v": 3005.028,
+      "u": "bn"
+     },
+     "total_liabilities": {
+      "v": 3760.33,
+      "u": "bn"
+     },
+     "equity": {
+      "v": 434.208,
+      "u": "bn"
+     },
+     "net_assets": {
+      "v": 434.208,
+      "u": "bn"
+     },
+     "book_value": {
+      "v": 434.208,
+      "u": "bn"
+     },
+     "net_profit_total": {
+      "v": 19.702,
+      "u": "bn"
+     },
+     "net_margin": {
+      "v": 49939.4737,
+      "u": "pct"
+     },
+     "net_operating_income": {
+      "v": 89.454,
+      "u": "bn"
+     },
+     "roe": {
+      "v": 17.4819,
+      "u": "pct"
+     },
+     "roa": {
+      "v": 1.8788,
+      "u": "pct"
+     },
+     "nim": {
+      "v": 5.7183,
+      "u": "pct"
+     },
+     "cir": {
+      "v": 46.4965,
+      "u": "pct"
+     },
+     "cor": {
+      "v": 3.2416,
+      "u": "pct"
+     }
+    }
+   }
+  ]
+ }
+}

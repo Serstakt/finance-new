@@ -1,0 +1,569 @@
+{
+ "meta": {
+  "id": 127,
+  "ticker": "MOEX:ALRS",
+  "filename": "2025Q4_27022026.zip",
+  "pages": 82,
+  "parser_version": 16
+ },
+ "tables": [
+  {
+   "key": "balance",
+   "units": "",
+   "page": 6,
+   "pages": [
+    6
+   ],
+   "title": "Бухгалтерский баланс",
+   "raw_title": "РАСКРЫВАЕМЫЙ консолидировмньгй ОТЧЕТ О ФИНАНСОВОМ ПОЛОЖЕНИИ",
+   "columns": [
+    "Показатель",
+    "31 декабря 2025 г.",
+    "31 декабря 2024 г."
+   ],
+   "rows": [
+    {
+     "label": "Активы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Внеоборотные активы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Гудвил",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "439",
+      "1 439"
+     ]
+    },
+    {
+     "label": "Нематериальные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4 450",
+      "3310"
+     ]
+    },
+    {
+     "label": "Основные средства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "310 543",
+      "302 848"
+     ]
+    },
+    {
+     "label": "Активы в форме права пользования",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "4 022",
+      "2 787"
+     ]
+    },
+    {
+     "label": "Отложенные налоговые активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2 079",
+      "1 191"
+     ]
+    },
+    {
+     "label": "Долгосрочная дебиторская задолженность",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "84",
+      "294"
+     ]
+    },
+    {
+     "label": "Итого внеоборотные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "322 617",
+      "311 869"
+     ]
+    },
+    {
+     "label": "Оборотные активы",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Запасы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "250 840",
+      "230 991"
+     ]
+    },
+    {
+     "label": "Предоплата по текущему налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "268",
+      "2 016"
+     ]
+    },
+    {
+     "label": "Торговая и прочая дебиторская задолженность",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "13 451",
+      "13 381"
+     ]
+    },
+    {
+     "label": "Банковские депозиты",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "73 519",
+      "7 589"
+     ]
+    },
+    {
+     "label": "Денежные средства и их эквивалею•ы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "38 787",
+      "81 127"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "376 865",
+      "335 104"
+     ]
+    },
+    {
+     "label": "Активы выбывающей группы, предназначенные для продажи",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "1 986"
+     ]
+    },
+    {
+     "label": "Инвестиция в ассоции ованную компапшо, предназначенная для продажи",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "9776"
+     ]
+    },
+    {
+     "label": "Итого оборотные активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "376 865",
+      "346 866"
+     ]
+    },
+    {
+     "label": "Всего активы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "699 482",
+      "658 735"
+     ]
+    },
+    {
+     "label": "Капитал",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Акционерный капитал",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "12 473",
+      "12 473"
+     ]
+    },
+    {
+     "label": "Добавочный капитал",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "10431",
+      "10431"
+     ]
+    },
+    {
+     "label": "Собственные акции, вьжупленные у акционеров",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "(258)",
+      "(258)"
+     ]
+    },
+    {
+     "label": "Нераспределенная прибыль и прочие резервы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "383 794",
+      "348 337"
+     ]
+    },
+    {
+     "label": "Капитал, относящийся к акционерам АК «АЛРОСА» (ПАО)",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "406 440",
+      "370 983"
+     ]
+    },
+    {
+     "label": "Неконтролирующая доля участия",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "274",
+      "(2 030)"
+     ]
+    },
+    {
+     "label": "Итого капитал",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "406 714",
+      "368 953"
+     ]
+    },
+    {
+     "label": "Обязательства",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Долгосрочные обязательства",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Долгосрочные кредиты и займы и прочие финансовые обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "108 647",
+      "128 704"
+     ]
+    },
+    {
+     "label": "Резерв по пенсионным обязательствам",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "3 614",
+      "3 879"
+     ]
+    },
+    {
+     "label": "Прочие резервы",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "23 907",
+      "18 150"
+     ]
+    },
+    {
+     "label": "Огложенные налоговые обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "10 148",
+      "10210"
+     ]
+    },
+    {
+     "label": "Государственные субсидии",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "2 147",
+      "2 085"
+     ]
+    },
+    {
+     "label": "Прочие дојтгосрочньге обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "7 305",
+      "270"
+     ]
+    },
+    {
+     "label": "Итого долгосрочные обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "155 768",
+      "163 298"
+     ]
+    },
+    {
+     "label": "Краткосрочные обязательства",
+     "indent": 0,
+     "bold": true,
+     "section": true,
+     "cells": []
+    },
+    {
+     "label": "Краткосрочные кредиты и займы и прочие финансовые обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "92 050",
+      "67 927"
+     ]
+    },
+    {
+     "label": "Торговая и прочая кредиторская задолженность",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "33 386",
+      "46 038"
+     ]
+    },
+    {
+     "label": "Обязательства по текущему налогу на прибыль",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "784",
+      "422"
+     ]
+    },
+    {
+     "label": "Прочие налоги к уплате",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "9 482",
+      "10638"
+     ]
+    },
+    {
+     "label": "Дивиденды к уплате",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "1 298",
+      "1 296"
+     ]
+    },
+    {
+     "label": "—",
+     "indent": 1,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "137 000",
+      "126 321"
+     ]
+    },
+    {
+     "label": "Обязательства, непосредственно связанные с жгивами выбывающей группы, дредназначенные для продажи",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      null,
+      "163"
+     ]
+    },
+    {
+     "label": "Итого краткосрочные обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "137 000",
+      "126 484"
+     ]
+    },
+    {
+     "label": "Итого обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "292 768",
+      "289 782"
+     ]
+    },
+    {
+     "label": "Всего капитал и обязательства",
+     "indent": 0,
+     "bold": false,
+     "section": false,
+     "cells": [
+      "699 482",
+      "658 735"
+     ]
+    }
+   ]
+  }
+ ],
+ "expected": {
+  "columns": [
+   {
+    "key": "2024-12-31:year",
+    "label": "2024",
+    "end": "2024-12-31",
+    "values": {
+     "total_assets": {
+      "v": 658735.0,
+      "u": "raw"
+     },
+     "equity": {
+      "v": 370983.0,
+      "u": "raw"
+     },
+     "debt": {
+      "v": 196631.0,
+      "u": "raw"
+     },
+     "long_term_liabilities": {
+      "v": 163298.0,
+      "u": "raw"
+     },
+     "short_term_liabilities": {
+      "v": 126484.0,
+      "u": "raw"
+     },
+     "total_liabilities": {
+      "v": 289782.0,
+      "u": "raw"
+     },
+     "net_assets": {
+      "v": 370983.0,
+      "u": "raw"
+     },
+     "book_value": {
+      "v": 370983.0,
+      "u": "raw"
+     }
+    }
+   },
+   {
+    "key": "2025-12-31:year",
+    "label": "2025",
+    "end": "2025-12-31",
+    "values": {
+     "total_assets": {
+      "v": 699482.0,
+      "u": "raw"
+     },
+     "equity": {
+      "v": 406440.0,
+      "u": "raw"
+     },
+     "debt": {
+      "v": 200697.0,
+      "u": "raw"
+     },
+     "long_term_liabilities": {
+      "v": 155768.0,
+      "u": "raw"
+     },
+     "short_term_liabilities": {
+      "v": 137000.0,
+      "u": "raw"
+     },
+     "total_liabilities": {
+      "v": 292768.0,
+      "u": "raw"
+     },
+     "net_assets": {
+      "v": 406440.0,
+      "u": "raw"
+     },
+     "book_value": {
+      "v": 406440.0,
+      "u": "raw"
+     }
+    }
+   }
+  ]
+ }
+}
