@@ -527,6 +527,21 @@ const mkFile = (name) => new File(['%PDF-1.4 test'], name, { type: 'application/
   S.toggle(102);
   S.clear();
   assert(S.selected().length === 0, 'снятие выделения очищает пачку');
+
+  // === 7. Выделение текста строки показателя (копирование) ===
+  // Drag по ячейкам таблицы — это выделение текста, а не клик «показать
+  // диаграмму»: перерисовка по клику сбрасывала браузерное выделение.
+  const hasSelection = R.reportsHasActiveSelection;
+  sandbox.window.getSelection = () => null;
+  assert(hasSelection() === false,
+    'нет window.getSelection — выделения нет (клик переключает диаграмму)');
+  sandbox.window.getSelection = () => ({ toString: () => '' });
+  assert(hasSelection() === false,
+    'свернутое выделение — не активное (клик переключает диаграмму)');
+  sandbox.window.getSelection = () => ({ toString: () => 'Выручка 17 703' });
+  assert(hasSelection() === true,
+    'выделенный текст строки блокирует переключение диаграммы');
+  delete sandbox.window.getSelection;
 })().catch((err) => {
   failures += 1;
   console.error('FAIL:', err);

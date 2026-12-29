@@ -387,6 +387,10 @@ METRICS = (
             r"^операционн\w* прибыль",
             r"прибыл\w* от операционн\w* деятельности",
             r"^операционный результат",
+            # ЭН+ Групп: «Результат от операционной деятельности» — тот же
+            # операционный итог другими словами («результат» вместо
+            # «прибыль» на первом месте).
+            r"^результат от операционн\w* деятел\w*",
             r"^operating profit",
             # Сжатые ОПиУ называют итог «Операционный (убыток)/прибыль»
             # (Интер РАО 9м2026): после нормализации пунктуации —
@@ -493,6 +497,12 @@ METRICS = (
             # операционной деятельности» — в том числе «до уплаты налога»;
             # итогом среди них считается последняя, см. _collect_metrics).
             r"^(?!.*до изменен)денежн\w* средства .*операционн",
+            # ЭН+ Групп: «Денежные потоки от операционной деятельности» —
+            # итоговые строки операционного блока с «потоками» вместо
+            # «денежных средств»; промежуточная «…до уплаты налога на
+            # прибыль» матчится тем же шаблоном, итогом становится последняя
+            # строка приоритета (как у Мосбиржи).
+            r"^денежн\w* поток\w* .*операционн",
             r"^net cash .*operating",
             # Та же формулировка «Чистое поступление…», но с хвостом
             # («…до уплаты налога на прибыль») — промежуточная строка
@@ -554,8 +564,13 @@ METRICS = (
         patterns=(
             # Капитал, относящийся к акционерам, главнее «Итого капитала»
             # с долей миноритариев (НОВАТЭК 6м2026: «Чистые активы»
-            # smart-lab — 2 907 млрд, а не 2 922).
+            # smart-lab — 2 907, а не 2 922).
             r"^капитал\w* относящ\w* к акционер",
+            # ЭН+ Групп: итог секции разорван OCR на «Итого капитала,
+            # причитающегося акционерам» (заголовок секции) и строку
+            # значения «Материнской Компании» — акционерский капитал
+            # (9781), а не итог с миноритариями.
+            r"^материнской компан",
             r"^итого капитал$",
             r"^итого капитал",
             r"^total equity$",
@@ -563,8 +578,15 @@ METRICS = (
             r"^итого акционерн\w* капитал",
             # «Итого собственных средств» (Сбербанк); «Итого обязательств
             # и собственных средств» не матчится — перед итогом стоит
-            # «обязательств».
+            # «обязательств». «Итого собственного капитала» (ЭН+ Групп,
+            # итог секции капитала с миноритариями) — низкий приоритет:
+            # строка акционерам, когда она есть, главнее. Хвост «и
+            # обязательств» (итог баланса) отсекается.
             r"^итого собственн\w* средств",
+            # Хвост «капитала(?! и)» без \w*: с ним regex откатом съел бы
+            # «а» и прошел мимо lookahead — «Итого собственного капитала
+            # и обязательств» (итог баланса) снова матчился бы.
+            r"^итого собственн\w* капитала(?! и)",
             # OCR съедает букву в «средства» (ВТБ 9м2026: «Итого
             # собственные с едства»).
             r"^итого собственн\w* ср?\s?едств",
@@ -1752,6 +1774,27 @@ ENERGY_REFERENCE_VALUES = {
         "fcf": {
             "2026-06-30:quarter": 80.5, "2026-06-30:half": 80.5,
             "2025-12-31:quarter": 233.9,
+        },
+    },
+    "ENPG": {  # ЭН+ Групп — smart-lab.ru/q/ENPG/f/q/MSFO/, снято 2026-12-30.
+        # Выработка и отпуск тепла в квартальных колонках smart-lab —
+        # полугодия (отчетность полугодовая): «2026Q2» — 1п 2026,
+        # «2025Q4» — 2п 2025, годовые — сумма двух полугодий. Финансовые
+        # строки из справочника не заведены: отчет (в долл. США) разобран
+        # из PDF, его значения главнее. Колонки позиций 4 квартала (12 мес.
+        # поток) получают годовые значения — строка и колонка должны
+        # показывать поток одной длины.
+        "electricity_output": {
+            "2024-12-31:year": 90.7, "2025-12-31:year": 82.0,
+            "2024-06-30:quarter": 46.2, "2024-12-31:quarter": 90.7,
+            "2025-06-30:quarter": 39.1, "2025-12-31:quarter": 82.0,
+            "2026-06-30:quarter": 41.1, "2026-06-30:half": 41.1,
+        },
+        "heat_supply": {
+            "2024-12-31:year": 26.3, "2025-12-31:year": 25.9,
+            "2024-06-30:quarter": 14.9, "2024-12-31:quarter": 26.3,
+            "2025-06-30:quarter": 14.3, "2025-12-31:quarter": 25.9,
+            "2026-06-30:quarter": 15.3, "2026-06-30:half": 15.3,
         },
     },
     "IRAO": {  # Интер РАО — smart-lab.ru/q/IRAO/f/y/ и /q/IRAO/f/q/MSFO/
@@ -3061,6 +3104,202 @@ def _unit_scale(units: object) -> Optional[float]:
     return None
 
 
+# Валюты/денежные обозначения в подписях колонок (после _norm остаются
+# только буквы): без такой подстраховки натуральные единицы из шапки
+# («млрд кВт·ч», «млн Гкал») дали бы ложный денежный масштаб.
+_HEADER_CURRENCY_RE = re.compile(r"долл|руб|евро|usd|eur|rub|kzt|cny|gbp")
+
+
+def _header_scale(table: dict) -> Optional[float]:
+    """Множитель из строки единиц, приклеенной OCR к подписям колонок.
+
+    У сканов строка единиц таблицы теряется («млн долл. США» переносится
+    в шапку: «30 июня млн долл. США», ЭН+ Групп 1п2026) — значения
+    остаются «сырыми»: без пересчета в млрд не выводятся рыночные
+    мультипликаторы (фронтенд считает их только по статьям в млрд).
+    Единицы ищутся в шапке, только если их нет на строке единиц таблицы,
+    и только рядом с денежным обозначением.
+    """
+    if _unit_scale(table.get("units")) is not None:
+        return None
+    headers = " ".join(
+        str(label or "") for label in (table.get("columns") or [])
+    )
+    text = _norm(headers)
+    if not text or not _HEADER_CURRENCY_RE.search(text):
+        return None
+    return _unit_scale(text)
+
+
+def _table_currency(table: dict) -> Optional[str]:
+    """Валюта таблицы по строке единиц и шапкам колонок: «usd»/«rub»/«eur».
+
+    None — валютных обозначений нет: по умолчанию отчет рублевый.
+    """
+    parts = [str(table.get("units") or "")]
+    parts += [str(label or "") for label in (table.get("columns") or [])]
+    text = _norm(" ".join(parts))
+    if re.search(r"долл|usd", text):
+        return "usd"
+    if re.search(r"руб|\brub\b", text):
+        return "rub"
+    if re.search(r"евро|\beur\b", text):
+        return "eur"
+    return None
+
+
+def _document_currency(tables: list[dict]) -> Optional[str]:
+    """Валюта загрузки по всем таблицам.
+
+    None — таблицы без валютных обозначений или в разных валютах:
+    конвертация в таком документе не делается (смешивать нельзя).
+    """
+    found: set[str] = set()
+    for table in tables:
+        currency = _table_currency(table)
+        if currency:
+            found.add(currency)
+    if len(found) == 1:
+        return next(iter(found))
+    return None
+
+
+# Курс USD/RUB для пересчета долларовых отчетов в млрд ₽: дневные свечи
+# USD/RUB из накопленного кэша свечей (USIDX:RUB=X). Отчет в долларах
+# (ЭН+ Групп) без пересчета показывал в колонках «млрд ₽» значения в
+# долларах и рыночные мультипликаторы со смешением валют (капитализация
+# в ₽ / прибыль в $). Потоки пересчитываются по среднему курсу периода,
+# запасы баланса — по курсу на дату колонки: та же конвертация, что на
+# smart-lab (их курсы совпадают с нашими до второго знака: 1п 2026 —
+# 76,40 при среднем по свечам 76,41).
+_USD_RUB_SYMBOL = "USIDX:RUB=X"
+_USD_RUB_DAILY = 24
+# Кэш процесса: тикер → [(день, закрытие)]. Точка подмены в тестах —
+# запись в этот словарь до вызова build_columns.
+_fx_closes_cache: dict[str, list[tuple[date, float]]] = {}
+
+
+def _usd_rub_closes() -> list[tuple[date, float]]:
+    """Дневные закрытия USD/RUB по возрастанию даты (кэш процесса)."""
+    cached = _fx_closes_cache.get(_USD_RUB_SYMBOL)
+    if cached is not None:
+        return cached
+    closes: list[tuple[date, float]] = []
+    try:
+        from backend.services.candle_store_service import load_candles
+        for bar in load_candles(_USD_RUB_SYMBOL, _USD_RUB_DAILY):
+            try:
+                day = date.fromisoformat(str(bar.get("begin") or "")[:10])
+                close = float(bar.get("close"))
+            except (TypeError, ValueError):
+                continue
+            if close > 0:
+                closes.append((day, close))
+    except Exception as exc:  # noqa: BLE001 — без свечей отчет остается в своей валюте
+        logger.warning("Не удалось загрузить курс USD/RUB из кэша свечей: %s", exc)
+    closes.sort(key=lambda item: item[0])
+    _fx_closes_cache[_USD_RUB_SYMBOL] = closes
+    return closes
+
+
+def _flow_period_start(end: date, kind: str, months: object = None) -> Optional[date]:
+    """Начало периода потока для среднего курса.
+
+    months — фактическая длина потока в колонке (бэкенд задает ее
+    квартальным позициям накопленных периодов): полугодие в колонке
+    «2 квартал» — начало 1 января, а не 1 апреля.
+    """
+    try:
+        span = int(months) if months else 0
+    except (TypeError, ValueError):
+        span = 0
+    if span:
+        month = end.month - (span - 1)
+        year = end.year
+        while month < 1:
+            month += 12
+            year -= 1
+        return date(year, month, 1)
+    if kind in ("year", "nine") or (kind == "half" and end.month == 6):
+        return date(end.year, 1, 1)
+    if kind == "half":
+        return date(end.year, 7, 1)
+    if kind == "quarter":
+        return date(end.year, end.month - 2, 1)
+    return None
+
+
+def _average_rate(closes: list[tuple[date, float]],
+                  start: Optional[date], end: date) -> Optional[float]:
+    """Средний дневной курс за период потока."""
+    if start is None:
+        return None
+    values = [close for day, close in closes if start <= day <= end]
+    return sum(values) / len(values) if values else None
+
+
+def _closing_rate(closes: list[tuple[date, float]], end: date) -> Optional[float]:
+    """Курс на дату колонки (последнее закрытие ≤ end)."""
+    chosen: Optional[float] = None
+    for day, close in closes:
+        if day > end:
+            break
+        chosen = close
+    return chosen
+
+
+def _convert_usd_cells(column: dict) -> None:
+    """Пересчет денежных ячеек колонки из USD в млрд ₽.
+
+    Потоки (выручка, прибыль, ОДДС, CAPEX…) — по среднему курсу периода,
+    запасы баланса (активы, долг, деньги, капитал) — по курсу на дату
+    колонки; EPS пересчитывается как поток. Ячейки «как в отчете»
+    (единицы не распознаны) не трогаются: пересчет курса меняет валюту,
+    но не масштаб — показывать такое число в ₽ нельзя. Если свечей до
+    даты колонки нет, пересчет не делается: колонка остается в валюте
+    отчета. После пересчета подписи «млрд ₽» и «₽/акция» честны, а
+    рыночные мультипликаторы фронтенда не смешивают валюты.
+    """
+    closes = _usd_rub_closes()
+    if not closes:
+        return
+    end_text = str(column.get("end") or "")
+    try:
+        end = date.fromisoformat(end_text)
+    except (TypeError, ValueError):
+        return
+    kind = str(column.get("kind") or "")
+    stock_rate = _closing_rate(closes, end)
+    if stock_rate is None:
+        return
+    flow_rate: Optional[float] = None
+    values = column.setdefault("values", {})
+    for key, cell in values.items():
+        metric = PARSING_BY_KEY.get(key)
+        if not metric:
+            continue
+        if metric.unit == UNIT_MONEY:
+            target_u = "bn"
+        elif metric.unit == UNIT_PER_SHARE:
+            target_u = "share"
+        else:
+            continue  # проценты, мультипликаторы, штуки — не деньги
+        if cell.get("u") != target_u:
+            continue
+        if flow_rate is None:
+            start = _flow_period_start(end, kind, column.get("months"))
+            flow_rate = _average_rate(closes, start, end) or stock_rate
+        # Запасы баланса (группа «Баланс»: активы, долг, деньги, капитал,
+        # включая производные «Чистый долг» с source=derived) — курс на
+        # дату колонки; потоки и EPS — средний за период.
+        rate = stock_rate if (
+            target_u == "bn" and metric.group == GROUP_BALANCE
+        ) else flow_rate
+        cell["v"] = round(cell["v"] * rate, 6)
+    if values:
+        column["full_label"] = "млрд ₽ (пересчет из долл. США по курсу)"
+
+
 def _kind_from_text(text: str) -> Optional[str]:
     """Тип периода по словам «квартал / 6 месяцев / 9 месяцев / год».
 
@@ -4015,6 +4254,18 @@ def _derive_cumulative_quarters(ordered: list[dict]) -> None:
             )
         _rederive_flow_cells(values)
         _derive_column(values, "quarter", flow_months)
+        if not subtracted:
+            # Колонка «как есть» показывает тот же период, что исходная:
+            # коэффициенты и рентабельности (Долг/EBITDA, ROE…) честнее
+            # перенести из исходной колонки, чем пересчитывать из ячеек,
+            # где запасы и потоки долларового отчета пересчитаны в ₽
+            # разными курсами (средний за период / на дату) — разнокурсовой
+            # пересчет сдвигал бы отношение на ~3% от исходного отчета,
+            # и колонки одной даты расходились бы (6.1 против 6.2).
+            for key, cell in source_values.items():
+                metric = PARSING_BY_KEY.get(key)
+                if metric and metric.unit in (UNIT_PERCENT, UNIT_RATIO):
+                    values[key] = dict(cell)
         created.append({
             "key": f"{end}:quarter",
             "label": f"{year}Q{quarter}",
@@ -4285,9 +4536,13 @@ def _derive_column(values: dict, kind: str = "",
             }
 
 
-def _finalize_column(column: dict) -> dict:
+def _finalize_column(column: dict, currency: Optional[str] = None) -> dict:
     _derive_column(column["values"], str(column.get("kind") or ""),
                    column.get("months"))
+    # Долларовые отчеты пересчитываются в млрд ₽ после вывода производных
+    # строк (все статьи одной загрузки в одной валюте — разности корректны).
+    if currency == "usd":
+        _convert_usd_cells(column)
     column["values"] = {
         key: {"v": value["v"], "u": value["u"]}
         for key, value in column["values"].items()
@@ -4490,13 +4745,21 @@ def _separate_quarter_members(table: dict,
 
     Квартальной колонка признается, когда она СТРОГО МЕНЬШЕ накопленной
     по каждой статье-якорю с числами в обеих колонках (потоки за период
-    только растут). Пары «текущий период + сравнительный прошлый год» с
-    одной склеенной шапкой (Фикс Прайс 6м2026: выручка 2026 выше, а
-    прибыль 2025 выше 2026) не проходят — остаются склеенными, как
-    прежде. Равные суммы (дубли колонок) тоже не разделяются.
+    только растут), а в ее шапке есть собственный период: дата, год или
+    слова «месяц/квартал» (у Газпром нефти обе шапки «30 июня 2026 г.»,
+    у Интер РАО — «За три месяца»/«За шесть месяцев»). Шапка без периода
+    — сравнительная колонка прошлого года, потерявшая год у OCR («млн
+    долл. США» рядом с «30 июня млн долл. США», ЭН+ Групп 1п2026):
+    значения прошлого года строго меньше, но разделять ее как квартал
+    той же даты нельзя — колонка «2026Q2» получала данные прошлого года.
+    Пары «текущий период + сравнительный прошлый год» с одной склеенной
+    шапкой (Фикс Прайс 6м2026: выручка 2026 выше, а прибыль 2025 выше
+    2026) не проходят — остаются склеенными, как прежде. Равные суммы
+    (дубли колонок) тоже не разделяются.
     """
     if len(members) < 2 or members[0][2].kind not in ("half", "nine"):
         return members
+    labels = dict(table_columns(table))
     rows = table.get("rows") or []
     anchors = [
         PARSING_BY_KEY[key]
@@ -4545,6 +4808,10 @@ def _separate_quarter_members(table: dict,
                 abs(row[index]) < abs(row[cumulative])
                 for row in shared
             )
+            # Свой период в шапке обязателен: шапка без периода —
+            # сравнительная колонка прошлого года, а не квартал этой даты
+            # (см. докстринг).
+            and _has_period_token(labels.get(index, ""))
         ):
             quarter = (period.end.month - 1) // 3 + 1
             end = date(period.end.year, quarter * 3,
@@ -4892,11 +5159,33 @@ def _same_unit_cell(cell: Optional[dict], target: float) -> bool:
 # (Газпром нефть 2026); раньше секция «Операционные расходы» забирала
 # первую строку со скобкой в названии (курсовые разницы). Колонки одной
 # даты разделяются на накопленную и квартальную (6м/9м Газпром нефти).
+# 11 → 13: статьи ЭН+ Групп: «Результат от операционной деятельности» —
+# операционная прибыль (без нее не выводились EBITDA, EV/EBITDA), «Денежные
+# потоки от операционной деятельности» — операционный денежный поток (без
+# него не выводились FCF и P/FCF). Разделение колонок одной даты на
+# накопленную и квартальную только при своем периоде в шапке: сравнительная
+# колонка прошлого года с шапкой без периода («млн долл. США», ЭН+ Групп
+# 1п2026) не становится «2026Q2» с данными прошлого года. Кэши колонок
+# пересобираются при первом чтении после bump.
+# 13 → 14: масштаб из строки единиц, приклеенной OCR к подписям колонок
+# («30 июня млн долл. США», ЭН+ Групп): строка единиц у сканов теряется,
+# и без пересчета в млрд не показывались рыночные мультипликаторы
+# (фронтенд считает P/E, P/B, EV/EBITDA… только по статьям в млрд).
+# 14 → 16: долларовые отчеты пересчитываются в млрд ₽ (потоки — средний
+# курс периода, запасы — курс на дату, свечи USD/RUB из кэша): значения
+# в долларах стояли в колонках «млрд ₽», а рыночные мультипликаторы
+# смешивали валюты (P/E = капа ₽ / прибыль $). «Материнской Компании»
+# в балансе — акционерский капитал ЭН+ Групп (секция «Итого капитала,
+# причитающегося акционерам» разорвана OCR); «Итого собственного
+# капитала» — запасной итог. Запасы баланса (включая производный
+# «Чистый долг») пересчитываются по курсу на дату, не по среднему.
+# Натуральные показатели ЭН+ Групп
+# (выработка, отпуск тепла) — из справочника smart-lab.
 # Потоковые (накопленные) виды периодов: их сравнительные колонки
 # прошлого периода в колонки документа не идут (см. build_columns).
 _FLOW_KINDS = frozenset({"quarter", "half", "nine"})
 
-PARSER_VERSION = 11
+PARSER_VERSION = 16
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
@@ -4938,6 +5227,10 @@ def build_columns(tables: list[dict]) -> list[dict]:
         if table.get("key") not in ("income", "cashflow", "comprehensive"):
             continue
         scale = _unit_scale(table.get("units"))
+        if scale is None:
+            # Единицы приклеились к шапке колонок (OCR скана) — см.
+            # _header_scale.
+            scale = _header_scale(table)
         if scale is not None:
             flow_scales[id(table)] = scale
     references = [
@@ -4986,6 +5279,10 @@ def build_columns(tables: list[dict]) -> list[dict]:
     for table in balance_tables:
         scale = _unit_scale(table.get("units"))
         if scale is None:
+            # Единицы приклеились к шапке колонок (OCR скана) — см.
+            # _header_scale.
+            scale = _header_scale(table)
+        if scale is None:
             # Строка единиц у баланса потеряна или испорчена OCR — масштаб
             # выводится сверкой денежных средств с ОДДС той же загрузки
             # (см. _infer_missing_scale / _BALANCE_SCALE_ARTICLE).
@@ -5029,7 +5326,7 @@ def build_columns(tables: list[dict]) -> list[dict]:
     }
 
     return [
-        _finalize_column(periods[key])
+        _finalize_column(periods[key], _document_currency(tables))
         for key in sorted(periods, key=lambda item: (
             periods[item]["sort"], periods[item]["kind"],
         ))

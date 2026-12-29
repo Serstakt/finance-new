@@ -647,6 +647,17 @@
     return false;
   }
 
+  // В таблице показателей строки кликом разворачивают диаграмму, но
+  // тем же кликом выделяют текст для копирования: перерисовка таблицы
+  // по клику сбрасывает браузерное выделение. Клик с активным выделением
+  // (drag по ячейкам, двойной клик по слову) — это выделение, а не
+  // команда «показать диаграмму»: диаграмма не переключается, таблица
+  // не перерисовывается.
+  function hasActiveSelection() {
+    const selection = window.getSelection();
+    return Boolean(selection && String(selection).length);
+  }
+
   function canChangeView(columns) {
     // «Изм. %» имеет смысл, только если есть хотя бы два периода
     // одного типа (квартал к кварталу, год к году).
@@ -1789,21 +1800,28 @@
         // Клик по строке показателя MOEX-таблицы — развернуть/свернуть
         // диаграмму значений (та же механика, что в USA-таблице ниже).
         // Проверка до data-filter: tr не содержит чипов, конфликтов нет.
+        // Выделение текста строки (ради копирования) диаграмму не
+        // переключает — перерисовка сбросила бы выделение.
         const chartRow = event.target.closest('tr[data-chart-row]');
         if (chartRow) {
-          const key = chartRow.getAttribute('data-chart-row');
-          state.chartMetricKey = state.chartMetricKey === key ? '' : key;
-          renderMain();
+          if (!hasActiveSelection()) {
+            const key = chartRow.getAttribute('data-chart-row');
+            state.chartMetricKey = state.chartMetricKey === key ? '' : key;
+            renderMain();
+          }
           return;
         }
         // Клик по строке показателя USA-таблицы — развернуть/свернуть
         // диаграмму значений. Проверка до data-filter: tr не содержит
-        // чипов, конфликтов нет.
+        // чипов, конфликтов нет. Выделение текста не разворачивает
+        // диаграмму — как в MOEX-таблице выше.
         const usRow = event.target.closest('tr[data-us-row]');
         if (usRow) {
-          const key = usRow.getAttribute('data-us-row');
-          state.usChartKey = state.usChartKey === key ? '' : key;
-          renderMain();
+          if (!hasActiveSelection()) {
+            const key = usRow.getAttribute('data-us-row');
+            state.usChartKey = state.usChartKey === key ? '' : key;
+            renderMain();
+          }
           return;
         }
         // Табы вида отчётности USA-бумаг (ОПиУ/Баланс/ДДС) — до проверки
@@ -2006,6 +2024,9 @@
   // Мультипликатор по текущей капитализации (pe/pb/ev_ebitda/ps/p_fcf/
   // fcf_yield) — для тестов.
   window.reportsMarketCell = marketCell;
+  // Активное текстовое выделение (клик по строке не переключает диаграмму)
+  // — для тестов.
+  window.reportsHasActiveSelection = hasActiveSelection;
   // Резолвер ячейки (отчёт → живая капитализация) и сеттер капитализации —
   // для тестов строки «Капитализация».
   window.reportsCellForMetric = cellForMetric;
