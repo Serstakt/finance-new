@@ -784,6 +784,12 @@ BANK_ONLY_METRICS = (
         "operating_expenses", "Операционные расходы", UNIT_MONEY,
         GROUP_INCOME, "income",
         patterns=(
+            # «Итого операционные расходы» — итог блока расходов в ОПиУ
+            # нефтегаза (Газпром нефть 3м/6м/9м 2026). Без этого шаблона
+            # итог не становился кандидатом, и статья получала значение
+            # строки-продолжения секции «Операционные расходы» (первая
+            # попавшаяся строка со скобкой в названии — курсовые разницы).
+            r"^итого операционн\w* расход",
             r"^операционн\w* расход",
             r"^operating expenses",
             # «Непроцентные расходы» — тот же блок расходов в ОПиУ
@@ -4461,6 +4467,97 @@ def _yearless_periods(yearless: list[tuple[int, str]], raw_title: str,
     return assigned
 
 
+# Статьи, по сумме которых накопленная колонка отличается от квартальной
+# на ту же дату: потоки за полугодие/9 месяцев всегда больше потока
+# отдельного квартала (проверяются на положительность).
+_QUARTER_SPLIT_ANCHORS = ("revenue", "operating_profit", "profit_before_tax",
+                          "net_profit", "net_profit_total", "eps")
+
+
+def _separate_quarter_members(table: dict,
+                              members: list[tuple[int, int, _Period]],
+                              ) -> list[tuple[int, int, _Period]]:
+    """Разделяет колонки одного периода на накопленную и квартальную.
+
+    members — колонки таблицы с одним ключом периода (дата + тип): шапка
+    не различила «за квартал» и «за накопленный период». У Интер РАО
+    подписи «За три месяца, / За шесть месяцев,» сохраняются и колонки
+    получают свои периоды еще при разборе; у Газпром нефти (6м/9м 2026)
+    OCR оставил в шапке только дату — обе колонки «30 июня 2026 г.»
+    склеивались в одну накопленную, и значения первой (квартальной)
+    вытесняли накопленный период. Накопленной считается колонка с
+    большей суммой статей-якорей.
+
+    Квартальной колонка признается, когда она СТРОГО МЕНЬШЕ накопленной
+    по каждой статье-якорю с числами в обеих колонках (потоки за период
+    только растут). Пары «текущий период + сравнительный прошлый год» с
+    одной склеенной шапкой (Фикс Прайс 6м2026: выручка 2026 выше, а
+    прибыль 2025 выше 2026) не проходят — остаются склеенными, как
+    прежде. Равные суммы (дубли колонок) тоже не разделяются.
+    """
+    if len(members) < 2 or members[0][2].kind not in ("half", "nine"):
+        return members
+    rows = table.get("rows") or []
+    anchors = [
+        PARSING_BY_KEY[key]
+        for key in _QUARTER_SPLIT_ANCHORS if key in PARSING_BY_KEY
+    ]
+    indexes = [index for _sort, index, _period in members]
+    anchor_rows: list[dict[int, float]] = []
+    for table_row in rows:
+        label = str(table_row.get("label") or "")
+        if not any(_match_priority(metric, label) is not None
+                   for metric in anchors):
+            continue
+        values: dict[int, float] = {}
+        for index in indexes:
+            cells = table_row.get("cells") or []
+            raw = cells[index] if index < len(cells) else None
+            if raw is None or not str(raw).strip():
+                continue
+            number = _parse_number(raw)
+            if number is not None:
+                values[index] = number
+        if values:
+            anchor_rows.append(values)
+    if len(anchor_rows) < 2:
+        return members
+    totals = {
+        index: sum(abs(row[index]) for row in anchor_rows if index in row)
+        for index in indexes
+    }
+    cumulative = max(totals, key=lambda index: totals[index])
+    best = totals[cumulative]
+    if best <= 0:
+        return members
+    separated: list[tuple[int, int, _Period]] = []
+    shared = [
+        row for row in anchor_rows
+        if all(index in row for index in indexes)
+    ]
+    for sort, index, period in members:
+        if (
+            index != cumulative
+            and totals[index] < best
+            # Строго меньше по каждой статье с числами в обеих колонках.
+            and shared
+            and all(
+                abs(row[index]) < abs(row[cumulative])
+                for row in shared
+            )
+        ):
+            quarter = (period.end.month - 1) // 3 + 1
+            end = date(period.end.year, quarter * 3,
+                       _last_day(period.end.year, quarter * 3))
+            period = _Period(
+                end=end, kind="quarter", quarter=quarter,
+                label=f"{period.end.year}Q{quarter}",
+                full_label=period.full_label,
+            )
+        separated.append((sort, index, period))
+    return separated
+
+
 def _table_periods(table: dict,
                    context_years: Optional[dict] = None,
                    ) -> list[tuple[int, _Period]]:
@@ -4494,7 +4591,18 @@ def _table_periods(table: dict,
             yearless.append((index, label))
     if yearless and not parsed:
         parsed.extend(_yearless_periods(yearless, raw_title, context_years))
-    return [(index, period) for _sort, index, period in parsed]
+    # Колонки с одной датой могут быть и накопленным периодом, и отдельным
+    # кварталом на ту же дату (см. _separate_quarter_members).
+    by_key: dict[str, list[tuple[int, int, _Period]]] = {}
+    for entry in parsed:
+        by_key.setdefault(entry[2].key, []).append(entry)
+    result: list[tuple[int, _Period]] = []
+    for members in by_key.values():
+        result.extend(
+            (index, period)
+            for _sort, index, period in _separate_quarter_members(table, members)
+        )
+    return result
 
 
 def period_key(label: object, fallback_text: str = "") -> str:
@@ -4780,11 +4888,15 @@ def _same_unit_cell(cell: Optional[dict], target: float) -> bool:
 # деятельность, если отчет ее выделяет — ЛУКОЙЛ 1225), а не прибыль за
 # период; от нее же считаются чистые рентабельности. Кэши колонок
 # пересобираются из tables_json при первом чтении.
+# 9 → 10: «Итого операционные расходы» — статья опер. расходов нефтегаза
+# (Газпром нефть 2026); раньше секция «Операционные расходы» забирала
+# первую строку со скобкой в названии (курсовые разницы). Колонки одной
+# даты разделяются на накопленную и квартальную (6м/9м Газпром нефти).
 # Потоковые (накопленные) виды периодов: их сравнительные колонки
 # прошлого периода в колонки документа не идут (см. build_columns).
 _FLOW_KINDS = frozenset({"quarter", "half", "nine"})
 
-PARSER_VERSION = 10
+PARSER_VERSION = 11
 
 
 def build_columns(tables: list[dict]) -> list[dict]:
