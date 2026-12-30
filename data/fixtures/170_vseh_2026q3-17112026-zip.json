@@ -740,7 +740,51 @@
     "end": "2025-12-31",
     "values": {
      "operating_cash_flow": {
-      "v": 0.000151,
+      "v": 18.295602,
+      "u": "bn"
+     },
+     "amortization": {
+      "v": 4.74065,
+      "u": "bn"
+     },
+     "capex": {
+      "v": 1.003116,
+      "u": "bn"
+     },
+     "cash": {
+      "v": 12.888264,
+      "u": "bn"
+     },
+     "total_assets": {
+      "v": 68.601547,
+      "u": "bn"
+     },
+     "long_term_liabilities": {
+      "v": 14.92465,
+      "u": "bn"
+     },
+     "debt": {
+      "v": 7.88797,
+      "u": "bn"
+     },
+     "short_term_liabilities": {
+      "v": 47.846202,
+      "u": "bn"
+     },
+     "total_liabilities": {
+      "v": 62.770852,
+      "u": "bn"
+     },
+     "fcf": {
+      "v": 17.292486,
+      "u": "bn"
+     },
+     "net_debt": {
+      "v": -5.000294,
+      "u": "bn"
+     },
+     "net_assets": {
+      "v": 5.830695,
       "u": "bn"
      }
     }
@@ -751,15 +795,51 @@
     "end": "2026-09-30",
     "values": {
      "operating_cash_flow": {
-      "v": -3.2e-05,
+      "v": 19.337529,
+      "u": "bn"
+     },
+     "amortization": {
+      "v": 4.854375,
       "u": "bn"
      },
      "capex": {
-      "v": 0.000568,
+      "v": 0.568031,
+      "u": "bn"
+     },
+     "cash": {
+      "v": 15.874074,
+      "u": "bn"
+     },
+     "total_assets": {
+      "v": 78.858786,
+      "u": "bn"
+     },
+     "long_term_liabilities": {
+      "v": 16.790895,
+      "u": "bn"
+     },
+     "debt": {
+      "v": 4.398126,
+      "u": "bn"
+     },
+     "short_term_liabilities": {
+      "v": 54.182789,
+      "u": "bn"
+     },
+     "total_liabilities": {
+      "v": 70.973684,
       "u": "bn"
      },
      "fcf": {
-      "v": -0.0006,
+      "v": 18.769498,
+      "u": "bn"
+     },
+     "net_debt": {
+      "v": -11.475948,
+      "u": "bn"
+     },
+     "net_assets": {
+      "v": 7.885102,
       "u": "bn"
      }
     }

@@ -113,21 +113,38 @@ MAX_PDFS_PER_ARCHIVE = 8
 # «отчет о» («отчет о прибыли … и прочем совокупном Доходе» — это одна
 # совмещённая форма). Ложные совпадения в прозе примечаний отсеивает
 # _parse_table: таблица без чисел не считается найденной.
+# «отчеты о …» (мн. ч., Северсталь: «Раскрываемые … сокращенные отчеты о
+# совокупном доходе») — тот же заголовок формы.
 _TABLE_DEFS = (
     {
         "key": "income",
         "label": "Отчет о прибылях и убытках",
-        "pattern": r"отч[её]т\s+о\s+прибыл\w*(?:\s+(?:и|или)\s+)?убы\w*",
+        "pattern": r"отч[её]т[ыа]?\s+о\s+прибыл\w*(?:\s+(?:и|или)\s+)?убы\w*",
+        # Страницы-сканы: OCR склеивает и коверкает слова заголовка целиком
+        # («сокращенныеютчеты о прибылях и убытках» — «отчеты» слиплось с
+        # «сокращенные», Северсталь 1кв2026), строгий шаблон не спасает.
+        # Строки самого ОПиУ читаются надежно. min_hits=3: «прибыль до
+        # налога» и «прибыль за период» есть и в ОДДС косвенного метода —
+        # только выручка/себестоимость/валовая прибыль отделяют ОПиУ.
+        "signature": (
+            r"выручка",
+            r"себестоимост\w*",
+            r"валов\w* прибыль",
+            r"прибыль до налогообложен\w*|прибыль до налога",
+            r"прибыль\w*\s+за\s+период|чистая прибыль",
+            r"прибыль на акцию",
+        ),
+        "min_hits": 3,
     },
     {
         "key": "comprehensive",
         "label": "Отчет о совокупном доходе",
-        "pattern": r"отч[её]т\s+о\s+(?:\S+\s+){0,6}?совокупном\s+доходе",
+        "pattern": r"отч[её]т[ыа]?\s+о\s+(?:\S+\s+){0,6}?совокупном\s+доходе",
     },
     {
         "key": "cashflow",
         "label": "Отчет о движении денежных средств",
-        "pattern": r"отч[её]т\s+о\s+движении\s+денежных\s+средств",
+        "pattern": r"отч[её]т[ыа]?\s+о\s+движении\s+денежных\s+средств",
         # Страницы-сканы, у которых OCR исказил заголовок («юпўўпя о
         # ─тш¤■хэшш ─хыЄёэ√ї ёЁхдсЄв», Ленэнерго 6м2025): форма узнается
         # по строкам самой таблицы. Секции деятельности стоят не на одной
@@ -146,7 +163,7 @@ _TABLE_DEFS = (
     {
         "key": "equity",
         "label": "Отчет об изменениях в капитале",
-        "pattern": r"отч[её]т\s+об?\s+изменениях\s+в\s+капитале",
+        "pattern": r"отч[её]т[ыа]?\s+об?\s+изменениях\s+в\s+капитале",
     },
     {
         "key": "balance",
@@ -156,7 +173,12 @@ _TABLE_DEFS = (
         # «ПОЛОКЕНИИ», «ПОПОЖЕНИИ» — ВТБ 9м2025, стр. 7-скан) — без этого
         # баланс не находится, и ключ перехватывает обзорная таблица
         # финобзора с колонками «Значение 1..N» без периодов.
-        "pattern": r"бухгалтерск\w*\s+баланс|отч[её]т\s+о\s+финансовом\s+пол\S{0,5}нии",
+        # «оmчет» — текстовый слой с латинской m на месте «т» (кривая
+        # кодировка шрифта, Сургутнефтегаз 2023).
+        "pattern": (
+            r"бухгалтерск\w*\s+баланс"
+            r"|(?:отч[её]т[ыа]?|оmчет)\s+о\s+финансовом\s+пол\S{0,5}нии"
+        ),
         # То же для заголовка «оп∙щет о финансовом положении»
         # (Ленэнерго 6м2025, годовой 2025): итоговые строки баланса
         # («Итого активы / обязательства / капитал») OCR читает чисто.
@@ -203,6 +225,15 @@ _DIGIT_RE = re.compile(r"\d")
 # знак между двумя буквами. Числа («1,5») не задеваются — вокруг цифр,
 # не букв.
 _INTRA_WORD_NOISE_RE = re.compile(r"(?<=[а-яёa-z])[,.>](?=[а-яёa-z])")
+# Латинские двойники кириллицы (битый текстовый слой PDF, «оmчет о
+# финансовом положении» — Сургутнефтегаз 2023): заменяются при denoise-
+# проходе поиска заголовков, как и внутрисловная пунктуация.
+_LATIN_HOMOGLYPHS = str.maketrans({
+    "a": "а", "c": "с", "e": "е", "o": "о", "p": "р", "x": "х",
+    "y": "у", "k": "к", "m": "м", "h": "н", "b": "в", "t": "т",
+    "A": "А", "B": "В", "C": "С", "E": "Е", "H": "Н", "K": "К",
+    "M": "М", "O": "О", "P": "Р", "T": "Т", "X": "Х", "Y": "У",
+})
 _YEAR_RE = re.compile(r"^(?:19|20)\d{2}$")
 _FOOTER_RE = re.compile(r"^(?:\d{1,3}|стр\.\s*\d+|page\s*\d+)$", re.IGNORECASE)
 # Подписи и примечание под таблицей: после них данных уже нет, а номер
@@ -255,6 +286,11 @@ _PERIOD_INFO_RE = re.compile(
 # со сноской) — запасное название колонки, когда подписи периода
 # не распознались.
 _YEAR_LABEL_RE = re.compile(r"^\(?\s*(?:19|20)\d{2}\s*(?:год\w*|г\.)?[\W]*$")
+# Дата в шапке («30.09.2026», «31.12.2025») — тот же запасной период:
+# Совкомфлот ставит годы колонок именно датами («9 месяцев, … 30.09.2026»).
+_DATE_LABEL_RE = re.compile(
+    r"^\(?\s*\d{1,2}\s*[.,]\s*\d{1,2}\s*[.,]\s*(?:19|20)\d{2}\s*\)?[\W]*$"
+)
 
 
 @dataclass
@@ -339,6 +375,8 @@ def _page_lines(page) -> list[Line]:
     """
     raw = page.get_text("rawdict")
     tokens: list[Token] = []
+    current: Optional[dict] = None
+    pending_space = False
     for block in raw.get("blocks", []):
         if block.get("type") != 0:  # только текст, картинки пропускаем
             continue
@@ -346,8 +384,7 @@ def _page_lines(page) -> list[Line]:
             for span in line.get("spans", []):
                 size = float(span.get("size") or 10.0)
                 bold = _span_bold(span)
-                current: Optional[dict] = None
-                pending_space = False
+                span_start = True
 
                 for char in span.get("chars", []):
                     symbol = char.get("c", "")
@@ -357,26 +394,62 @@ def _page_lines(page) -> list[Line]:
                             pending_space = True
                         continue
 
-                    gap = bbox[0] - current["x1"] if current else None
-                    if current is None or gap > size * 0.9:
-                        if current:
+                    # Смена базовой линии — новая строка: токен завершается
+                    # независимо от близости следующего куска по X (правый
+                    # край числа одной строки стоит рядом с началом левого
+                    # края колонки следующей).
+                    if current is not None:
+                        char_center = (bbox[1] + bbox[3]) / 2
+                        line_gap = abs(char_center - (current["y0"] + current["y1"]) / 2)
+                        if line_gap > max(2.5, current["size"] * 0.45):
                             tokens.append(Token(**_finish(current)))
+                            current = None
+                            pending_space = False
+
+                    gap = bbox[0] - current["x1"] if current else None
+                    if current is not None and gap is not None \
+                            and gap > size * 0.9:
+                        # Разрыв больше ~0.9em — новая ячейка таблицы.
+                        tokens.append(Token(**_finish(current)))
+                        current = None
+                        pending_space = False
+                    if current is None:
                         current = {
                             "text": symbol, "x0": bbox[0], "x1": bbox[2],
                             "y0": bbox[1], "y1": bbox[3], "size": size, "bold": bold,
                         }
-                    else:
-                        if pending_space:
-                            current["text"] += " "
-                        current["text"] += symbol
-                        current["x0"] = min(current["x0"], bbox[0])
-                        current["x1"] = max(current["x1"], bbox[2])
-                        current["y0"] = min(current["y0"], bbox[1])
-                        current["y1"] = max(current["y1"], bbox[3])
+                        pending_space = False
+                        span_start = False
+                        continue
+                    # Продолжение токена (зазор впритык). На границе спанов
+                    # разметка PDF рвет число на куски («2», «302», «522»
+                    # вместо «2 302 522» — Сургутнефтегаз 2023): склеиваем
+                    # только ЧИСЛА — у соседних слов зазор той же ширины,
+                    # но склеенное слово ломает сопоставление статей
+                    # («Итоговвыручка» вместо «Итого выручка»).
+                    if span_start and not (
+                        _is_number(current["text"])
+                        and (symbol.isdigit() or symbol in "([)]")
+                    ):
+                        tokens.append(Token(**_finish(current)))
+                        current = {
+                            "text": symbol, "x0": bbox[0], "x1": bbox[2],
+                            "y0": bbox[1], "y1": bbox[3], "size": size, "bold": bold,
+                        }
+                        pending_space = False
+                        span_start = False
+                        continue
+                    if pending_space:
+                        current["text"] += " "
+                    current["text"] += symbol
+                    current["x0"] = min(current["x0"], bbox[0])
+                    current["x1"] = max(current["x1"], bbox[2])
+                    current["y0"] = min(current["y0"], bbox[1])
+                    current["y1"] = max(current["y1"], bbox[3])
                     pending_space = False
 
-                if current:
-                    tokens.append(Token(**_finish(current)))
+    if current:
+        tokens.append(Token(**_finish(current)))
 
     tokens = [t for t in tokens if t.text]
     if not tokens:
@@ -423,6 +496,10 @@ def _page_text(
             continue
         if denoise:
             text = _INTRA_WORD_NOISE_RE.sub("", text)
+            # Латинские двойники кириллицы в текстовом слое («оmчет о
+            # финансовом положении» — латинское m, Сургутнефтегаз 2023):
+            # строгий паттерн названия формы на них не срабатывает.
+            text = text.translate(_LATIN_HOMOGLYPHS)
         spans.append((pos, pos + len(text), idx))
         parts.append(text)
         pos += len(text) + 1
@@ -530,7 +607,11 @@ def _find_statement_heading(
         for order, pattern in enumerate(patterns):
             if order not in hits and re.search(pattern, text, re.IGNORECASE):
                 hits.add(order)
-    if len(hits) < 2:
+    # min_hits — для форм с широкоходовыми признаками: у ОДДС косвенного
+    # метода совпадают два признака ОПиУ («прибыль до налога», «прибыль за
+    # период»), поэтому ОПиУ узнается минимум по трем (Северсталь 1кв2026:
+    # отсканированный ОПиУ с заголовком «сокращенныеютчеты»).
+    if len(hits) < definition.get("min_hits", 2):
         return None
 
     units_idx = next(
@@ -577,12 +658,15 @@ def _cluster(values: list[float], tolerance: float) -> list[list[float]]:
 
 def _build_columns(lines: list[Line], page_width: float) -> list[Column]:
     """Колонки по правым краям чисел: числа в финтаблицах выровнены вправо."""
-    numbers = [
-        (t.x1, t.x0, t.size, t.text)
-        for line in lines
-        for t in line.tokens
-        if _is_number(t.text)
-    ]
+    numbers = []
+    for line in lines:
+        numeric = [t for t in line.tokens if _is_number(t.text)]
+        # Строка только из годов шапки («2026 2025 2026 2025», Северсталь
+        # 9м2026) — это подписи колонок, а не данные: без этого исключения
+        # годы сдвигали границы колонок и попадали в значения.
+        if numeric and all(_is_year(t.text) for t in numeric):
+            continue
+        numbers.extend((t.x1, t.x0, t.size, t.text) for t in numeric)
     if not numbers:
         return []
 
@@ -603,6 +687,16 @@ def _build_columns(lines: list[Line], page_width: float) -> list[Column]:
         else:
             merged.append(list(group))
 
+    # Кластеры-одиночки — не колонки: годы из дат в названиях статей и
+    # шапке («на 31 декабря 2023»), случайные числа. Настоящая колонка
+    # держит десятки значений, у «кластера» из дат 1-2 (Сургутнефтегаз
+    # 2023: годы шапки давали три лишних колонки между двумя данными).
+    if len(merged) > 1:
+        support = max(len(g) for g in merged)
+        kept = [g for g in merged if len(g) >= max(2, support * 0.1)]
+        if kept:
+            merged = kept
+
     def group_texts(group: list[float]) -> list[str]:
         texts = []
         for x1, _x0, _size, text in numbers:
@@ -613,16 +707,37 @@ def _build_columns(lines: list[Line], page_width: float) -> list[Column]:
     def is_data_group(texts: list[str]) -> bool:
         if not texts:
             return False
-        noise = 0
-        for text in texts:
-            if _is_year(text) or re.fullmatch(r"\d{1,2}", text):
-                noise += 1
-        # Половина «значений» — годы/короткие числа (шапка, битые фрагменты
-        # вроде «4 51» рядом с «2026») — это не колонка данных.
-        return noise < max(1, len(texts)) * 0.5
+        # Доля шума — по РАЗНЫМ текстам и только годы: короткие числа бывают
+        # и настоящими данными (эффект пересчета валюты «81», неконтроли-
+        # рующие доли «(1)» — Северсталь 9м2026; квартал ОСД из значений
+        # 16/57/73 — 1кв2026), а годы в данных не встречаются. Номера
+        # примечаний и битые фрагменты отсеиваются ниже — по названию
+        # колонки («Прим.») и по отсутствию периода.
+        unique = set(texts)
+        noise = sum(1 for text in unique if _is_year(text))
+        return noise < max(1, len(unique)) * 0.5
 
     data_groups = [group for group in merged if is_data_group(group_texts(group))]
     finals = sorted(median(group) for group in (data_groups or merged))
+    if not finals:
+        return []
+
+    # Колонка номеров примечаний («7 Продажи 2 302 522 …», Сургутнефтегаз
+    # 2023): короткие числа у левого края, вдвое ближе к нему, чем к первой
+    # настоящей колонке. Став первой колонкой данных, она обрезает окно
+    # названий статей — названия целиком попадают «внутрь» колонки, и
+    # таблица разваливается. Имена «Прим.» такой колонке не помогает:
+    # заголовок над ней бывает пуст. Настоящая колонка коротких значений
+    # (эффект пересчета валюты «16/81», неконтролирующие доли) стоит в
+    # общем ряду колонок — вдвое ближе она не бывает.
+    while len(finals) > 1 and finals[0] * 2 < finals[1]:
+        first_texts = group_texts(
+            min(merged, key=lambda g: abs(median(g) - finals[0])),
+        )
+        if all(re.fullmatch(r"\d{1,2}", t) for t in first_texts):
+            finals.pop(0)
+        else:
+            break
     if not finals:
         return []
 
@@ -971,9 +1086,19 @@ def _header_names(
             name = f"{prefix} {name}".strip()
         if not name:
             name = fallback_years.get(i, f"Значение {i + 1}")
-        elif not re.search(r"\b(?:19|20)\d{2}\b", name) and fallback_years.get(i):
+        elif fallback_years.get(i):
             # Год добавляем, если его ещё нет (цифры «30 июня» — не год).
-            name = f"{name} {fallback_years[i]}".strip()
+            # Северсталь 9м2026: общий префикс «за девять месяцев, … 30
+            # сентября 2026 и 2025 года» содержит годы ВСЕХ колонок, а
+            # свой год колонки стоит в шапке отдельной строкой. Ищем год
+            # после префикса: иначе каждой колонке достанется последний
+            # год префикса (2025) и текущий период склеится со
+            # сравнительным.
+            tail = (
+                name[len(prefix):] if prefix and name.startswith(prefix) else name
+            )
+            if not re.search(r"\b(?:19|20)\d{2}\b", tail):
+                name = f"{name} {fallback_years[i]}".strip()
         names.append(re.sub(r":\s*$", "", name).strip())
 
     left_name = " ".join(left_parts).strip()
@@ -1236,11 +1361,39 @@ def _parse_table(
     # Годы в шапке («2026 2025», «2026 года 2025 года» — в том числе на
     # строке единиц) — запасные названия колонок, если подписи не нашлись.
     fallback_years: dict[int, str] = {}
-    for line in subtitle_lines + header_lines + (
+    header_source_lines = subtitle_lines + header_lines + (
         [zone[units_index]] if units_index is not None else []
-    ):
+    )
+    # Строка только из годов («2026 2025 2026 2025», Северсталь 9м2026):
+    # год стоит у ЛЕВОГО края своей колонки, вдали от правого края данных,
+    # поэтому привязываем по ЦЕНТРУ токена внутри границ колонки — по
+    # правому краю с допуском ±47pt год уезжает в соседнюю колонку, и
+    # текущий период склеивается со сравнительным.
+    for line in header_source_lines:
+        if len(line.tokens) >= 2 and all(
+            _is_year(t.text) for t in line.tokens
+        ):
+            for token in sorted(line.tokens, key=lambda t: t.x0):
+                center = (token.x0 + token.x1) / 2
+                index = next(
+                    (i for i, column in enumerate(columns)
+                     if column.left <= center <= column.right_bound),
+                    None,
+                )
+                if index is None:
+                    index = min(
+                        range(len(columns)),
+                        key=lambda i: abs(token.x1 - columns[i].right),
+                    )
+                fallback_years.setdefault(index, token.text)
+    for line in header_source_lines:
+        if line.tokens and len(line.tokens) >= 2 and all(
+            _is_year(t.text) for t in line.tokens
+        ):
+            continue
         for token in line.tokens:
-            if not _YEAR_LABEL_RE.match(token.text):
+            if not (_YEAR_LABEL_RE.match(token.text)
+                    or _DATE_LABEL_RE.match(token.text)):
                 continue
             index = _header_column(columns, token)
             if index is not None:
@@ -1253,11 +1406,55 @@ def _parse_table(
 
     rows = _parse_rows(row_lines, columns)
 
+    # Строка из одних тире с числами — потерянная OCR подпись итога
+    # секции (Северсталь 9м2026: «— | 314 875 …» под заголовком
+    # «Выручка» и строками «от продажи третьим / связанным сторонам» —
+    # без наследования выручкой становится продажа связанным сторонам).
+    # Название наследуется от ближайшей (в пределах 4 строк) строки без
+    # ячеек, чье название лучше всего соответствует статьям каталога:
+    # итог секции точнее описывается ее заголовком («Выручка»), чем
+    # широкой подстрокой («от продажи связанным сторонам»).
+    for row_index, row in enumerate(rows):
+        row_label = str(row.get("label") or "").strip()
+        row_cells = row.get("cells") or []
+        if not row_label or not row_cells \
+                or not re.fullmatch(r"[-−–‐‑—\s]+", row_label) \
+                or not any(str(c or "").strip() for c in row_cells):
+            continue
+        best: Optional[tuple[int, str]] = None
+        for j in range(max(0, row_index - 4), row_index):
+            prev = rows[j]
+            prev_cells = prev.get("cells") or []
+            if any(str(c or "").strip() for c in prev_cells):
+                continue
+            prev_label = str(prev.get("label") or "").strip()
+            if not prev_label:
+                continue
+            priority = report_metrics_service.best_metric_priority(prev_label)
+            if priority is not None and (best is None or priority < best[0]):
+                best = (priority, prev_label)
+        if best is not None:
+            row["label"] = best[1]
+
     # Колонка «Примечания» (номера примечаний к статьям) — не данные
-    # отчётности: в таблице она только мешает. OCR читает её как «Прим.».
+    # отчётности: в таблице она только мешает. OCR читает её как «Прим.»,
+    # а общий префикс шапки («за девять месяцев, … года Прим.», Северсталь
+    # 9м2026) уводит «прим.» с начала названия — ищем по границе слова.
+    # «Приме- чания» (Норникель 2025): заголовок «Приме-» уходит в общий
+    # префикс, у колонки остается «чания» — слово узнаем и по хвосту.
+    def _is_notes_column(name: object) -> bool:
+        text = str(name or "")
+        if re.search(
+            r"примечан|чания|(?:^|\s)прим\.?(?:\s|$)|(?:^|\s)стр\.?\s*\d",
+            text, re.IGNORECASE,
+        ):
+            return True
+        compact = re.sub(r"[\s\u00a0]*-\s*", "", text)
+        return bool(re.search(r"примечан", compact, re.IGNORECASE))
+
     keep = [
         i for i, name in enumerate(column_names)
-        if not re.search(r"примечан|^прим\.?(\s|$)|^стр\.?\s*\d", name or "", re.IGNORECASE)
+        if not _is_notes_column(name)
     ]
     if keep and len(keep) < len(column_names):
         column_names = [column_names[i] for i in keep]
@@ -1754,6 +1951,15 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
 
     tables: list[dict] = []
     continuation_notes: list[dict] = []
+    # Страницы, у которых заголовок нашла предыдущая форма. Сигнатурный
+    # проход (третий, для сканов) их пропускает: признаки строк («операционная
+    # деятельность», «финансовая деятельность») есть и в ОПиУ — Северсталь
+    # 9м2026 без этой защиты отдавала отсканированный ОПиУ под ключ
+    # «cashflow», и настоящий ОДДС со следующей страницы терялся. Паттерн
+    # заголовка точнее, поэтому совмещенные формы («…о прибылях и убытках
+    # и прочем совокупном доходе», Т-Банк) матчатся обоими паттернами, как
+    # и прежде — защита не распространяется на два первых прохода.
+    claimed_pages: set[int] = set()
     for definition in _TABLE_DEFS:
         pattern = re.compile(definition["pattern"], re.IGNORECASE)
 
@@ -1770,7 +1976,8 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
                 # OCR-мусор в заголовке («денежных сред,ств») ломал
                 # строгий паттерн, и таблица целиком выпадала из разбора.
                 heading_idx = _find_heading(lines, pattern, denoise=True)
-            if heading_idx is None and page_idx in ocr_pages:
+            if heading_idx is None and page_idx in ocr_pages \
+                    and page_idx not in claimed_pages:
                 # Третий проход — только для страниц-сканов: заголовок
                 # искалечен OCR целиком, форма узнается по строкам
                 # таблицы (см. _find_statement_heading).
@@ -1783,6 +1990,7 @@ def parse_pdf(data: bytes, source_name: str) -> dict:
             )
             if table and any(row["cells"] for row in table["rows"]):
                 fragments.append((page_idx, heading_idx, table))
+                claimed_pages.add(page_idx)
         if not fragments:
             continue
 

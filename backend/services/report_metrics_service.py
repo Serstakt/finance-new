@@ -3033,8 +3033,29 @@ def _last_day(year: int, month: int) -> int:
     return calendar.monthrange(year, month)[1]
 
 
-def _parse_number(raw: object) -> Optional[float]:
-    """Число из ячейки отчёта: пробелы-разделители, запятая, скобки."""
+
+def best_metric_priority(label: object) -> Optional[int]:
+    """Лучший (минимальный) приоритет соответствия названия статьи каталогу.
+
+    None — название не соответствует ни одной статье. Служит для
+    атрибуции строк с потерянными подписями (см. reports_service:
+    тире-строки-итоги наследуют название секции).
+    """
+    best: Optional[int] = None
+    for metric in PARSING_METRICS:
+        priority = _match_priority(metric, str(label or ""))
+        if priority is not None and (best is None or priority < best):
+            best = priority
+    return best
+
+def _parse_number(raw: object, prefer_decimal_comma: bool = False
+                  ) -> Optional[float]:
+    """Число из ячейки отчёта: пробелы-разделители, запятая, скобки.
+
+    prefer_decimal_comma — для показателей «на акцию» и коэффициентов:
+    там запятая всегда десятичная («1,357» = 1.357 долл. на акцию, ЭН+
+    Групп), а тысячные значения не встречаются.
+    """
     text = str(raw or "").strip()
     if not text or text in {"-", "—", "–"}:
         return None
@@ -3047,6 +3068,17 @@ def _parse_number(raw: object) -> Optional[float]:
         .replace("\u00a0", " ").replace("'", "").replace("’", "")
         .replace("−", "-").replace("–", "-")
     )
+    # Запятая-разделитель тысяч в англоязычном формате чисел («473,011» =
+    # 473 011, Северсталь 9м2026; «1 ,821» — тот же формат с мусорным
+    # пробелом от OCR). Запятая с РОВНО ТРЕМЯ цифрами после и ненулевой
+    # старшей группой — тысячи: десятичная запись с тремя знаками в
+    # отчетности не встречается, а EPS при этом печатается с точкой
+    # («23.02»), т.е. форматы в одном отчете не смешиваются. «0,07» —
+    # десятичная (старшая группа 0). Так чинятся и МТС/ФосАгро/НМТТП —
+    # их старые загрузки читали «77,966» как 77,966 вместо 77 966.
+    if not prefer_decimal_comma and re.fullmatch(
+            r"[1-9]\d{0,2}(?:[ ,]\d{3})+", text):
+        text = re.sub(r"[, ]", "", text)
     # OCR теряет запятую в дробной части («39 095 9» вместо «39 095,9»,
     # итог активов ВТБ 9м2026; «19 737 404 18» вместо «19 737 404» с
     # приклеенной первой цифрой сравнительной колонки — итог капитала
@@ -3454,9 +3486,15 @@ def _parse_period(raw_label: object, fallback_text: str = "") -> Optional[_Perio
     # а собственный год колонки («… 2025 г.») — в конец, поэтому первый
     # год верить нельзя.
     years = _YEAR_RE.findall(label_text) or _YEAR_RE.findall(fallback)
+    # Даты в формате «30.09.2026» (Совкомфлот: «9 месяцев, … 30.09.2026»)
+    # отдельного года не дают — их год берется из самой даты.
+    date_hint = _extract_date(label_text) or _extract_date(fallback)
     if not years:
-        return None
-    year = int(years[-1])
+        if date_hint is None:
+            return None
+        year = date_hint.year
+    else:
+        year = int(years[-1])
 
     parsed_date = _extract_date(label_text)
     if parsed_date is None or parsed_date.year != year:
@@ -3801,7 +3839,16 @@ def _collect_metrics(rows: list[dict], column_index: int, source: str,
             priority = _match_priority(metric, label)
             if priority is None:
                 continue
-            value = _wrap_value(number, metric, scale)
+            if metric.unit in (UNIT_PER_SHARE, UNIT_RATIO):
+                # «на акцию» и коэффициенты: запятая в ячейке всегда
+                # десятичная («1,357» = 1.357 долл., ЭН+ Групп 1п2026);
+                # для денежных статей «473,011» — это 473 011 (Северсталь).
+                per_share_number = _parse_number(
+                    raw, prefer_decimal_comma=True,
+                )
+            else:
+                per_share_number = number
+            value = _wrap_value(per_share_number, metric, scale)
             if value is None:
                 continue
             candidates.setdefault(metric.key, []).append({

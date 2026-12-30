@@ -1136,6 +1136,45 @@
  "expected": {
   "columns": [
    {
+    "key": "2025-12-31:year",
+    "label": "2025",
+    "end": "2025-12-31",
+    "values": {
+     "cash": {
+      "v": 12.888264,
+      "u": "bn"
+     },
+     "total_assets": {
+      "v": 68.601547,
+      "u": "bn"
+     },
+     "long_term_liabilities": {
+      "v": 14.92465,
+      "u": "bn"
+     },
+     "debt": {
+      "v": 7.88797,
+      "u": "bn"
+     },
+     "short_term_liabilities": {
+      "v": 47.846202,
+      "u": "bn"
+     },
+     "total_liabilities": {
+      "v": 62.770852,
+      "u": "bn"
+     },
+     "net_debt": {
+      "v": -5.000294,
+      "u": "bn"
+     },
+     "net_assets": {
+      "v": 5.830695,
+      "u": "bn"
+     }
+    }
+   },
+   {
     "key": "2026-03-31:quarter",
     "label": "2026Q1",
     "end": "2026-03-31",
@@ -1145,16 +1184,56 @@
       "u": "bn"
      },
      "operating_cash_flow": {
-      "v": 0.000553,
+      "v": 4.008607,
+      "u": "bn"
+     },
+     "amortization": {
+      "v": 1.512407,
       "u": "bn"
      },
      "capex": {
-      "v": 0.000336,
+      "v": 0.336103,
+      "u": "bn"
+     },
+     "cash": {
+      "v": 12.471428,
+      "u": "bn"
+     },
+     "total_assets": {
+      "v": 66.674816,
+      "u": "bn"
+     },
+     "long_term_liabilities": {
+      "v": 12.726364,
+      "u": "bn"
+     },
+     "debt": {
+      "v": 7.121593,
+      "u": "bn"
+     },
+     "short_term_liabilities": {
+      "v": 48.476759,
+      "u": "bn"
+     },
+     "total_liabilities": {
+      "v": 61.203123,
       "u": "bn"
      },
      "fcf": {
-      "v": 0.000217,
+      "v": 3.672504,
       "u": "bn"
+     },
+     "net_debt": {
+      "v": -5.349835,
+      "u": "bn"
+     },
+     "net_assets": {
+      "v": 5.471693,
+      "u": "bn"
+     },
+     "debt_ebitda": {
+      "v": 2146.9982,
+      "u": "x"
      }
     }
    }
