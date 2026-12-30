@@ -350,28 +350,38 @@ check(prod_values.get("electricity_output") == {"v": 20.1, "u": "raw"},
 check(prod_values.get("capacity_factor") == {"v": 48.3, "u": "pct"},
       "«КИУМ» собирается из производственной таблицы")
 
-# Справочник применяется только по показателям, оставшимся в шаблоне
-# подгруппы: натуральные строки электрогенерации убраны, и колонки
-# «справочник (smart-lab)», заполненные только ими, не создаются.
+# Справочник применяется по показателям шаблона подгруппы. С 2026-12
+# ручной слой дополнен сгенерированным со smart-lab (deep-merge, ручные
+# значения главнее) — у ИРАО и РусГидро появились финансовые строки
+# (revenue, капитализация…), создающие справочные колонки; натуральные
+# строки электрогенерации вне шаблона по-прежнему не применяются.
 columns = []
 svc._apply_reference_values(columns, "MOEX:IRAO")
-check(columns == [],
-      "справочник IRAO не создает колонок: строки убраны из шаблона")
+irao_keys = {column["key"] for column in columns}
+check(len(columns) == 10
+      and {"2026-03-31:quarter", "2021-12-31:year"} <= irao_keys,
+      "справочник IRAO: кварталы 2025Q3–2026Q3 + годы 2021–2025")
+check(all("installed_capacity" not in c["values"] for c in columns),
+      "натуральные строки вне шаблона в колонки не попадают")
 columns = []
 svc._apply_reference_values(columns, "MOEX:HYDR")
-check(columns == [],
-      "справочник HYDR не создает колонок: строки убраны из шаблона")
+check(len(columns) == 10, "справочник HYDR: тот же набор периодов")
 
-# Существующая колонка не дополняется показателями вне шаблона.
+# Существующая колонка дополняется показателями шаблона; вне шаблона —
+# нет, распознанное не трогается.
 columns = [{
     "key": "2026-03-31:quarter", "label": "2026Q1", "full_label": "2026Q1",
     "kind": "quarter", "year": 2026, "quarter": 1, "end": "2026-03-31",
     "sort": 20260331, "values": {"installed_capacity": {"v": 34.0, "u": "raw"}},
 }]
 svc._apply_reference_values(columns, "IRAO")
-check(len(columns) == 1, "показатели вне шаблона колонки не создают")
-check(columns[0]["values"] == {"installed_capacity": {"v": 34.0, "u": "raw"}},
+check(columns[0]["values"].get("installed_capacity")
+      == {"v": 34.0, "u": "raw"},
       "распознанное значение не трогается справочником")
+check("revenue" in columns[0]["values"]
+      and len(columns) == 10,
+      "показатели шаблона добавлены в существующую колонку, "
+      "недостающие периоды — новыми колонками")
 
 # Пока строка возвращена в шаблон, справочник снова работает: недостающие
 # периоды — отдельными колонками, показатели вне шаблона не применяются.
@@ -381,8 +391,8 @@ svc.SECTOR_TEMPLATES[svc.SECTOR_ENERGY_GENERATION] = (
 try:
     columns = []
     svc._apply_reference_values(columns, "MOEX:IRAO")
-    check(len(columns) == 15,
-          "справочник IRAO: 5 годовых + 10 квартальных колонок по строке шаблона")
+    check(len(columns) == 16,
+          "справочник IRAO: годовые 2020–2025 + квартальные по строке шаблона")
     by_key = {column["key"]: column for column in columns}
     check("2025-06-30:quarter" not in by_key,
           "квартал без данных справочника (2025Q2) не создается")
@@ -394,8 +404,9 @@ try:
           "2026Q1: установленная мощность 31,3 ГВт")
     check("capacity_factor" not in by_key["2024-12-31:year"]["values"],
           "показатели вне шаблона в колонки не попадают")
-    check("revenue" not in by_key["2024-12-31:year"]["values"],
-          "в колонках справочника нет выдуманных финансовых значений")
+    check(by_key["2024-12-31:year"]["values"].get("revenue")
+          == {"v": 1548.0, "u": "bn"},
+          "финансовые строки справочника (smart-lab) на месте")
     check(by_key["2026-03-31:quarter"]["label"] == "2026Q1"
           and by_key["2026-03-31:quarter"]["quarter"] == 1,
           "квартальная колонка справочника — подпись и номер квартала")
@@ -407,16 +418,17 @@ try:
         "sort": 20260331, "values": {"installed_capacity": {"v": 34.0, "u": "raw"}},
     }]
     svc._apply_reference_values(columns, "IRAO")
-    check(len(columns) == 15,
+    check(len(columns) == 16,
           "недостающие периоды добавлены к существующей колонке")
     check(columns[0]["values"]["installed_capacity"] == {"v": 34.0, "u": "raw"},
           "распознанное из отчета приоритетнее справочника")
 finally:
     svc.SECTOR_TEMPLATES[svc.SECTOR_ENERGY_GENERATION] = original_template
 
-# Тикер без справочника ничего не меняет.
+# Тикер без справочника ничего не меняет (Ленэнерго — страницы smart-lab
+# MSFO нет, справочник не заведен).
 columns = []
-svc._apply_reference_values(columns, "MOEX:GAZP")
+svc._apply_reference_values(columns, "MOEX:LSNGP")
 check(columns == [], "у тикеров без справочника колонки не создаются")
 
 # =============================================================================

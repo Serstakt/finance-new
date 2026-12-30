@@ -336,13 +336,17 @@ check("premiums_nonlife" in fin_keys and "ebitdac" not in fin_keys,
 # Недостающие периоды — отдельными колонками с прочерками в остальных
 # строках; единицы — по типу строки: деньги — млрд ₽, проценты — %,
 # мультипликаторы — x, удельные (₽/акцию, штуки) — как в источнике.
+# С 2026-12 ручной справочник дополнен сгенерированным со smart-lab
+# (SMARTLAB_REFERENCE_VALUES, deep-merge: ручные значения главнее) — у
+# тикеров появились годовые колонки 2021–2025 и кварталы 2025Q3/Q4.
 columns = []
 svc._apply_reference_values(columns, "MOEX:DIAS")
-check(len(columns) == 3, "справочник DIAS: три квартальные колонки 2026")
+check(len(columns) == 10, "справочник DIAS: 5 кварталов + 5 годовых колонок")
 by_key = {column["key"]: column for column in columns}
-check(set(by_key) == {"2026-03-31:quarter", "2026-06-30:quarter",
-                      "2026-09-30:quarter"},
-      "периоды справочника DIAS — 2026Q1–Q3")
+check({"2026-03-31:quarter", "2026-06-30:quarter", "2026-09-30:quarter",
+       "2025-09-30:quarter", "2025-12-31:quarter"} <= set(by_key)
+      and {"2021-12-31:year", "2025-12-31:year"} <= set(by_key),
+      "периоды справочника DIAS — кварталы 2025Q3–2026Q3 + годы 2021–2025")
 check(by_key["2026-03-31:quarter"]["label"] == "2026Q1",
       "колонка справочника — подпись квартала")
 q1 = by_key["2026-03-31:quarter"]["values"]
@@ -375,16 +379,20 @@ check(columns[0]["values"]["revenue"] == {"v": 9.9, "u": "bn"},
 check(columns[0]["values"].get("ebitdac") == {"v": 0.4, "u": "bn"},
       "остальные показатели справочника добавлены")
 
-# У ВК последний опубликованный квартал — 2026Q2.
+# У ВК последний опубликованный квартал — 2026Q2 (в Q3 smart-lab ставит
+# заглушку «0.00» чистого долга — она в справочник не попадает).
 columns = []
 svc._apply_reference_values(columns, "MOEX:VKCO")
-check([column["key"] for column in columns]
-      == ["2026-03-31:quarter", "2026-06-30:quarter"],
-      "справочник VKCO: только 2026Q1–Q2 (Q3 не опубликован)")
-check(columns[-1]["values"].get("net_debt") == {"v": 61.3, "u": "bn"},
+vk_by_key = {column["key"]: column for column in columns}
+check({"2026-03-31:quarter", "2026-06-30:quarter", "2026-09-30:quarter",
+       "2021-12-31:year"} <= set(vk_by_key),
+      "справочник VKCO: кварталы 2025Q3–2026Q3 + годовые колонки")
+check(vk_by_key["2026-06-30:quarter"]["values"].get("net_debt")
+      == {"v": 61.3, "u": "bn"},
       "VKCO 2026Q2: чистый долг 61.3 млрд ₽")
-check("net_debt" not in columns[0]["values"],
-      "VKCO 2026Q1: заглушка «0.00» чистого долга не попадает в справочник")
+check("net_debt" not in vk_by_key["2026-03-31:quarter"]["values"]
+      and "net_debt" not in vk_by_key["2026-09-30:quarter"]["values"],
+      "VKCO 2026Q1/Q3: заглушка «0.00» чистого долга не попадает в справочник")
 
 # Телеком: префы Ростелекома.
 columns = []
@@ -411,7 +419,7 @@ check(ydex_q1.get("search_share") == {"v": 69.8, "u": "pct"},
       "YDEX 2026Q1: доля поиска 69.8%")
 columns = []
 svc._apply_reference_values(columns, "MOEX:BTBR")
-check(len(columns) == 3, "справочник BTBR: три квартальные колонки")
+check(len(columns) == 9, "справочник BTBR: кварталы 2025Q3–2026Q3 + годы")
 
 # Тикеры без справочника ничего не добавляют.
 columns = []

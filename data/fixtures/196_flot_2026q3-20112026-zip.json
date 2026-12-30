@@ -1275,6 +1275,10 @@
       "v": 31.059,
       "u": "bn"
      },
+     "eps": {
+      "v": 31735.0,
+      "u": "share"
+     },
      "operating_cash_flow": {
       "v": 70.444,
       "u": "bn"
@@ -1365,6 +1369,10 @@
      "net_profit_shareholders": {
       "v": 10.001,
       "u": "bn"
+     },
+     "eps": {
+      "v": 10240.0,
+      "u": "share"
      },
      "cash": {
       "v": 72.834,
