@@ -175,6 +175,7 @@ vm.createContext(sandbox);
 // state.js — РЕАЛЬНЫЙ и ПЕРВЫМ (как в index.html): объявляет единый escapeHtml,
 // которым пользуется отрисовка ленты/вкладки «Избранные» в api.js. Он задаёт
 // и свои getCurrentList/switchList — заглушку теста возвращаем после загрузки.
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'state.js'), 'utf8'), sandbox);
 vm.runInContext(`window.getCurrentList = () => ({ activeSymbol: 'MOEX:SBER' });`, sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf8'), sandbox);

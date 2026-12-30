@@ -98,7 +98,6 @@ function buildSandbox(fetchImpl) {
     // Зависимости ui.js, не относящиеся к проверяемому сценарию
     getCurrentList: () => sandbox.appState.lists[sandbox.appState.activeListId],
     renderAlertsTab: () => {},
-    openAlertsListModal: () => {},
     log: () => {},
   };
   sandbox.__sessionStore = sessionStore;

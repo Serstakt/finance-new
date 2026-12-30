@@ -55,12 +55,13 @@ function extractBetween(src, startMarker, endMarker) {
 const mainSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'main.js'), 'utf8');
 const stateSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'state.js'), 'utf8');
 const uiSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'ui.js'), 'utf8');
+const utilsSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8');
 
 const code = [
   extractFn(stateSrc, 'setNoteInDb'),      // реальный сетевой вызов /api/watchlist/note
   extractFn(stateSrc, 'noteKey'),
   extractFn(mainSrc, 'findListWithTicker'),
-  extractFn(stateSrc, 'escapeHtml'),       // единая копия переехала из ui.js в state.js
+  extractFn(utilsSrc, 'escapeHtml'),       // единая копия в js/utils.js (раньше — в state.js)
   // Константы + оба санитайзера (DOMPurify в vm-песочнице нет — работает
   // резервный DOM-фильтр; для plain-text заметок он не вызывается вовсе).
   extractBetween(uiSrc, 'const NOTES_ALLOWED_TAGS', '// --- Доступ к экземпляру Quill ---'),

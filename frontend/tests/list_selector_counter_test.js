@@ -159,6 +159,7 @@ vm.createContext(sandbox);
 
 // реальные исходники: api.js даёт fetchWithTimeout/API_BASE, state.js —
 // populateListSelector и loadListNamesFromDb (остальное не используется)
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'state.js'), 'utf8'), sandbox);
 

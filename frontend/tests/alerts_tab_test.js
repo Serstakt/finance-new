@@ -211,6 +211,7 @@ vm.createContext(sandbox);
 // state.js — РЕАЛЬНЫЙ и ПЕРВЫМ (как в index.html): объявляет единый
 // escapeHtml и константы кэша. Заглушки ниже перезаписывают его зависимости
 // (appState/FLAG_COLORS/...) тестовыми значениями.
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'state.js'), 'utf8'), sandbox);
 
 // заглушки зависимостей из state.js/main.js

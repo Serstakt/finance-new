@@ -204,6 +204,7 @@ sandbox.fetch = async (url) => {
 };
 
 // реальные исходники
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'heatmap.js'), 'utf8'), sandbox);
 
@@ -512,7 +513,9 @@ assert(window.hmColor(2, 'week') !== window.hmColor(2, 'day'), 'цвет: раз
   window.showHeatmapTooltip('USIDX:^GSPC', 100, 100);
   const spxTip = tooltip.innerHTML || '';
   assert(spxTip.includes('SPX'), 'tooltip: USIDX:^GSPC показан как «SPX»');
-  assert(spxTip.includes('S&P 500 Index'), 'tooltip: полное имя инструмента');
+  // Полное имя экранируется (escapeHtml из js/utils.js, как в браузере):
+  // «S&P» в innerHTML хранится как «S&amp;P»
+  assert(spxTip.includes('S&amp;P 500 Index'), 'tooltip: полное имя инструмента');
   assert(spxTip.includes('^GSPC'), 'tooltip: сырой код Yahoo — в подзаголовке');
   window.hideHeatmapTooltip();
 

@@ -737,18 +737,14 @@
       tile.style.background = window.hmColor(val, hmPeriod);
       const chg = tile.querySelector('.hm-change');
       if (chg) {
-        chg.innerHTML = (typeof formatChange === 'function')
-          ? formatChange(val)
-          : `<span>${val === null || val === undefined ? '—' : (val >= 0 ? '+' : '') + Number(val).toFixed(2) + '%'}</span>`;
+        chg.innerHTML = formatChange(val);
       }
       const price = hmPriceOf(sym);
       const priceEl = tile.querySelector('.hm-price');
       if (priceEl) {
         // Нет цены — не рисуем ничего (пустой угол читается лучше, чем «—»)
         priceEl.innerHTML = (price !== null && price !== undefined)
-          ? (typeof formatPriceAuto === 'function'
-              ? formatPriceAuto(price)
-              : Number(price).toLocaleString('ru-RU', { maximumFractionDigits: 4 }))
+          ? formatPriceAuto(price)
           : '';
       }
       const tw = parseFloat(tile.style.width) || 0;
@@ -785,18 +781,15 @@
     const rec = hmPeriodChanges[symbol];
     const partial = hmPeriod !== 'day' && rec && rec.partial;
     const bySession = hmSessionFallbackInUse(symbol);
-    const valHtml = (typeof formatChange === 'function')
-      ? formatChange(val)
-      : `<span>${val === null || val === undefined ? '—' : (val >= 0 ? '+' : '') + Number(val).toFixed(2) + '%'}</span>`;
+    const valHtml = formatChange(val);
     const valCls = (val !== null && val !== undefined) ? (val >= 0 ? 'text-green' : 'text-red') : '';
     const price = hmPriceOf(symbol);
-    const priceHtml = (price !== null && typeof formatPriceAuto === 'function')
-      ? formatPriceAuto(price) : '—';
+    const priceHtml = price !== null ? formatPriceAuto(price) : '—';
 
     tip.innerHTML = `
-      <div class="hm-tip-symbol">${typeof escapeHtml === 'function' ? escapeHtml(base) : base}</div>
-      ${disp ? `<div class="hm-tip-name">${typeof escapeHtml === 'function' ? escapeHtml(disp.name) : disp.name} · ${typeof escapeHtml === 'function' ? escapeHtml(rawBase) : rawBase}</div>`
-        : (fxQuote ? `<div class="hm-tip-name">${fxQuote}/RUB · ${typeof escapeHtml === 'function' ? escapeHtml(rawBase) : rawBase}</div>` : '')}
+      <div class="hm-tip-symbol">${escapeHtml(base)}</div>
+      ${disp ? `<div class="hm-tip-name">${escapeHtml(disp.name)} · ${escapeHtml(rawBase)}</div>`
+        : (fxQuote ? `<div class="hm-tip-name">${fxQuote}/RUB · ${escapeHtml(rawBase)}</div>` : '')}
       <div class="hm-tip-row">Цена: <strong>${priceHtml}</strong></div>
       <div class="hm-tip-row">${PERIOD_LABELS[hmPeriod] || ''}: <strong class="${valCls}">${valHtml}</strong></div>
       ${bySession ? '<div class="hm-tip-note">Вне торгов — изменение за последнюю торговую сессию</div>' : ''}

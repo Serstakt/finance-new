@@ -1526,8 +1526,13 @@
 
 <!-- defer: скрипты выполсятся строго в этом порядке после разбора HTML,
      но не будут блокировать отрисовку страницы -->
-<!-- Тема — первым: навбар и слушатели 'themechange' у остальных модулей
-     рассчитывают на window.getTheme/toggleTheme из него -->
+<!-- Общие хелперы (escapeHtml, форматирование чисел, каркасы дропдаунов и
+     ресайзеров) — раньше их окна/копии жили в state.js, ui.js, main.js,
+     portfolio.js, watchlist_chart.js. Подключён ПЕРВЫМ: все модули ниже
+     рассчитывают на window.* из него -->
+<script defer src="js/utils.js"></script>
+<!-- Тема — первым из модулей: навбар и слушатели 'themechange' у остальных
+     модулей рассчитывают на window.getTheme/toggleTheme из него -->
 <script defer src="js/theme.js"></script>
 <script defer src="js/state.js"></script>
 <script defer src="js/api.js"></script>

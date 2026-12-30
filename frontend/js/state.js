@@ -43,18 +43,11 @@ window.CACHE_DURATION = 120 * 1000;
 // (removeTickerFromList в ui.js, deleteCurrentList в main.js).
 window.UNDO_TOAST_DURATION = 6000;
 
-// === ЕДИНЫЙ escapeHtml ===
-// Одна копия на весь проект (state.js подключён в index.html раньше всех
-// остальных скриптов — api.js, symbol_search.js, ui.js). Раньше их было
-// четыре с разной обработкой null (ui.js, api.js, escAttr здесь, esc в
-// symbol_search.js) — теперь поведение общее: null/undefined → пустая
-// строка, экранируются & < > " '. Кавычки экранируются, поэтому функция
-// безопасна и для HTML-атрибутов (прежний escAttr больше не нужен).
-window.escapeHtml = function(s) {
-  return String(s ?? '')
-    .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
-};
+// === escapeHtml ===
+// Единая копия на весь проект переехала в js/utils.js (подключён в index.html
+// раньше state.js): там же форматирование чисел и каркасы дропдаунов/
+// ресайзеров. Вызовы ниже по файлу — голый escapeHtml(...): в браузере это
+// window.escapeHtml.
 // Real-time автообновление: тик каждые 3 с. Цены всего списка забираются
 // ОДНИМ батч-запросом (/api/prices/batch), а на бэкенде акции TQBR идут
 // одним снапшотом доски ISS — частота опроса безопасна и для MOEX.
