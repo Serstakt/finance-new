@@ -1356,31 +1356,31 @@
     "end": "2025-12-31",
     "values": {
      "cash": {
-      "v": 0.014681,
+      "v": 14.681,
       "u": "bn"
      },
      "total_assets": {
-      "v": 0.663888,
+      "v": 663.888,
       "u": "bn"
      },
      "equity": {
-      "v": 0.239618,
+      "v": 239.618,
       "u": "bn"
      },
      "long_term_liabilities": {
-      "v": 0.15555,
+      "v": 155.55,
       "u": "bn"
      },
      "short_term_liabilities": {
-      "v": 0.268545,
+      "v": 268.545,
       "u": "bn"
      },
      "net_assets": {
-      "v": 0.239618,
+      "v": 239.618,
       "u": "bn"
      },
      "book_value": {
-      "v": 0.239618,
+      "v": 239.618,
       "u": "bn"
      }
     }
@@ -1391,31 +1391,31 @@
     "end": "2026-06-30",
     "values": {
      "revenue": {
-      "v": 0.281388,
+      "v": 281.388,
       "u": "bn"
      },
      "cost_of_revenue": {
-      "v": 0.008706,
+      "v": 8.706,
       "u": "bn"
      },
      "operating_profit": {
-      "v": 0.037881,
+      "v": 37.881,
       "u": "bn"
      },
      "interest_expense": {
-      "v": 0.012272,
+      "v": 12.272,
       "u": "bn"
      },
      "profit_before_tax": {
-      "v": 0.025419,
+      "v": 25.419,
       "u": "bn"
      },
      "income_tax": {
-      "v": 0.006766,
+      "v": 6.766,
       "u": "bn"
      },
      "net_profit_total": {
-      "v": 0.018653,
+      "v": 18.653,
       "u": "bn"
      },
      "eps": {
@@ -1423,55 +1423,55 @@
       "u": "share"
      },
      "amortization": {
-      "v": 0.022994,
+      "v": 22.994,
       "u": "bn"
      },
      "operating_cash_flow": {
-      "v": 0.056379,
+      "v": 56.379,
       "u": "bn"
      },
      "capex": {
-      "v": 0.038341,
+      "v": 38.341,
       "u": "bn"
      },
      "cash": {
-      "v": 0.023067,
+      "v": 23.067,
       "u": "bn"
      },
      "total_assets": {
-      "v": 0.688045,
+      "v": 688.045,
       "u": "bn"
      },
      "equity": {
-      "v": 0.263869,
+      "v": 263.869,
       "u": "bn"
      },
      "long_term_liabilities": {
-      "v": 0.240876,
+      "v": 240.876,
       "u": "bn"
      },
      "short_term_liabilities": {
-      "v": 0.183045,
+      "v": 183.045,
       "u": "bn"
      },
      "ebitda": {
-      "v": 0.060875,
+      "v": 60.875,
       "u": "bn"
      },
      "fcf": {
-      "v": 0.018038,
+      "v": 18.038,
       "u": "bn"
      },
      "net_assets": {
-      "v": 0.263869,
+      "v": 263.869,
       "u": "bn"
      },
      "book_value": {
-      "v": 0.263869,
+      "v": 263.869,
       "u": "bn"
      },
      "net_profit": {
-      "v": 0.018653,
+      "v": 18.653,
       "u": "bn"
      },
      "ebitda_margin": {
@@ -1498,31 +1498,31 @@
     "end": "2026-06-30",
     "values": {
      "revenue": {
-      "v": 0.149929,
+      "v": 149.929,
       "u": "bn"
      },
      "cost_of_revenue": {
-      "v": 0.003865,
+      "v": 3.865,
       "u": "bn"
      },
      "operating_profit": {
-      "v": 0.021657,
+      "v": 21.657,
       "u": "bn"
      },
      "interest_expense": {
-      "v": 0.006578,
+      "v": 6.578,
       "u": "bn"
      },
      "profit_before_tax": {
-      "v": 0.024898,
+      "v": 24.898,
       "u": "bn"
      },
      "income_tax": {
-      "v": 0.006466,
+      "v": 6.466,
       "u": "bn"
      },
      "net_profit_total": {
-      "v": 0.018432,
+      "v": 18.432,
       "u": "bn"
      },
      "eps": {
@@ -1530,35 +1530,35 @@
       "u": "share"
      },
      "cash": {
-      "v": 0.023067,
+      "v": 23.067,
       "u": "bn"
      },
      "total_assets": {
-      "v": 0.688045,
+      "v": 688.045,
       "u": "bn"
      },
      "equity": {
-      "v": 0.263869,
+      "v": 263.869,
       "u": "bn"
      },
      "long_term_liabilities": {
-      "v": 0.240876,
+      "v": 240.876,
       "u": "bn"
      },
      "short_term_liabilities": {
-      "v": 0.183045,
+      "v": 183.045,
       "u": "bn"
      },
      "net_assets": {
-      "v": 0.263869,
+      "v": 263.869,
       "u": "bn"
      },
      "book_value": {
-      "v": 0.263869,
+      "v": 263.869,
       "u": "bn"
      },
      "net_profit": {
-      "v": 0.018432,
+      "v": 18.432,
       "u": "bn"
      },
      "net_margin": {

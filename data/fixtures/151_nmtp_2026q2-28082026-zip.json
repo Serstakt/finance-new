@@ -1252,59 +1252,59 @@
     "end": "2026-06-30",
     "values": {
      "revenue": {
-      "v": 0.03968,
+      "v": 39.68,
       "u": "bn"
      },
      "amortization": {
-      "v": 0.003098,
+      "v": 3.098,
       "u": "bn"
      },
      "operating_expenses": {
-      "v": 0.012306,
+      "v": 12.306,
       "u": "bn"
      },
      "operating_profit": {
-      "v": 0.027374,
+      "v": 27.374,
       "u": "bn"
      },
      "interest_expense": {
-      "v": 0.001165,
+      "v": 1.165,
       "u": "bn"
      },
      "profit_before_tax": {
-      "v": 0.029059,
+      "v": 29.059,
       "u": "bn"
      },
      "income_tax": {
-      "v": 0.005723,
+      "v": 5.723,
       "u": "bn"
      },
      "net_profit": {
-      "v": 0.022917,
+      "v": 22.917,
       "u": "bn"
      },
      "net_profit_total": {
-      "v": 0.023336,
+      "v": 23.336,
       "u": "bn"
      },
      "net_profit_shareholders": {
-      "v": 0.022917,
+      "v": 22.917,
       "u": "bn"
      },
      "operating_cash_flow": {
-      "v": 0.024501,
+      "v": 24.501,
       "u": "bn"
      },
      "capex": {
-      "v": 0.013108,
+      "v": 13.108,
       "u": "bn"
      },
      "ebitda": {
-      "v": 0.030472,
+      "v": 30.472,
       "u": "bn"
      },
      "fcf": {
-      "v": 0.011393,
+      "v": 11.393,
       "u": "bn"
      },
      "ebitda_margin": {
@@ -1327,19 +1327,19 @@
     "end": "2026-06-30",
     "values": {
      "revenue": {
-      "v": 0.019851,
+      "v": 19.851,
       "u": "bn"
      },
      "amortization": {
-      "v": 0.001571,
+      "v": 1.571,
       "u": "bn"
      },
      "operating_expenses": {
-      "v": 0.005307,
+      "v": 5.307,
       "u": "bn"
      },
      "operating_profit": {
-      "v": 0.014544,
+      "v": 14.544,
       "u": "bn"
      },
      "interest_expense": {
@@ -1347,27 +1347,27 @@
       "u": "bn"
      },
      "profit_before_tax": {
-      "v": 0.015299,
+      "v": 15.299,
       "u": "bn"
      },
      "income_tax": {
-      "v": 0.002697,
+      "v": 2.697,
       "u": "bn"
      },
      "net_profit": {
-      "v": 0.012381,
+      "v": 12.381,
       "u": "bn"
      },
      "net_profit_total": {
-      "v": 0.012602,
+      "v": 12.602,
       "u": "bn"
      },
      "net_profit_shareholders": {
-      "v": 0.012381,
+      "v": 12.381,
       "u": "bn"
      },
      "ebitda": {
-      "v": 0.016115,
+      "v": 16.115,
       "u": "bn"
      },
      "ebitda_margin": {

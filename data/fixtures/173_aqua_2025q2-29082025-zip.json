@@ -1227,25 +1227,89 @@
     "label": "2025 1п",
     "end": "2025-06-30",
     "values": {
+     "revenue": {
+      "v": 10.047449,
+      "u": "bn"
+     },
+     "cost_of_revenue": {
+      "v": 6.280073,
+      "u": "bn"
+     },
      "interest_income": {
-      "v": 0.000328,
+      "v": 0.327803,
       "u": "bn"
      },
      "interest_expense": {
-      "v": 0.000586,
+      "v": 1.300732,
       "u": "bn"
      },
      "operating_cash_flow": {
-      "v": 0.000876,
+      "v": 0.876295,
       "u": "bn"
      },
      "amortization": {
-      "v": 0.00054,
+      "v": 0.540317,
       "u": "bn"
      },
-     "net_interest_income": {
-      "v": -0.000258,
+     "capex": {
+      "v": 1.966771,
       "u": "bn"
+     },
+     "cash": {
+      "v": 6.073374,
+      "u": "bn"
+     },
+     "total_assets": {
+      "v": 57.233855,
+      "u": "bn"
+     },
+     "long_term_liabilities": {
+      "v": 34.516584,
+      "u": "bn"
+     },
+     "debt": {
+      "v": 19.98476,
+      "u": "bn"
+     },
+     "short_term_liabilities": {
+      "v": 13.465939,
+      "u": "bn"
+     },
+     "total_liabilities": {
+      "v": 22.717271,
+      "u": "bn"
+     },
+     "equity": {
+      "v": 57.233855,
+      "u": "bn"
+     },
+     "fcf": {
+      "v": -1.090476,
+      "u": "bn"
+     },
+     "net_debt": {
+      "v": 13.911386,
+      "u": "bn"
+     },
+     "net_assets": {
+      "v": 57.233855,
+      "u": "bn"
+     },
+     "book_value": {
+      "v": 57.233855,
+      "u": "bn"
+     },
+     "capex_revenue": {
+      "v": 19.5748,
+      "u": "pct"
+     },
+     "net_interest_income": {
+      "v": -0.972929,
+      "u": "bn"
+     },
+     "nim": {
+      "v": -3.3998,
+      "u": "pct"
      }
     }
    }
