@@ -47,6 +47,11 @@ const sandbox = {
 };
 sandbox.window.API_BASE = '';
 vm.createContext(sandbox);
+// utils.js — общий escapeHtml/форматирование (reports.js рассчитывает на них)
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
+// reports.js зовёт escapeHtml голым идентификатором: в vm он резолвится
+// по контексту, а utils.js кладёт функции на window (отдельное свойство)
+sandbox.escapeHtml = sandbox.window.escapeHtml;
 const code = fs.readFileSync(path.join(__dirname, '..', 'js', 'reports.js'), 'utf8');
 vm.runInContext(code, sandbox, { filename: 'reports.js' });
 const R = sandbox.window;

@@ -331,21 +331,36 @@
     }
   };
 
-  // ---- Дропдаун типа графика (как в TradingView) ----
-  // Триггер показывает иконку выбранного типа, меню — список «иконка +
-  // название». Закрытие: выбор пункта, клик мимо и Escape — оба события
-  // ловят ОБЩИЕ document-обработчики из bindResetViewUi (hideTypeMenu),
-  // чтобы не плодить слушателей документа.
+  // ---- Дропдауны графика: общий каркас (js/utils.js) ----
+  // Раньше у каждого меню (тип графика, шкала цены, индикаторы + три меню
+  // панели разметки) была своя копия hide…Menu и одинаковый обработчик
+  // триггера (stopPropagation, гашение соседей и контекстного меню, open/
+  // aria-expanded). Теперь состояние меню — контроллер makeDropdownController,
+  // реестр CHART_DROPDOWNS обслуживает взаимное гашение, «клик мимо»
+  // (bindResetViewUi) и Escape-каскад. Порядок реестра = приоритет Escape
+  // (тип → шкала → индикаторы → панель разметки), как в прежнем каскаде:
+  // заполняется в порядке вызова build… в DOMContentLoaded.
+  const CHART_DROPDOWNS = []; // { root, ctrl, group } — заполняют build…
 
-  const hideTypeMenu = () => {
-    const menu = document.getElementById('tc-type-menu');
-    if (!menu || !menu.classList.contains('open')) return false;
-    menu.classList.remove('open');
-    const toggle = document.getElementById('tc-type-toggle');
-    if (toggle && typeof toggle.setAttribute === 'function') {
-      toggle.setAttribute('aria-expanded', 'false');
-    }
-    return true;
+  // Триггер дропдауна: клик глушится от общего «клик мимо — закрыть»,
+  // гасятся контекстное меню, дропдауны других групп и селектор списков
+  // (их document-обработчики на этот клик не действуют), затем
+  // переключается своё меню. otherOfGroup — контроллеры соседних меню
+  // СВОЕЙ группы (у панели разметки их три): реестр свою группу пропускает
+  // (иначе групповой close задавил бы переключаемое меню), поэтому соседей
+  // гасим явно.
+  const bindDropdownTrigger = (toggle, ctrl, otherOfGroup = []) => {
+    toggle.addEventListener('click', (e) => {
+      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
+      if (ctxMenuOpen) hideCtxMenu();
+      for (const d of CHART_DROPDOWNS) {
+        if (d.group.includes(ctrl)) continue;
+        d.ctrl.close();
+      }
+      for (const s of otherOfGroup) s.close();
+      hideListSelectorMenu();
+      ctrl.toggle();
+    });
   };
 
   const buildTypeDropdown = () => {
@@ -354,6 +369,8 @@
     const menu = document.getElementById('tc-type-menu');
     if (!root || !toggle || !menu || root.dataset.typeDropdownBound) return;
     root.dataset.typeDropdownBound = '1';
+    const typeCtrl = window.makeDropdownController({ menu, toggle });
+    CHART_DROPDOWNS.push({ root, ctrl: typeCtrl, group: [typeCtrl] });
     // Пункты меню строим из того же источника, что и иконку триггера:
     // иконка + название; активность пункта ведёт syncTypeButtons
     for (const t of Object.keys(CHART_TYPE_STYLES)) {
@@ -372,26 +389,9 @@
       item.appendChild(label);
       menu.appendChild(item);
     }
-    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика
-    // и соседние дропдауны, если открыты (их document-обработчик не увидит
-    // этот клик — stopPropagation ниже). stopPropagation нужен, чтобы общий
-    // «клик мимо — закрыть» тут же не погасил только что открытое меню
-    toggle.addEventListener('click', (e) => {
-      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-      if (ctxMenuOpen) hideCtxMenu();
-      hideScaleMenu();
-      hideIndicatorMenu();
-      hideDrawSettingsMenus();
-      hideListSelectorMenu();
-      if (menu.classList.contains('open')) {
-        hideTypeMenu();
-        return;
-      }
-      menu.classList.add('open');
-      if (typeof toggle.setAttribute === 'function') {
-        toggle.setAttribute('aria-expanded', 'true');
-      }
-    });
+    // Триггер: открыть/закрыть меню, погасив соседние (общий каркас —
+    // bindDropdownTrigger выше)
+    bindDropdownTrigger(toggle, typeCtrl);
     // Выбор пункта: tcSetChartType применит тип (стили/сохранение вида/
     // статус), меню закрываем. Клик всплывает и в document-обработчик,
     // но target внутри #tc-type-dropdown — «клик мимо» не сработает
@@ -400,7 +400,7 @@
         ? e.target.closest('.tc-type-item') : null;
       if (!item || !item.dataset.type) return;
       window.tcSetChartType(item.dataset.type);
-      hideTypeMenu();
+      typeCtrl.close();
     });
   };
 
@@ -409,19 +409,8 @@
   // оси цены (столбик кнопок наслаивался на шкалу). Пункты живут в
   // разметке с прежними id (tc-scale-auto/log/pct) — onclick-атрибуты
   // применяют режим, syncScaleButtons ведёт подсветку активного. Закрытие:
-  // выбор пункта, клик мимо и Escape — общие document-обработчики из
-  // bindResetViewUi (hideScaleMenu), как у дропдауна типа графика.
-
-  const hideScaleMenu = () => {
-    const menu = document.getElementById('tc-scale-menu');
-    if (!menu || !menu.classList.contains('open')) return false;
-    menu.classList.remove('open');
-    const toggle = document.getElementById('tc-scale-toggle');
-    if (toggle && typeof toggle.setAttribute === 'function') {
-      toggle.setAttribute('aria-expanded', 'false');
-    }
-    return true;
-  };
+  // выбор пункта, клик мимо и Escape — общие механизмы реестра
+  // CHART_DROPDOWNS (см. каркас выше), как у дропдауна типа графика.
 
   const buildScaleDropdown = () => {
     const root = document.getElementById('tc-scale-dropdown');
@@ -429,36 +418,21 @@
     const menu = document.getElementById('tc-scale-menu');
     if (!root || !toggle || !menu || root.dataset.scaleDropdownBound) return;
     root.dataset.scaleDropdownBound = '1';
-    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика
-    // и соседние дропдауны; stopPropagation не даёт общему
-    // «клик мимо — закрыть» тут же погасить только что открытое меню
-    toggle.addEventListener('click', (e) => {
-      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-      if (ctxMenuOpen) hideCtxMenu();
-      hideTypeMenu();
-      hideIndicatorMenu();
-      hideDrawSettingsMenus();
-      hideListSelectorMenu();
-      if (menu.classList.contains('open')) {
-        hideScaleMenu();
-        return;
-      }
-      menu.classList.add('open');
-      if (typeof toggle.setAttribute === 'function') {
-        toggle.setAttribute('aria-expanded', 'true');
-      }
-    });
+    const scaleCtrl = window.makeDropdownController({ menu, toggle });
+    CHART_DROPDOWNS.push({ root, ctrl: scaleCtrl, group: [scaleCtrl] });
+    // Триггер: открыть/закрыть меню, погасив соседние
+    bindDropdownTrigger(toggle, scaleCtrl);
     // Выбор пункта: режим применит onclick-атрибут кнопки (клик всплывает
     // из неё в меню) — здесь только закрываем меню
-    menu.addEventListener('click', () => hideScaleMenu());
+    menu.addEventListener('click', () => scaleCtrl.close());
   };
 
   // ---- Дропдаун «Индикаторы» в шапке (как кнопка Indicators в TradingView)
   // ---- Триггер — иконка ƒx + подпись, меню — те же группы, что были в
   // select: «На графике цены» и «В под-окнах». Включённые индикаторы
   // подсвечены, клик по пункту переключает (добавить/убрать). Закрытие:
-  // выбор, клик мимо и Escape — общие document-обработчики из
-  // bindResetViewUi (hideIndicatorMenu), как у дропдаунов типа и шкалы.
+  // выбор, клик мимо и Escape — общие механизмы реестра CHART_DROPDOWNS,
+  // как у дропдаунов типа и шкалы.
 
   // Группы меню: имя индикатора → подпись (VOL_MAIN/VOL_SIDE переименованы,
   // как были в option списка; остальные — имена библиотечных индикаторов)
@@ -466,17 +440,6 @@
     { title: 'На графике цены', items: { MA: 'MA', EMA: 'EMA', BOLL: 'BOLL', SAR: 'SAR', BBI: 'BBI', VOL_MAIN: 'Объем (гистограмма)', VOL_SIDE: 'Объем сбоку (профиль)' } },
     { title: 'В под-окнах', items: { VOL: 'VOL', MACD: 'MACD', RSI: 'RSI', KDJ: 'KDJ', WR: 'WR', CCI: 'CCI', DMI: 'DMI', OBV: 'OBV', ROC: 'ROC', DMA: 'DMA', BIAS: 'BIAS', TRIX: 'TRIX' } },
   ];
-
-  const hideIndicatorMenu = () => {
-    const menu = document.getElementById('tc-ind-menu');
-    if (!menu || !menu.classList.contains('open')) return false;
-    menu.classList.remove('open');
-    const toggle = document.getElementById('tc-ind-toggle');
-    if (toggle && typeof toggle.setAttribute === 'function') {
-      toggle.setAttribute('aria-expanded', 'false');
-    }
-    return true;
-  };
 
   // Подсветка включённых: зовётся из renderIndicatorLegends — она вызывается
   // и при добавлении/удалении индикатора, и при init
@@ -496,6 +459,8 @@
     const menu = document.getElementById('tc-ind-menu');
     if (!root || !toggle || !menu || root.dataset.indDropdownBound) return;
     root.dataset.indDropdownBound = '1';
+    const indCtrl = window.makeDropdownController({ menu, toggle });
+    CHART_DROPDOWNS.push({ root, ctrl: indCtrl, group: [indCtrl] });
     // Пункты из тех же групп, что были option'ы select: заголовок группы —
     // не кликабелен, пункт — кнопка с data-ind
     for (const group of INDICATOR_MENU_GROUPS) {
@@ -513,25 +478,8 @@
         menu.appendChild(item);
       }
     }
-    // Триггер: открыть/закрыть меню. Заодно гасим контекстное меню графика
-    // и соседние дропдауны; stopPropagation не даёт общему
-    // «клик мимо — закрыть» тут же погасить только что открытое меню
-    toggle.addEventListener('click', (e) => {
-      if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-      if (ctxMenuOpen) hideCtxMenu();
-      hideTypeMenu();
-      hideScaleMenu();
-      hideDrawSettingsMenus();
-      hideListSelectorMenu();
-      if (menu.classList.contains('open')) {
-        hideIndicatorMenu();
-        return;
-      }
-      menu.classList.add('open');
-      if (typeof toggle.setAttribute === 'function') {
-        toggle.setAttribute('aria-expanded', 'true');
-      }
-    });
+    // Триггер: открыть/закрыть меню, погасив соседние
+    bindDropdownTrigger(toggle, indCtrl);
     // Клик по пункту — переключить индикатор (включён → убрать, иначе
     // добавить) и обновить подсветку. Клик всплывает и в document-обработчик,
     // но target внутри #tc-ind-dropdown — «клик мимо» не сработает
@@ -1824,50 +1772,35 @@
     bindCtxItem('tc-ctx-shot', takeChartSnapshot);
     bindCtxItem('tc-ctx-clear', () => window.tcClearOverlays());
     // Закрытие меню: клик где угодно, Escape, изменение размера окна.
-    // Тот же клик/Escape гасят и открытые меню дропдаунов типа графика
-    // и шкалы цены (hide…Menu вернёт true, только если меню было открыто).
-    // Escape — также отмена недостроенной фигуры (как в TradingView:
-    // Esc снимает режим рисования) и разоружение взведённого инструмента.
-    // Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y — undo/redo разметки: только при
-    // видимом разделе, без открытого диалога, ввода в полях и незавершённого
-    // рисования
+    // Тот же клик/Escape гасят и открытые меню дропдаунов (реестр
+    // CHART_DROPDOWNS; ctrl.close() вернёт true, только если меню было
+    // открыто). Escape — также отмена недостроенной фигуры (как в
+    // TradingView: Esc снимает режим рисования) и разоружение взведённого
+    // инструмента. Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y — undo/redo разметки:
+    // только при видимом разделе, без открытого диалога, ввода в полях и
+    // незавершённого рисования
     document.addEventListener('click', (e) => {
-      const typeMenu = document.getElementById('tc-type-menu');
-      if (typeMenu && typeMenu.classList.contains('open')
-        && !(e && e.target && typeof e.target.closest === 'function'
-          && e.target.closest('#tc-type-dropdown'))) {
-        hideTypeMenu();
-      }
-      const scaleMenu = document.getElementById('tc-scale-menu');
-      if (scaleMenu && scaleMenu.classList.contains('open')
-        && !(e && e.target && typeof e.target.closest === 'function'
-          && e.target.closest('#tc-scale-dropdown'))) {
-        hideScaleMenu();
-      }
-      const indMenu = document.getElementById('tc-ind-menu');
-      if (indMenu && indMenu.classList.contains('open')
-        && !(e && e.target && typeof e.target.closest === 'function'
-          && e.target.closest('#tc-ind-dropdown'))) {
-        hideIndicatorMenu();
-      }
-      // Меню панели настроек разметки: закрыть при клике мимо панели
-      // (клики по триггерам/пунктам не «мимо» — target внутри #tc-draw-settings)
-      if (anyDrawSettingsMenuOpen()
-        && !(e && e.target && typeof e.target.closest === 'function'
-          && e.target.closest('#tc-draw-settings'))) {
-        hideDrawSettingsMenus();
+      // «Клик мимо — закрыть» для всех дропдаунов графика: меню открыто,
+      // а target вне его корня (клики по триггерам/пунктам не «мимо» —
+      // target внутри root, плюс у триггеров stopPropagation)
+      for (const d of CHART_DROPDOWNS) {
+        if (!d.ctrl.isOpen()) continue;
+        const inside = !!(e && e.target && typeof e.target.closest === 'function'
+          && d.root && e.target.closest(d.root));
+        if (!inside) d.ctrl.close();
       }
       if (ctxMenuOpen) hideCtxMenu();
     });
     document.addEventListener('keydown', (e) => {
       if (!e) return;
       if (e.key === 'Escape') {
-        if (hideTypeMenu()) return;
-        if (hideScaleMenu()) return;
-        if (hideIndicatorMenu()) return;
-        // Меню панели настроек разметки — раньше контекстного меню и
-        // отмены рисования (как в TV: Esc сначала закрывает меню)
-        if (hideDrawSettingsMenus()) return;
+        // Каскад в порядке реестра: тип → шкала → индикаторы → панель
+        // разметки (порядок build… в DOMContentLoaded). Первый открытый
+        // закрылся — Escape «съеден», дальше (контекстное меню, отмена
+        // рисования) не проваливаемся
+        for (const d of CHART_DROPDOWNS) {
+          if (d.ctrl.close()) return;
+        }
         if (ctxMenuOpen) { hideCtxMenu(); return; }
         if (dialogCtx) return; // открытый диалог закроет window-обработчик
         if (cancelActiveDrawing()) {
@@ -3124,31 +3057,15 @@
   let listPrices = new Map(); // тикер (normalizeTicker) -> цена из строки списка
   let listQuotes = new Map(); // тикер (normalizeTicker) -> {changeValue, changeDay} из того же батча
 
-  // ru-формат числа как в списке (ui.js formatNumber): запятая, фикс. знаки
-  const fmtListNum = (n, decimals) => Number(n).toLocaleString('ru-RU',
-    { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-
-  // Дельта со знаком «+/-» в формате списка (ui.js formatChange):
+  // Дельта со знаком «+/-» в формате списка — общий хелпер formatChangeText
+  // из js/utils.js (раньше здесь были свои копии fmtListNum/fmtListChange):
   // проценты — 2 знака, числа — адаптивная точность инструмента
-  // (window.autoPriceDecimals из ui.js: дешёвая крипта при фикс. 4 знаках
-  // печаталась «0,0000»). decimalsOverride — явная десятичность (фолбэк
-  // по свечам печатает дельту с точностью инструмента, как раньше)
-  const fmtListChange = (v, isPercent, decimalsOverride) => {
-    const n = Number(v);
-    if (!Number.isFinite(n)) return null;
-    const decimals = decimalsOverride != null
-      ? decimalsOverride
-      : (isPercent ? 2
-        : (typeof window.autoPriceDecimals === 'function'
-          ? window.autoPriceDecimals(n)
-          : (Math.abs(n) < 1 ? 4 : 2)));
-    const sign = n >= 0 ? '+' : '';
-    // Как в списке (ui.js formatChange): проценты и ноль — фикс. знаки,
-    // остальным срезаем хвостовые нули («+2,00» → «+2»)
-    const fixed = fmtListNum(n, decimals);
-    const text = isPercent || n === 0 ? fixed : window.trimTrailingZeros(fixed);
-    return `${sign}${text}`;
-  };
+  // (autoPriceDecimals: дешёвая крипта при фикс. 4 знаках печаталась
+  // «0,0000»). decimalsOverride — явная десятичность (фолбэк по свечам
+  // печатает дельту с точностью инструмента, как раньше). «%» дописывает
+  // вызывающий код; нечисловой вход → null (легенда различает «нет данных»)
+  const fmtListChange = (v, isPercent, decimalsOverride) => window.formatChangeText(
+    v, isPercent, { decimals: decimalsOverride != null ? decimalsOverride : null, percentSuffix: false, empty: null });
 
   // Котировка из ручки списка: changeValue/changeDay официальной дельты.
   // Свой try/catch — сбой ручки не мешает графику (легенда останется
@@ -4372,46 +4289,37 @@
   // ---- Дропдауны панели (цвет / толщина / стиль) — каркас как у
   // ---- дропдауна типа графика: триггер открывает своё меню и гасит
   // остальные (и контекстное меню), закрытие — выбор пункта, клик мимо
-  // (общий document-обработчик из bindResetViewUi) или Escape.
+  // (общий механизм реестра CHART_DROPDOWNS) или Escape.
 
+  // Три меню одной группы: у каждого свой контроллер, для реестра/Escape
+  // они представлены групповым контроллером (isOpen — «хоть одно открыто»,
+  // close — закрыть все, вернуть «было открыто хоть одно»).
   const DS_MENUS = [
     { toggle: 'tc-ds-color-toggle', menu: 'tc-ds-color-menu' },
     { toggle: 'tc-ds-width-toggle', menu: 'tc-ds-widths' },
     { toggle: 'tc-ds-style-toggle', menu: 'tc-ds-styles' },
   ];
-
-  // Спрятать все меню панели. Возвращает true, если было открыто хоть
-  // одно (для Escape: он должен закрыть меню и не «провалиться» дальше)
-  const hideDrawSettingsMenus = () => {
-    let any = false;
-    for (const m of DS_MENUS) {
-      const menu = document.getElementById(m.menu);
-      if (menu && menu.classList.contains('open')) {
-        menu.classList.remove('open');
-        any = true;
-      }
-      const toggle = document.getElementById(m.toggle);
-      if (toggle && typeof toggle.setAttribute === 'function') {
-        toggle.setAttribute('aria-expanded', 'false');
-      }
-    }
-    return any;
+  const dsCtrls = DS_MENUS.map((m) => window.makeDropdownController({
+    menu: document.getElementById(m.menu),
+    toggle: document.getElementById(m.toggle),
+  }));
+  const dsGroupCtrl = {
+    isOpen: () => dsCtrls.some((c) => c.isOpen()),
+    close: () => {
+      let any = false;
+      for (const c of dsCtrls) if (c.close()) any = true;
+      return any;
+    },
   };
-
-  const anyDrawSettingsMenuOpen = () => DS_MENUS.some((m) => {
-    const menu = document.getElementById(m.menu);
-    return !!(menu && menu.classList.contains('open'));
-  });
+  const hideDrawSettingsMenus = () => dsGroupCtrl.close();
+  const anyDrawSettingsMenuOpen = () => dsGroupCtrl.isOpen();
 
   // Гасит все дропдауны графика разом. Экспорт для селектора списков
   // watchlist (initListSelector в main.js): его триггер тоже глушит
   // всплытие (stopPropagation), поэтому общий «клик мимо — закрыть» на
   // шапку не действует — он закрывает её сам через этот хелпер
   window.tcHideAllMenus = () => {
-    hideTypeMenu();
-    hideScaleMenu();
-    hideIndicatorMenu();
-    hideDrawSettingsMenus();
+    for (const d of CHART_DROPDOWNS) d.ctrl.close();
   };
 
   // Селектор списков (state.js: closeListSelector) гасится при открытии
@@ -4560,28 +4468,15 @@
     const bar = document.getElementById('tc-draw-settings');
     if (!bar || bar.dataset.dsBound) return;
     bar.dataset.dsBound = '1';
-    // Триггеры дропдаунов: открыть своё меню, погасив остальные меню
-    // панели, дропдауны шапки и контекстное меню графика. stopPropagation
-    // не даёт общему «клик мимо — закрыть» тут же погасить открытое меню
-    for (const m of DS_MENUS) {
-      const toggle = document.getElementById(m.toggle);
-      const menu = document.getElementById(m.menu);
-      if (!toggle || !menu) continue;
-      toggle.addEventListener('click', (e) => {
-        if (e && typeof e.stopPropagation === 'function') e.stopPropagation();
-        if (ctxMenuOpen) hideCtxMenu();
-        hideTypeMenu();
-        hideScaleMenu();
-        hideIndicatorMenu();
-        hideListSelectorMenu();
-        const wasOpen = menu.classList.contains('open');
-        hideDrawSettingsMenus();
-        if (wasOpen) return;
-        menu.classList.add('open');
-        if (typeof toggle.setAttribute === 'function') {
-          toggle.setAttribute('aria-expanded', 'true');
-        }
-      });
+    // Группа целиком — в общий реестр (взаимное гашение, «клик мимо»,
+    // Escape-каскад); root — вся панель: клики по её кнопкам/пунктам —
+    // не «мимо». Свою группу реестр пропускает (group), соседние DS-меню
+    // гасит bindDropdownTrigger (otherOfGroup)
+    CHART_DROPDOWNS.push({ root: bar, ctrl: dsGroupCtrl, group: dsCtrls });
+    for (let i = 0; i < DS_MENUS.length; i++) {
+      const toggle = document.getElementById(DS_MENUS[i].toggle);
+      if (!toggle) continue;
+      bindDropdownTrigger(toggle, dsCtrls[i], dsCtrls.filter((c) => c !== dsCtrls[i]));
     }
     // Цвет: свотчи применяют цвет и закрывают меню (как выбор палитры в TV)
     const colorsHost = document.getElementById('tc-ds-colors');
@@ -5847,15 +5742,12 @@
     else resizeChartSoon();
   };
 
-  // Показ раздела — как в portfolio.js: оборачиваем navigateTo, чтобы
-  // отложить/догрузить график именно в момент, когда контейнер имеет размер
-  const originalNavigateTo = window.navigateTo;
-  window.navigateTo = function (pageName) {
-    const result = typeof originalNavigateTo === 'function'
-      ? originalNavigateTo(pageName) : undefined;
-    if (pageName === 'watchlist') window.wlChartSectionShown();
-    return result;
-  };
+  // Показ раздела — как в portfolio.js: явный хук (window.onNavigateTo из
+  // main.js; раньше — обёртка navigateTo, monkey-patch). Хук срабатывает,
+  // когда контейнер уже имеет размер — отложенная/догружаемая графика
+  if (typeof window.onNavigateTo === 'function') {
+    window.onNavigateTo('watchlist', () => window.wlChartSectionShown());
+  }
 
   // ---- Поле тикера в шапке ----
   // Значение подставляется из выбранной в списке строки (syncTickerInput

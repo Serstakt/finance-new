@@ -160,6 +160,12 @@ const sandbox = {
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
+// utils.js — общий escapeHtml/formatQuantityRu/formatPctRu/trimTrailingZeros
+// (раньше это были локальные функции portfolio.js)
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
+// Реальный utils.js перезаписал заглушку форматтера — возвращаем тестовую:
+// '#' отличает вызов форматтера в подписях диаграмм от «сырого» значения
+sandbox.formatPriceAuto = (v) => '#' + v;
 vm.runInContext(MODULE_SRC, sandbox);
 
 // --- Фикстура: 4 позиции с известным P&L + 10 «доборных» (итого 14 — для высоты
@@ -373,6 +379,7 @@ const bare = {
 bare.window = bare;
 bare.globalThis = bare;
 vm.createContext(bare);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), bare);
 vm.runInContext(MODULE_SRC, bare);
 assert(vm.runInContext('isPortfolioMobile()', bare) === false,
   'без window.matchMedia модуль загружается и остаётся в десктопном режиме');

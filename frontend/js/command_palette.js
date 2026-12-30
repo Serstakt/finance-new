@@ -432,10 +432,8 @@
     }
   }
 
-  // escapeHtml — единая копия в state.js (подключён раньше)
-  const escapeHtml = (s) => (typeof window.escapeHtml === 'function'
-    ? window.escapeHtml(s)
-    : String(s ?? ''));
+  // escapeHtml — единая копия в js/utils.js (подключён раньше command_palette.js)
+  const escapeHtml = (s) => window.escapeHtml(s);
 
   if (typeof document.addEventListener === 'function') bindOnce();
 

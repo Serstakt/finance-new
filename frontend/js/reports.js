@@ -128,14 +128,7 @@
     return document.getElementById(id);
   }
 
-  function escapeHtml(value) {
-    return String(value == null ? '' : value)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#39;');
-  }
+  // escapeHtml — единая копия в js/utils.js (голые вызовы ниже по файлу)
 
   function formatDate(iso) {
     if (!iso) return '';

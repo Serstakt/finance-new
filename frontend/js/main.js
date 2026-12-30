@@ -74,7 +74,12 @@ document.addEventListener('DOMContentLoaded', async () => {
     window.loadNewsFavorites(_initSym).catch(() => {});
   }
 
-  const savedPage = sessionStorage.getItem('activePage') || 'home';
+  // Раздел при старте: hash (deep-link) приоритетнее сохранённого
+  // sessionStorage.activePage — открытая по ссылке /#/portfolio страница
+  // открывает портфель, без hash — последний активный раздел (F5)
+  const savedPage = window.pageFromHash(window.location.hash)
+    || sessionStorage.getItem('activePage')
+    || 'home';
   navigateTo(savedPage);
 });
 
@@ -90,8 +95,53 @@ window.resyncWatchlistFromDb = async function() {
   await syncListWithDb(appState.activeListId);
 };
 
+// === ХУКИ НАВИГАЦИИ ===
+// Разделы регистрируют свою инициализацию при показе через onNavigateTo:
+// раньше portfolio.js и watchlist_chart.js оборачивали window.navigateTo
+// (monkey-patch) — поведение зависело от порядка загрузки скриптов, цепочка
+// обёрток мешала отладке. Теперь navigateTo после базовой смены раздела
+// вызывает зарегистрированные хуки (runNavigateHooks).
+window.navigateToHooks = window.navigateToHooks || [];
+window.onNavigateTo = function(pageName, handler) {
+  window.navigateToHooks.push({ page: pageName, handler });
+};
+window.runNavigateHooks = function(pageName) {
+  for (const hook of window.navigateToHooks) {
+    if (hook.page !== pageName) continue;
+    try { hook.handler(pageName); }
+    catch (e) { console.error(`Ошибка хука navigateTo('${pageName}'):`, e); }
+  }
+};
+
+// === HASH-РОУТИНГ (deep links) ===
+// Раздел даётся ссылкой: /#/portfolio. navigateTo синхронизирует hash,
+// hashchange (ссылки, кнопки назад/вперёд, правка URL) открывает раздел.
+// sessionStorage.activePage остаётся: на нём сидит автосвежение цен
+// (startAutoRefresh) и восстановление раздела без hash.
+window.pageFromHash = function(hash) {
+  const m = /^#\/([a-z0-9_-]+)/i.exec(String(hash || ''));
+  const page = m ? m[1] : '';
+  // Валидация по существованию раздела — тот же признак, что в navigateTo
+  // (element #<page>-page)
+  return page && document.getElementById(`${page}-page`) ? page : null;
+};
+// Раздел, на который navigateTo выставил hash сам: собственный hashchange
+// от этой записи не должен перезапускать навигацию (иначе каждый переход
+// срабатывал бы дважды — с повторной загрузкой данных раздела)
+let lastHashPage = null;
+
 window.navigateTo = function(pageName) {
   sessionStorage.setItem('activePage', pageName);
+  // Deep-link: держим hash синхронным (#/portfolio). Прямые вызовы (кнопки
+  // навбара, палитра команд, программные) создают запись истории — «Назад»
+  // возвращает к предыдущему разделу. Если hash уже верный (переход по
+  // hashchange, повторное открытие) — историю не засоряем.
+  const wantedHash = `#/${pageName}`;
+  if (window.location.hash !== wantedHash) {
+    lastHashPage = pageName;
+    try { window.location.hash = wantedHash; } catch (e) { /* песочницы без location — раздел всё равно переключён */ }
+  }
+
   document.querySelectorAll('.page').forEach(page => page.classList.remove('active'));
   const targetPage = document.getElementById(`${pageName}-page`);
   if (targetPage) targetPage.classList.add('active');
@@ -188,8 +238,19 @@ window.navigateTo = function(pageName) {
     // (загрузки могли появиться с другого устройства, js/reports.js).
     if (typeof window.loadReportsPage === 'function') window.loadReportsPage();
   }
+  // Хуки разделов (portfolio.js, watchlist_chart.js) — после базовой смены
+  // раздела, как раньше работали обёртки navigateTo
+  window.runNavigateHooks(pageName);
   log(`Переход на страницу: ${pageName}`, 'info');
 };
+
+// Раздел из hash (ссылки, назад/вперёд): navigateTo сам выставил hash —
+// guard по lastHashPage не даёт перезапустить навигацию повторно
+window.addEventListener('hashchange', () => {
+  const page = window.pageFromHash(window.location.hash);
+  if (!page || page === lastHashPage) return;
+  navigateTo(page);
+});
 
 window.openSmartLabNews = function() {
   const symbol = getCurrentList().activeSymbol;
@@ -571,15 +632,8 @@ window.openOnTradingView = function() {
   log(`Открыт график ${symbol} на TradingView`, 'success');
 };
 
-window.updateCountdownDisplay = function() {
-  // Real-time режим: обратный отсчёт не нужен, показываем постоянный маркер.
-  const el = document.getElementById('countdown');
-  if (el) el.textContent = 'RT';
-};
-
 window.startAutoRefresh = function() {
   if (autoRefreshTimer) clearInterval(autoRefreshTimer);
-  updateCountdownDisplay();
 
   // Real-time: цены всего активного списка забираются одним батч-запросом
   // (/api/prices/batch — на бэкенде это 1 снапшот доски ISS + батч CoinGecko).
@@ -816,34 +870,34 @@ if (typeof Sortable !== 'undefined') {
   console.warn('Sortable (js/vendor/Sortable.min.js) не загружен — перетаскивание списка недоступно.');
 }
 
-// Ресайзер
+// Ресайзер ширины панели watchlist — общий каркас makeDragResizer (js/utils.js:
+// mousedown/mousemove/mouseup, класс активности и userSelect). Раньше этот
+// скелет был скопирован 4 раза (здесь, панель новостей, колонки, debug).
 const resizer = document.getElementById('resizer');
 const watchlist = document.getElementById('watchlist');
 // Ниже этой ширины панель скрывается автоматически (кнопки «Скрыть панель» больше нет)
 const WATCHLIST_HIDE_WIDTH = 200;
-let isResizing = false;
-resizer.addEventListener('mousedown', (e) => { isResizing = true; resizer.classList.add('active'); document.body.style.userSelect = 'none'; });
-document.addEventListener('mousemove', (e) => {
-  // Панель справа: ширина = расстояние от правого края окна до курсора
-  if (!isResizing) return;
-  const w = window.innerWidth - e.clientX;
-  if (w < WATCHLIST_HIDE_WIDTH) {
-    // Потянули слишком узко — панель скрывается сама, ресайз завершается
-    isResizing = false;
-    resizer.classList.remove('active');
-    document.body.style.userSelect = '';
-    watchlist.style.width = ''; // сброс к ширине по умолчанию из CSS
-    hideWatchlist();
-  } else if (w <= 560) { // потолок = max-width панели из CSS (#watchlist)
+window.makeDragResizer({
+  handle: resizer,
+  onMove: (e) => {
+    // Панель справа: ширина = расстояние от правого края окна до курсора
+    const w = window.innerWidth - e.clientX;
+    if (w < WATCHLIST_HIDE_WIDTH) {
+      // Потянули слишком узко — панель скрывается сама, ресайз завершается
+      // (false = досрочное завершение drag в makeDragResizer)
+      watchlist.style.width = ''; // сброс к ширине по умолчанию из CSS
+      hideWatchlist();
+      return false;
+    }
+    if (w > 560) return; // потолок = max-width панели из CSS (#watchlist)
     watchlist.style.width = `${w}px`;
     // KLineChart не следит за контейнером сам — холст догоняет тягу
     // ресайзера (debounce внутри wlChartResize)
     if (typeof window.wlChartResize === 'function') window.wlChartResize();
     // Панель могла стать уже сохранённых ширин колонок — ужимаем их
     if (typeof window.wlFitColWidths === 'function') window.wlFitColWidths();
-  }
+  },
 });
-document.addEventListener('mouseup', () => { if (isResizing) { isResizing = false; resizer.classList.remove('active'); document.body.style.userSelect = ''; } });
 
 // === РЕСАЙЗЕР ВЫСОТЫ НИЖНЕЙ ПАНЕЛИ (#news-panel) ===
 // Разделитель между графиком и панелью «Новости/Заметки + Алерты»:
@@ -854,7 +908,6 @@ const newsResizer = document.getElementById('news-panel-resizer');
 const newsPanel = document.getElementById('news-panel');
 const NEWS_PANEL_HEIGHT_KEY = 'news_panel_height';
 const NEWS_PANEL_HEIGHT_MIN = 140; // шапка вкладок + пара строк контента
-let isNewsResizing = false;
 
 function applyNewsPanelHeight(px, clampToContainer) {
   if (!newsPanel) return;
@@ -894,32 +947,27 @@ if (newsResizer && newsPanel) {
     newsResizer.style.display = newsPanel.style.display === 'flex' ? 'block' : 'none';
   }).observe(newsPanel, { attributes: true, attributeFilter: ['style'] });
 
-  newsResizer.addEventListener('mousedown', () => {
-    isNewsResizing = true;
-    newsResizer.classList.add('active');
-    document.body.style.userSelect = 'none';
-  });
-  document.addEventListener('mousemove', (e) => {
-    if (!isNewsResizing) return;
-    const box = document.getElementById('chart-container');
-    if (!box) return;
-    // Панель внизу: высота = расстояние от низа контейнера до курсора
-    const rect = box.getBoundingClientRect();
-    applyNewsPanelHeight(rect.bottom - e.clientY, true);
-  });
-  document.addEventListener('mouseup', () => {
-    if (!isNewsResizing) return;
-    isNewsResizing = false;
-    newsResizer.classList.remove('active');
-    document.body.style.userSelect = '';
-    const h = Math.round(newsPanel.getBoundingClientRect().height);
-    if (h > 0) localStorage.setItem(NEWS_PANEL_HEIGHT_KEY, String(h));
-  });
   newsResizer.addEventListener('dblclick', () => {
     localStorage.removeItem(NEWS_PANEL_HEIGHT_KEY);
     newsPanel.style.flex = '';
     newsPanel.style.height = '';
     if (typeof window.wlChartResize === 'function') window.wlChartResize();
+  });
+
+  // Перетаскивание — общий каркас makeDragResizer (js/utils.js): высота
+  // панели = расстояние от низа контейнера графика до курсора
+  window.makeDragResizer({
+    handle: newsResizer,
+    onMove: (e) => {
+      const box = document.getElementById('chart-container');
+      if (!box) return;
+      const rect = box.getBoundingClientRect();
+      applyNewsPanelHeight(rect.bottom - e.clientY, true);
+    },
+    onEnd: () => {
+      const h = Math.round(newsPanel.getBoundingClientRect().height);
+      if (h > 0) localStorage.setItem(NEWS_PANEL_HEIGHT_KEY, String(h));
+    },
   });
 }
 
@@ -1005,7 +1053,6 @@ function wlSaveColWidths(widths) {
     wlApplyColWidths(wlColWidths);
     wlFitColWidths();
   }
-  let drag = null; // { handle, startX, leftKey, rightKey, start }
 
   // Панель сузили ресайзером (#resizer) — сохранённые ширины могли стать
   // шире панели: пропорционально ужимаем их, оставляя «Тикеру» минимум.
@@ -1032,7 +1079,8 @@ function wlSaveColWidths(widths) {
   }
   window.wlFitColWidths = wlFitColWidths;
 
-  document.querySelectorAll('.wl-col-resizer').forEach(handle => {
+  const colHandles = [...document.querySelectorAll('.wl-col-resizer')];
+  for (const handle of colHandles) {
     // Разделитель живёт внутри ячейки заголовка (клик по ней = сортировка) —
     // перетаскивание не должно переключать сортировку
     handle.addEventListener('click', (e) => e.stopPropagation());
@@ -1044,58 +1092,54 @@ function wlSaveColWidths(widths) {
       wlApplyColWidths({ price: null, change: null, 'change-pct': null });
       log('Ширины колонок сброшены', 'info');
     });
-    handle.addEventListener('mousedown', (e) => {
-      e.preventDefault();
-      e.stopPropagation();
+  }
+
+  // Перетаскивание — общий каркас makeDragResizer (js/utils.js): активная
+  // рукоятка получает .dragging, клик в ячейку заголовка не проваливается
+  // (preventDefault/stopPropagation), по завершении ширины сохраняются
+  window.makeDragResizer({
+    handle: colHandles,
+    activeClass: 'dragging',
+    preventDefault: true,
+    stopPropagation: true,
+    onStart: (e, handle) => {
       const start = wlResolvedColWidths();
-      if (!start) return;
-      drag = {
-        handle,
+      if (!start) return false;
+      return {
         startX: e.clientX,
         leftKey: handle.dataset.resizeLeft,
         rightKey: handle.dataset.resizeRight,
         start,
       };
-      handle.classList.add('dragging');
-      document.body.style.userSelect = 'none';
-    });
-  });
-
-  document.addEventListener('mousemove', (e) => {
-    if (!drag) return;
-    const delta = e.clientX - drag.startX;
-    const { leftKey, rightKey, start } = drag;
-    const clampCol = (w) => Math.min(Math.max(w, WL_COL_WIDTH_MIN), WL_COL_WIDTH_MAX);
-    // Перетаскивание вправо: левая колонка растёт, правая сужается.
-    // Если слева «Тикер» — он не хранится (minmax(0, 1fr), остаток панели):
-    // его прирост равен тому, что отдала правая колонка, а при потягивании
-    // влево сам сжимается — оставляем ему минимум
-    if (leftKey === 'ticker') {
-      wlColWidths[rightKey] = Math.min(
-        clampCol(start[rightKey] - delta),
-        start[rightKey] + start.ticker - WL_TICKER_WIDTH_MIN,
-      );
-    } else {
-      let newLeft = clampCol(start[leftKey] + delta);
-      let newRight = clampCol(start[rightKey] - delta);
-      // Clamp по минимуму ломает консервацию: если правая не может отдать
-      // столько, сколько тянут (упёрлась в 40px), разница ушла бы из
-      // «Тикера». Ограничиваем прирост левой свободным бюджетом панели
-      const budget = Math.max(0, start.ticker - WL_TICKER_WIDTH_MIN);
-      const shrink = start[rightKey] - newRight; // сколько правая реально отдала
-      newLeft = Math.min(newLeft, start[leftKey] + Math.max(0, budget + shrink));
-      wlColWidths[leftKey] = newLeft;
-      wlColWidths[rightKey] = newRight;
-    }
-    wlApplyColWidths(wlColWidths);
-  });
-
-  document.addEventListener('mouseup', () => {
-    if (!drag) return;
-    drag.handle.classList.remove('dragging');
-    drag = null;
-    document.body.style.userSelect = '';
-    wlSaveColWidths(wlColWidths);
+    },
+    onMove: (e, drag) => {
+      const delta = e.clientX - drag.startX;
+      const { leftKey, rightKey, start } = drag;
+      const clampCol = (w) => Math.min(Math.max(w, WL_COL_WIDTH_MIN), WL_COL_WIDTH_MAX);
+      // Перетаскивание вправо: левая колонка растёт, правая сужается.
+      // Если слева «Тикер» — он не хранится (minmax(0, 1fr), остаток панели):
+      // его прирост равен тому, что отдала правая колонка, а при потягивании
+      // влево сам сжимается — оставляем ему минимум
+      if (leftKey === 'ticker') {
+        wlColWidths[rightKey] = Math.min(
+          clampCol(start[rightKey] - delta),
+          start[rightKey] + start.ticker - WL_TICKER_WIDTH_MIN,
+        );
+      } else {
+        let newLeft = clampCol(start[leftKey] + delta);
+        let newRight = clampCol(start[rightKey] - delta);
+        // Clamp по минимуму ломает консервацию: если правая не может отдать
+        // столько, сколько тянут (упёрлась в 40px), разница ушла бы из
+        // «Тикера». Ограничиваем прирост левой свободным бюджетом панели
+        const budget = Math.max(0, start.ticker - WL_TICKER_WIDTH_MIN);
+        const shrink = start[rightKey] - newRight; // сколько правая реально отдала
+        newLeft = Math.min(newLeft, start[leftKey] + Math.max(0, budget + shrink));
+        wlColWidths[leftKey] = newLeft;
+        wlColWidths[rightKey] = newRight;
+      }
+      wlApplyColWidths(wlColWidths);
+    },
+    onEnd: () => wlSaveColWidths(wlColWidths),
   });
 })();
 
@@ -1112,46 +1156,39 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
 // Кастомный селектор списков (#list-selector, div вместо <select> — см.
 // populateListSelector в state.js): клик по кнопке открывает меню, клик по
 // пункту переключает список (switchList сам обновляет подпись кнопки).
+// Открытие/закрытие/«клик мимо»/Escape — общий каркас bindSelectorDropdown
+// (js/utils.js); drag&drop пунктов — ниже, он только у этого селектора.
 (function initListSelector() {
   const wrap = document.getElementById('list-selector');
   if (!wrap) return;
-  const toggle = document.getElementById('list-selector-toggle');
   const menu = document.getElementById('list-selector-menu');
 
-  toggle.addEventListener('click', (e) => {
-    e.stopPropagation();
+  window.bindSelectorDropdown({
+    wrap,
+    toggle: document.getElementById('list-selector-toggle'),
+    menu,
+    close: () => window.closeListSelector(),
     // Открывая селектор списков, гасим дропдауны шапки графика
     // (watchlist_chart.js: tcHideAllMenus): их триггеры тоже глушат
     // всплытие, и общий «клик мимо — закрыть» на них не действует
-    if (typeof window.tcHideAllMenus === 'function') window.tcHideAllMenus();
-    const open = !menu.classList.contains('open');
-    menu.classList.toggle('open', open);
-    toggle.setAttribute('aria-expanded', String(open));
-  });
-
-  menu.addEventListener('click', (e) => {
-    // Строки-действия внизу меню (state.js: populateListSelector строит их
-    // с data-action): «Добавить секцию» — секция уходит в список, выбранный
-    // в дропдауне (активный); создать/переименовать/удалить — те же
-    // функции, что были на кнопках шапки. Меню закрываем перед действием
-    const row = e.target.closest('.list-action');
-    if (row) {
-      e.stopPropagation();
-      window.closeListSelector();
+    onBeforeToggle: () => {
+      if (typeof window.tcHideAllMenus === 'function') window.tcHideAllMenus();
+    },
+    // Строки-действия внизу меню (data-action): «Добавить секцию» — секция
+    // уходит в список, выбранный в дропдауне (активный); создать/
+    // переименовать/удалить — те же функции, что были на кнопках шапки
+    onAction: (row) => {
       const kind = row.dataset.action;
       if (kind === 'add-section' && typeof window.addSection === 'function') window.addSection();
       else if (kind === 'add-list' && typeof window.addNewList === 'function') window.addNewList();
       else if (kind === 'rename-list' && typeof window.renameList === 'function') window.renameList();
       else if (kind === 'delete-list' && typeof window.deleteCurrentList === 'function') window.deleteCurrentList();
-      return;
-    }
-    const opt = e.target.closest('.list-option');
-    if (!opt) return;
-    e.stopPropagation();
-    window.closeListSelector();
-    const id = opt.dataset.listId;
-    if (id && id !== appState.activeListId) switchList(id);
-    else populateListSelector();
+    },
+    onPick: (opt) => {
+      const id = opt.dataset.listId;
+      if (id && id !== appState.activeListId) switchList(id);
+      else populateListSelector();
+    },
   });
 
   // === Drag&drop пунктов дропдауна: порядок списков сохраняется в БД ===
@@ -1193,90 +1230,63 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
   };
   menu.addEventListener('drop', finishListDrag);
   menu.addEventListener('dragend', finishListDrag);
-
-  // закрытие по клику вне и по Escape
-  document.addEventListener('click', () => window.closeListSelector());
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') window.closeListSelector();
-  });
+  // закрытие по клику вне и по Escape — внутри bindSelectorDropdown
 })();
 
-// Кастомный селектор ПОРТФЕЛЕЙ (#portfolio-selector) — клон initListSelector
-// выше без drag&drop: порядок портфелей пока не перетаскивается (position
-// хранится в БД, порядок отдаёт GET /api/portfolios). Пункты и строки-действия
-// рисует renderPortfolioSelector (portfolio.js), переключение — switchPortfolio
+// Кастомный селектор ПОРТФЕЛЕЙ (#portfolio-selector) — тот же каркас
+// bindSelectorDropdown, что у селектора списков, без drag&drop: порядок
+// портфелей пока не перетаскивается (position хранится в БД, порядок отдаёт
+// GET /api/portfolios). Пункты и строки-действия рисует
+// renderPortfolioSelector (portfolio.js), переключение — switchPortfolio
 (function initPortfolioSelector() {
   const wrap = document.getElementById('portfolio-selector');
   if (!wrap) return;
-  const toggle = document.getElementById('portfolio-selector-toggle');
-  const menu = document.getElementById('portfolio-selector-menu');
-
-  toggle.addEventListener('click', (e) => {
-    e.stopPropagation();
-    const open = !menu.classList.contains('open');
-    menu.classList.toggle('open', open);
-    toggle.setAttribute('aria-expanded', String(open));
-  });
-
-  menu.addEventListener('click', (e) => {
+  window.bindSelectorDropdown({
+    wrap,
+    toggle: document.getElementById('portfolio-selector-toggle'),
+    menu: document.getElementById('portfolio-selector-menu'),
+    close: () => window.closePortfolioSelector(),
     // Строки-действия внизу меню (data-action, как у списков watchlist):
-    // создать/переименовать/удалить текущий портфель. Меню закрываем
-    // перед действием
-    const row = e.target.closest('.list-action');
-    if (row) {
-      e.stopPropagation();
-      window.closePortfolioSelector();
+    // создать/переименовать/удалить текущий портфель
+    onAction: (row) => {
       const kind = row.dataset.action;
       if (kind === 'create-portfolio' && typeof window.createPortfolio === 'function') window.createPortfolio();
       else if (kind === 'rename-portfolio' && typeof window.renamePortfolio === 'function') window.renamePortfolio();
       else if (kind === 'delete-portfolio' && typeof window.deletePortfolio === 'function') window.deletePortfolio();
-      return;
-    }
-    const opt = e.target.closest('.list-option');
-    if (!opt) return;
-    e.stopPropagation();
-    window.closePortfolioSelector();
-    const id = opt.dataset.portfolioId;
-    if (id && id !== window.activePortfolioId) window.switchPortfolio(id);
-    else window.renderPortfolioSelector();
-  });
-
-  // закрытие по клику вне и по Escape (то же, что у селектора списков)
-  document.addEventListener('click', () => window.closePortfolioSelector());
-  document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') window.closePortfolioSelector();
+    },
+    onPick: (opt) => {
+      const id = opt.dataset.portfolioId;
+      if (id && id !== window.activePortfolioId) window.switchPortfolio(id);
+      else window.renderPortfolioSelector();
+    },
   });
 })();
 
 // Меню «Настройки» в io-panel: клик по триггеру открывает/закрывает, клик
 // мимо, выбор пункта и Escape закрывают. Раньше меню открывалось только
-// по CSS-hover — с клавиатуры и на таче оно было недоступно. Паттерн тот
-// же, что у селектора списков (initListSelector выше); состояние держит
-// класс .open на .admin-dropdown, aria-expanded ведёт скринридер
+// по CSS-hover — с клавиатуры и на таче оно было недоступно. Состояние
+// (класс .open на .admin-dropdown + aria-expanded) держит общий контроллер
+// makeDropdownController (js/utils.js); .open вешается на wrap
 (function initAdminMenu() {
   const wrap = document.getElementById('admin-dropdown');
   const trigger = document.getElementById('admin-trigger');
   if (!wrap || !trigger || trigger.dataset.adminMenuBound) return;
   trigger.dataset.adminMenuBound = '1';
-  const setOpen = (open) => {
-    wrap.classList.toggle('open', open);
-    trigger.setAttribute('aria-expanded', String(open));
-  };
+  const ctrl = window.makeDropdownController({ menu: wrap, toggle: trigger });
   trigger.addEventListener('click', (e) => {
     e.stopPropagation();
-    setOpen(!wrap.classList.contains('open'));
+    ctrl.toggle();
   });
   // Выбор пункта (Экспорт/Импорт/Debug — inline onclick) закрывает меню
   const menu = wrap.querySelector('.admin-menu');
-  if (menu) menu.addEventListener('click', () => setOpen(false));
+  if (menu) menu.addEventListener('click', () => ctrl.close());
   document.addEventListener('click', (e) => {
-    if (!wrap.classList.contains('open')) return;
     const inside = e.target && typeof e.target.closest === 'function'
       && e.target.closest('#admin-dropdown');
-    if (!inside) setOpen(false);
+    if (!inside) ctrl.close();
   });
   document.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && wrap.classList.contains('open')) setOpen(false);
+    if (e.key === 'Escape') ctrl.close();
   });
 })();
 
@@ -1285,29 +1295,23 @@ document.getElementById('show-watchlist-btn').addEventListener('click', showWatc
 // Отдельной кнопки «+» у поля добавления нет: Enter в поле зовёт addTicker()
 document.getElementById('add-input').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); addTicker(); } });
 
-// Debug ресайз
+// Debug ресайз — общий каркас makeDragResizer (js/utils.js)
 (function initDebugResize() {
   const panel = document.getElementById('debug-panel');
   const handle = document.getElementById('debug-resize-handle');
   const DEBUG_HEIGHT_KEY = 'debug_panel_height';
-  let isResizing = false, startY = 0, startHeight = 0;
   const savedHeight = localStorage.getItem(DEBUG_HEIGHT_KEY);
   if (savedHeight) {
     const h = parseInt(savedHeight, 10);
     if (h >= 100 && h <= window.innerHeight * 0.8) panel.style.height = h + 'px';
   }
-  handle.addEventListener('mousedown', (e) => {
-    isResizing = true; startY = e.clientY; startHeight = panel.offsetHeight;
-    handle.classList.add('active'); document.body.style.userSelect = 'none'; e.preventDefault();
-  });
-  document.addEventListener('mousemove', (e) => {
-    if (!isResizing) return;
-    const delta = startY - e.clientY;
-    panel.style.height = Math.min(Math.max(startHeight + delta, 100), window.innerHeight * 0.8) + 'px';
-  });
-  document.addEventListener('mouseup', () => {
-    if (!isResizing) return;
-    isResizing = false; handle.classList.remove('active'); document.body.style.userSelect = '';
-    localStorage.setItem(DEBUG_HEIGHT_KEY, panel.offsetHeight);
+  window.makeDragResizer({
+    handle,
+    onStart: (e) => ({ startY: e.clientY, startHeight: panel.offsetHeight }),
+    onMove: (e, start) => {
+      const delta = start.startY - e.clientY;
+      panel.style.height = Math.min(Math.max(start.startHeight + delta, 100), window.innerHeight * 0.8) + 'px';
+    },
+    onEnd: () => localStorage.setItem(DEBUG_HEIGHT_KEY, panel.offsetHeight),
   });
 })();

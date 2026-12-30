@@ -40,28 +40,9 @@ if (PORTFOLIO_MOBILE_MQL) {
 }
 
 // === ФОРМАТЫ ЧИСЕЛ (единые с таблицей watchlist) ===
-// trimTrailingZeros/autoPriceDecimals живут в ui.js (подключён раньше);
-// в node:vm-тестах стабятся вместе с formatPriceAuto.
-
-// Количество в ru-формате без хвостовых нулей: 230 → «230», 2,5 → «2,5»,
-// 0,0001 → «0,0001» (шаг «any» у поля — дробные лоты крипты). Раньше было
-// quantity.toFixed(2): в одной строке с ценами «42,415 ₽» стояло «230.00»
-// с точкой, а целым лотам приписывались лишние «,00»
-function formatQuantity(q) {
-  const n = Number(q);
-  if (!Number.isFinite(n)) return '—';
-  return window.trimTrailingZeros(n.toLocaleString('ru-RU', { minimumFractionDigits: 0, maximumFractionDigits: 6 }));
-}
-
-// Проценты в ru-формате («-5,53»): toFixed(2) печатал точку — «-5.53%»
-// рядом с ценами через запятую. Нулевому значению хвостовые нули оставляем:
-// голое «+0%» читается хуже (как в formatChange ui.js)
-function formatPctRu(num) {
-  const n = Number(num);
-  if (!Number.isFinite(n)) return '—';
-  const fixed = n.toLocaleString('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  return n === 0 ? fixed : window.trimTrailingZeros(fixed);
-}
+// Раньше здесь были свои formatQuantity/formatPctRu — теперь общий
+// formatQuantityRu/formatPctRu живут в js/utils.js (подключён раньше),
+// как и trimTrailingZeros/autoPriceDecimals/formatPriceAuto.
 
 // Класс и знак P&L по значению: рост зелёным, падение красным, ноль —
 // нейтральным без знака «+» (ноль — не прибыль: прежде «+0 ₽» горело
@@ -227,8 +208,8 @@ window.renderPortfolioSelector = function() {
   const menu = wrap.querySelector('#portfolio-selector-menu');
   if (!toggle || !menu) return;
 
-  const esc = (s) => (typeof window.escapeHtml === 'function'
-    ? window.escapeHtml(s) : String(s));
+  // esc — единый escapeHtml из js/utils.js (подключён раньше portfolio.js)
+  const esc = (s) => window.escapeHtml(s);
   // Без счётчика позиций: название портфеля — только имя (счётчики в
   // списках watchlist смотрятся уместно, а здесь пользователь просил
   // чистое имя; число бумаг видно в карточке «Количество позиций»)
@@ -738,8 +719,8 @@ function renderPortfolio(data) {
   tbody.innerHTML = sortPortfolioPositions(visiblePositions).map(pos => {
     const pnlClass = pnlClassOf(pos.pnl);
     const pnlSign = pnlSignOf(pos.pnl);
-    const esc = (s) => (typeof window.escapeHtml === 'function'
-      ? window.escapeHtml(s) : String(s));
+    // esc — единый escapeHtml из js/utils.js
+    const esc = (s) => window.escapeHtml(s);
 
     // === ЛОГИКА ДЛЯ ЛОГОТИПА (как в watchlist) ===
     const parts = pos.symbol.split(':');
@@ -781,7 +762,7 @@ function renderPortfolio(data) {
     return `
       <tr data-symbol="${pos.symbol}">
         <td class="pos-ticker">${tickerCellHtml}</td>
-        <td class="pos-qty" data-label="Кол-во">${formatQuantity(pos.quantity)}</td>
+        <td class="pos-qty" data-label="Кол-во">${formatQuantityRu(pos.quantity)}</td>
         <!-- Цены входа/текущая — с адаптивной точностью (formatPriceAuto):
              дешёвая крипта при .toFixed(2) показывалась «0,00 ₽» -->
         <td class="pos-avg" data-label="Средняя"><strong>${formatPriceAuto(pos.avg_price)} ₽</strong></td>
@@ -1474,12 +1455,10 @@ function ensurePortfolioChartJs() {
   return portfolioChartJsPromise;
 }
 
-// Инициализация при загрузке страницы портфеля
-const originalNavigateTo = window.navigateTo;
-window.navigateTo = function(pageName) {
-  originalNavigateTo(pageName);
-
-  if (pageName === 'portfolio') {
+// Инициализация при входе в раздел «Портфель»: раньше — обёртка window.
+// navigateTo (monkey-patch), теперь — явный хук (window.onNavigateTo в main.js)
+if (typeof window.onNavigateTo === 'function') {
+  window.onNavigateTo('portfolio', function () {
     // Список портфелей для селектора: при каждом входе (недорого, названия
     // и счётчики могут смениться между визитами). Внутри же подхватывается
     // сохранённый activePortfolioId — loadPortfolio ниже пойдёт с ним
@@ -1496,8 +1475,8 @@ window.navigateTo = function(pageName) {
     // Кеш символов для бейджа «в портфеле» в модалке алерта: тянем заранее,
     // чтобы первый запуск updateAlertPortfolioBadge отвечал мгновенно
     window.loadPortfolioSymbols();
-  }
-};
+  });
+}
 
 // === ИСТОРИЯ СДЕЛОК ПОЗИЦИИ (portfolio_transactions) ===
 // Модалка из строки портфеля («История сделок»): журнал покупок/продаж
@@ -1601,7 +1580,7 @@ async function loadDealsList() {
     .find(p => p.symbol === dealsModalSymbol);
   if (lineEl) {
     lineEl.innerHTML = pos
-      ? `Позиция: <b>${formatQuantity(pos.quantity)} шт</b> · средняя <b>${formatPriceAuto(pos.avg_price)} ₽</b>`
+      ? `Позиция: <b>${formatQuantityRu(pos.quantity)} шт</b> · средняя <b>${formatPriceAuto(pos.avg_price)} ₽</b>`
       : 'Позиции нет — покупка её создаст';
   }
   try {
@@ -1622,7 +1601,7 @@ async function loadDealsList() {
       return `<div class="deals-row">
         <span class="deal-pill deal-pill--${cls}">${label}</span>
         <span class="deals-date">${day}</span>
-        <span class="deals-qty">${formatQuantity(t.quantity)}шт по ${formatPriceAuto(t.price)} ₽</span>
+        <span class="deals-qty">${formatQuantityRu(t.quantity)}шт по ${formatPriceAuto(t.price)} ₽</span>
         <span class="deals-sum">${formatPriceAuto(t.quantity * t.price)} ₽</span>
         <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
       </div>`;

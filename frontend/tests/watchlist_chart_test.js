@@ -539,32 +539,21 @@ vm.createContext(sandbox);
 // а не при загрузке скрипта — добавляем в контекст после createContext.
 sandbox.window.appState = fakeApp;
 sandbox.window.setMarkupInDb = fakeSetMarkupInDb;
-// Двойники ui.js (в браузере подключён раньше графика): график форматирует
-// цены/дельты шапки и легенды через его хелперы (autoPriceDecimals,
-// trimTrailingZeros). Реализации держим синхронными с ui.js.
-const countDecimalsOfUi = (n) => {
-  const s = String(Math.abs(n));
-  if (s.includes('e-')) {
-    const [mantissa, exp] = s.split('e-');
-    const mantissaDecimals = mantissa.includes('.') ? mantissa.split('.')[1].length : 0;
-    return Number(exp) + mantissaDecimals;
-  }
-  return s.includes('.') ? s.split('.')[1].length : 0;
+// Хелперы, на которые опирается график, — РЕАЛЬНЫЙ js/utils.js (в браузере
+// подключён раньше watchlist_chart.js): авто-точность цен, срез хвостовых
+// нулей, formatChangeText для легенды и каркас дропдаунов
+// (makeDropdownController). Раньше здесь держали рукописные двойники ui.js.
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
+// Двойник хуков навигации из main.js (раньше график сам оборачивал
+// window.navigateTo и тест дёргал обёртку; теперь график регистрирует
+// onNavigateTo). navigateTo в песочнице — только запуск хуков: базовую
+// навигацию разделов этот тест не проверяет.
+sandbox.window.navigateToHooks = [];
+sandbox.window.onNavigateTo = (page, handler) => { sandbox.window.navigateToHooks.push({ page, handler }); };
+sandbox.window.runNavigateHooks = (page) => {
+  for (const h of sandbox.window.navigateToHooks) if (h.page === page) h.handler(page);
 };
-sandbox.window.autoPriceDecimals = (num) => {
-  const n = Math.abs(Number(num));
-  if (!Number.isFinite(n) || n === 0) return 2;
-  if (n >= 1000) return 2;
-  if (n >= 1) return Math.min(Math.max(countDecimalsOfUi(n), 2), 4);
-  const d = Math.ceil(-Math.log10(n)) + 3;
-  return Math.min(Math.max(d, 4), 10);
-};
-sandbox.window.trimTrailingZeros = (formatted, decimalSep = ',') => {
-  const i = String(formatted).lastIndexOf(decimalSep);
-  if (i === -1) return formatted;
-  const frac = String(formatted).slice(i + 1).replace(/0+$/, '');
-  return frac ? String(formatted).slice(0, i + 1) + frac : String(formatted).slice(0, i);
-};
+sandbox.window.navigateTo = (page) => sandbox.window.runNavigateHooks(page);
 const SRC = path.join(__dirname, '..', 'js', 'watchlist_chart.js');
 vm.runInContext(fs.readFileSync(SRC, 'utf8'), sandbox);
 

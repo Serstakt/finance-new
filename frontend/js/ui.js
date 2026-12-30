@@ -1,77 +1,11 @@
-window.formatNumber = function(num, decimals = 2) {
-  if (num === null || num === undefined) return '—';
-  return num.toLocaleString('ru-RU', { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
-};
-
-// === АДАПТИВНАЯ ТОЧНОСТЬ ЦЕНЫ (как в TradingView) ===
-// Раньше цены писались жёстко с 2 знаками: дешёвая крипта (SHIB ~0.0000154,
-// XRP в сатоши) показывалась «0,00». Число знаков подстраивается под
-// величину инструмента:
-//   >= 1000 — 2 знака (BTC, индексы, дорогие акции);
-//   1..1000 — 2..4 знака (акции MOEX дают 2, валютные котировки CETS — 4);
-//   < 1 — 4 значащих цифры, не меньше 4 и не больше 10 знаков
-//   (SHIB 0.00001541 → 8, PEPE 0.0000055 → 9 — как в TradingView).
-const countDecimalsOf = (n) => {
-  const s = String(Math.abs(n));
-  // Малые числа JS печатает экспонентой («1.54e-7» → 5 порядков + 2 разряда мантиссы)
-  if (s.includes('e-')) {
-    const [mantissa, exp] = s.split('e-');
-    const mantissaDecimals = mantissa.includes('.') ? mantissa.split('.')[1].length : 0;
-    return Number(exp) + mantissaDecimals;
-  }
-  return s.includes('.') ? s.split('.')[1].length : 0;
-};
-
-window.autoPriceDecimals = function(num) {
-  const n = Math.abs(Number(num));
-  if (!Number.isFinite(n) || n === 0) return 2;
-  if (n >= 1000) return 2;
-  if (n >= 1) return Math.min(Math.max(countDecimalsOf(n), 2), 4);
-  // < 1: первая ненулевая цифра + ещё 3 значащих
-  const d = Math.ceil(-Math.log10(n)) + 3;
-  return Math.min(Math.max(d, 4), 10);
-};
-
-// Срез хвостовых нулей у уже отформатированного числа: «0,1200» → «0,12»,
-// «308,00» → «308». Хвостовые нули дробной части не несут информации
-// (цена 0,12 печаталась «0,1200», 0,0007 — «0,0007000»); значащие цифры
-// не режем — «0,0007768» остаётся собой. decimalSep — разделитель дробной
-// части формата (ru «,», en «.»); lastIndexOf — разделители разрядов у
-// en-формата тоже запятые («1,234.50»), десятичный — всегда последний.
-window.trimTrailingZeros = function(formatted, decimalSep = ',') {
-  const i = formatted.lastIndexOf(decimalSep);
-  if (i === -1) return formatted;
-  const frac = formatted.slice(i + 1).replace(/0+$/, '');
-  return frac ? formatted.slice(0, i + 1) + frac : formatted.slice(0, i);
-};
-
-// Цена с адаптивной точностью и ru-форматом (запятая, разделители разрядов),
-// без хвостовых нулей: 0.12 → «0,12», 0.0007 → «0,0007», 308 → «308».
-window.formatPriceAuto = function(num) {
-  if (num === null || num === undefined) return '—';
-  const n = Number(num);
-  if (!Number.isFinite(n)) return '—';
-  const d = window.autoPriceDecimals(n);
-  return window.trimTrailingZeros(n.toLocaleString('ru-RU', { minimumFractionDigits: d, maximumFractionDigits: d }));
-};
-
-window.formatChange = function(change, isPercent = true) {
-  if (change === null || change === undefined) return '<span class="loading">—</span>';
-  const sign = change >= 0 ? '+' : '';
-  // Абсолютная дельта — с той же адаптивной точностью, что и цена: у SHIB
-  // изменение ~0.0000001 при фиксированных 4 знаках печаталось «0,0000».
-  // Проценты — фикс. 2 знака; нулевой дельте «0,00» оставляем (голое «+0»
-  // читается хуже), остальным срезаем хвостовые нули, как у цены.
-  const decimals = isPercent ? 2 : window.autoPriceDecimals(change);
-  const fixed = formatNumber(change, decimals);
-  const formatted = isPercent || Number(change) === 0
-    ? (isPercent ? fixed + '%' : fixed)
-    : window.trimTrailingZeros(fixed);
-  return `<span>${sign}${formatted}</span>`;
-};
-
-// escapeHtml — единая копия в state.js (подключён раньше ui.js); локальный
-// дубликат убран (четыре копии с разной обработкой null — источник багов).
+// === ФОРМАТИРОВАНИЕ ЧИСЕЛ И ЭКРАНИРОВАНИЕ ===
+// Раньше в этом блоке жили window.formatNumber / autoPriceDecimals /
+// trimTrailingZeros / formatPriceAuto / formatChange (а escapeHtml — ещё
+// раньше в state.js). Теперь все общие хелперы — в js/utils.js (подключён
+// в index.html раньше остальных скриптов): у них были однотипные копии в
+// watchlist_chart.js (fmtListNum/fmtListChange), portfolio.js
+// (formatQuantity/formatPctRu), reports.js, futoi.js, heatmap.js.
+// Вызовы ниже по файлу — голые идентификаторы: в браузере это window.*.
 
 window.sortList = function(list, dataMap) {
   if (!currentSort.field) return list;
@@ -730,8 +664,7 @@ window.switchBottomTab = function(tab) {
 
 // Переключение вкладок ПРАВОЙ колонки нижней панели («Алерты», «Индекс
 // страха»; позже здесь появится «Отчётность»). Колонка всегда видима —
-// функция только подводит активность кнопок/панелей (например, из
-// openAlertsListModal).
+// функция только подводит активность кнопок/панелей.
 window.switchRightTab = function(tab) {
   if (tab !== 'alerts' && tab !== 'fear') tab = 'alerts';
   // «Индекс страха» существует только на списках крипты и акций США: на
@@ -2306,18 +2239,6 @@ window.deleteAlert = async function() {
   if (active) {
     await deleteAlertById(active.id, deletedSymbol);
   }
-};
-
-window.openAlertsListModal = async function() {
-  // Кнопка «🔔 Алерты» перенесена в правую колонку нижней панели —
-  // совместимость на случай старого вызова: колонка видима всегда,
-  // просто перерисовываем список под текущий тикер.
-  const symbol = getCurrentList().activeSymbol;
-  if (!symbol || symbol.startsWith('SECTION:')) {
-    showToast('Сначала выберите тикер в списке', 'info');
-    return;
-  }
-  renderAlertsTab(symbol);
 };
 
 // Кнопка «+ Добавить» на вкладке «Алерты» (перенесена с колокольчика из

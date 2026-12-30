@@ -168,6 +168,7 @@ sandbox.window = sandbox;
 vm.createContext(sandbox);
 // state.js — РЕАЛЬНЫЙ и ПЕРВЫМ (как в index.html); свои getCurrentList/switchList
 // state.js переопределяет — заглушку теста возвращаем после загрузки.
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'state.js'), 'utf8'), sandbox);
 vm.runInContext(`window.getCurrentList = () => ({ activeSymbol: 'BINANCE:BTCUSDT' });`, sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'api.js'), 'utf8'), sandbox);
