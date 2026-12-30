@@ -354,7 +354,7 @@ window.restoreDeletedList = async function(snap) {
     tickers: snap.symbols,
     activeSymbol: snap.activeSymbol,
     collapsedSections: snap.collapsedSections,
-    synced: true // состав восстановлен целиком — счётчик считается по tickers
+    synced: true // состав восстановлен целиком
   };
   appState.activeListId = snap.id;
   try { sessionStorage.setItem(window.UI_STATE_KEY, snap.id); } catch (e) {}

@@ -619,7 +619,7 @@ body.portfolio-active #theme-toggle { margin-left: 0; }
    — цена/изменения/кнопка удаления — всегда видны. Прежний minmax(56px, 1fr)
    держал минимум 56px: на узкой панели сумма колонок становилась больше
    контейнера, и правый край (корзина) обрезался. Текст тикера при сжатии
-   режется многоточием (.ticker-symbol-link) */
+   режется многоточием (.ticker-symbol) */
 #watchlist {
   /* Цена/Изм./Изм.% — с запасом под самые широкие значения списка «Индексы»
      (замер: цена 66px «27 359,02», изм. 69px «+1 106,34», изм.% 67px «-14,55%»):
@@ -916,8 +916,7 @@ body.portfolio-active #theme-toggle { margin-left: 0; }
   border-radius: 50%;
 }
 .ticker-info { display: flex; flex-direction: column; justify-content: center; min-width: 0; }
-.ticker-symbol-link { font-weight: 600; font-size: 12px; display: block; color: var(--text); text-decoration: none; transition: color 0.2s; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ticker-symbol-link:hover { color: var(--accent); text-decoration: underline; }
+.ticker-symbol { font-weight: 600; font-size: 12px; display: block; color: var(--text); line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* --- Цены и изменения ---
    tabular-nums: цифры фиксированной ширины, значения не «пляшут» при
@@ -5463,7 +5462,10 @@ dialog.modal-overlay::backdrop {
    шапки целиком) */
 /* Чип стоит у правого края шапки графика сразу после undo/redo (правый
    край занимает .tc-undo-group c margin-left:auto — авто-отступ чипа
-   убран, иначе два auto-отступа делят свободное место пополам) */
+   убран, иначе два auto-отступа делят свободное место пополам).
+   В режиме виджета TradingView (.tv-mode) undo/redo скрыты целиком
+   (display:none) — их auto-отступ исчезает и чип уезжал влево к «Типу»;
+   там прижимаем чип к правому краю его собственным margin-left:auto. */
 .market-status--chart {
   margin-left: 0;
   padding: 3px 8px;
@@ -5472,6 +5474,7 @@ dialog.modal-overlay::backdrop {
   border: 1px solid var(--border);
   background: var(--surface);
 }
+.tc-chart-area.tv-mode .market-status--chart { margin-left: auto; }
 .market-status--chart .market-status-dot { width: 7px; height: 7px; }
 .market-status--chart .market-status-timer { min-width: 0; }
 

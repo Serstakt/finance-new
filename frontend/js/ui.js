@@ -894,7 +894,6 @@ window.buildRowElement = function(sym) {
   const disp = typeof window.getUsidxDisplay === 'function'
     ? window.getUsidxDisplay(baseTicker) : null;
   const rowTicker = disp ? disp.label : baseTicker;
-  const smartLabUrl = `https://smart-lab.ru/forum/${baseTicker}/`;
 
   div.innerHTML = `
     <div class="favorite-wrapper" onclick="toggleFavoritePicker('${escapeHtml(sym)}', event)" title="Флажок избранного">
@@ -905,7 +904,7 @@ window.buildRowElement = function(sym) {
     </div>
     <div class="ticker-logo-container"></div>
     <div class="ticker-info">
-      <a href="${smartLabUrl}" target="_blank" rel="noopener noreferrer" class="ticker-symbol-link" title="${disp ? `${escapeHtml(disp.name)} · ${escapeHtml(baseTicker)}` : `Открыть ${escapeHtml(baseTicker)} на Smart-Lab`}" onclick="event.stopPropagation();">${escapeHtml(rowTicker)}</a>
+      <span class="ticker-symbol"${disp ? ` title="${escapeHtml(disp.name)} · ${escapeHtml(baseTicker)}"` : ''}>${escapeHtml(rowTicker)}</span>
     </div>
     <div class="ticker-price" id="price-${safeId}"><div class="skeleton skeleton-price"></div></div>
     <div class="ticker-change" id="change-val-${safeId}"><div class="skeleton skeleton-change"></div></div>
@@ -935,12 +934,12 @@ window.buildRowElement = function(sym) {
       removeTickerFromList(sym);
       return;
     }
-    if (e.target.classList.contains('ticker-symbol-link') || e.target.closest('.favorite-wrapper')) return;
+    if (e.target.closest('.favorite-wrapper')) return;
     selectRow();
   });
 
   // P11: Enter/Space — выбрать строку с клавиатуры (Space не должен
-  // прокручивать список). Внутренние контролы (ссылка/флажок) фокусируются
+  // прокручивать список). Внутренние контролы (флажок) фокусируются
   // отдельно — keydown на них перехватываем только для Space/Enter по строке.
   div.addEventListener('keydown', (e) => {
     if (!e) return;
@@ -1892,6 +1891,21 @@ function finishModalClose(dlg) {
     dlg.addEventListener('close', () => finishModalClose(dlg));
     // Esc → нативная отмена; финал может не дождаться 'close' (см. выше)
     dlg.addEventListener('cancel', () => finishModalClose(dlg));
+    // Клик по пустой области вне окна закрывает модалку (как Esc/«Отмена»):
+    // dialog.modal-overlay сам растянут на весь экран и flex'ом центрирует
+    // .modal-box, поэтому клик по фону приходит с target === dlg, а клик
+    // внутри окна — на его ребёнка (.modal-box). pointerdown-чек отсекает
+    // drag: если нажатие началось внутри окна (выделение текста в поле), а
+    // закончилось на фоне, click прилетает их общему предку (dlg) — закрывать
+    // такое не надо.
+    let pressStartedInside = false;
+    dlg.addEventListener('pointerdown', (e) => { pressStartedInside = !!e && e.target !== dlg; });
+    dlg.addEventListener('click', (e) => {
+      const isBackdropClick = !!e && e.target === dlg && !pressStartedInside;
+      pressStartedInside = false; // жест завершён — сброс для следующего
+      if (!isBackdropClick) return;
+      closeModal(dlg); // единый финал: возврат фокуса, класс, очистка состояния
+    });
   });
   // Страховка Esc для движков без нативной отмены: любой открытый
   // dialog.modal-overlay закрывается через closeModal (он же финализирует).
