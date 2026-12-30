@@ -1219,6 +1219,10 @@
       "v": -3.595,
       "u": "bn"
      },
+     "eps": {
+      "v": -6.0,
+      "u": "share"
+     },
      "operating_cash_flow": {
       "v": 15.408,
       "u": "bn"

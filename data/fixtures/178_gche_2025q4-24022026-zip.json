@@ -1567,10 +1567,6 @@
      "eps": {
       "v": 471.55,
       "u": "share"
-     },
-     "net_interest_income": {
-      "v": -11.299,
-      "u": "bn"
      }
     }
    },
@@ -1677,14 +1673,6 @@
      },
      "capex_revenue": {
       "v": 7.5605,
-      "u": "pct"
-     },
-     "net_interest_income": {
-      "v": -19.496,
-      "u": "bn"
-     },
-     "nim": {
-      "v": -5.4041,
       "u": "pct"
      }
     }

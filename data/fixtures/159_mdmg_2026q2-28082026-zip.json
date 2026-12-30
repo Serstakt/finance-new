@@ -1392,12 +1392,12 @@
       "v": 69.17,
       "u": "share"
      },
-     "operating_cash_flow": {
-      "v": 0.175514,
-      "u": "bn"
-     },
      "amortization": {
       "v": 1.225605,
+      "u": "bn"
+     },
+     "operating_cash_flow": {
+      "v": 7.059692,
       "u": "bn"
      },
      "capex": {
@@ -1433,7 +1433,7 @@
       "u": "bn"
      },
      "fcf": {
-      "v": -2.307582,
+      "v": 4.576596,
       "u": "bn"
      },
      "net_debt": {
