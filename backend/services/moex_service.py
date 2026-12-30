@@ -417,6 +417,10 @@ async def _fetch_bond_price(ticker: str, board: str) -> dict:
     рубли умножением на номинал FACEVALUE из securities-блока того же
     снапшота: цена в рублях сопоставима со средней ценой позиции в портфеле
     («купил по 1003,7 ₽») — котировка «100,5%» рядом с ней бессмысленна.
+    У неликвидной бумаги без сделок сегодня LAST и WAPRICE пусты — фолбэк
+    MARKETPRICE («рыночная цена», % от номинала по итогам предыдущей
+    сессии): иначе price=None и позиция портфеля теряла вместе с ценой и
+    короткое имя ISS (оно приходит только в ответе с ценой).
     Изменение за день (CHANGE/LASTCHANGE — пункты %) масштабируется так же.
     У облигаций нет колонки капитализации акций — поля ISSUECAPITALIZATION
     остаются пустыми. С токеном — apim.moex.com (без задержки ~15 мин),
@@ -451,8 +455,9 @@ async def _fetch_bond_price(ticker: str, board: str) -> dict:
         except ValueError:
             return None
 
-    # % от номинала: последняя сделка или средневзвешенная цена
-    price_pct = get_col('LAST') or get_col('WAPRICE')
+    # % от номинала: последняя сделка, средневзвешенная цена дня; в день без
+    # сделок обе пусты — «рыночная цена» по итогам предыдущей сессии
+    price_pct = get_col('LAST') or get_col('WAPRICE') or get_col('MARKETPRICE')
     change_percent = get_col('LASTTOPREVPRICE') or get_col('LASTCHANGEPRC')
     change_value = get_col('CHANGE') or get_col('LASTCHANGE')
 
@@ -628,8 +633,12 @@ def _parse_board_marketdata(data: dict, tickers: list[str],
                 return None
 
         # Для индексов иногда используется LASTVALUE, для акций LAST,
-        # для облигаций WAPRICE (средневзвешенная цена, % от номинала)
-        price = get_col('LAST') or get_col('WAPRICE') or get_col('LASTVALUE') or get_col('VALTODAY')
+        # для облигаций WAPRICE (средневзвешенная цена, % от номинала).
+        # MARKETPRICE — фолбэк неликвидных облигаций: в день без сделок
+        # LAST и WAPRICE пусты, а «рыночная цена» считается по итогам
+        # предыдущей сессии (у акций TQBR этой колонки нет — не просится)
+        price = (get_col('LAST') or get_col('WAPRICE') or get_col('MARKETPRICE')
+                 or get_col('LASTVALUE') or get_col('VALTODAY'))
         change_percent = get_col('LASTTOPREVPRICE') or get_col('LASTCHANGEPRC')
         change_value = get_col('CHANGE') or get_col('LASTCHANGE')
         capitalization = get_col('ISSUECAPITALIZATION')
@@ -660,7 +669,10 @@ def _parse_board_marketdata(data: dict, tickers: list[str],
 _MD_COLS_SHARES = ("SECID,LAST,LASTVALUE,LASTCHANGE,LASTCHANGEPRC,"
                    "LASTTOPREVPRICE,CHANGE,VALTODAY,"
                    "ISSUECAPITALIZATION,ISSUECAPITALIZATION_UPDATETIME")
-_MD_COLS_BONDS = ("SECID,LAST,WAPRICE,LASTCHANGE,LASTCHANGEPRC,"
+# MARKETPRICE («рыночная цена», % от номинала по итогам предыдущей сессии) —
+# фолбэк цены для неликвидных облигаций: в день без сделок LAST и WAPRICE
+# пусты, и без него позиция портфеля теряла и цену, и короткое имя ISS
+_MD_COLS_BONDS = ("SECID,LAST,WAPRICE,MARKETPRICE,LASTCHANGE,LASTCHANGEPRC,"
                   "LASTTOPREVPRICE,CHANGE,VALTODAY")
 
 
