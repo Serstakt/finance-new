@@ -16,8 +16,9 @@ function assert(cond, msg) {
 }
 
 // ---------- Заглушки окружения ----------
-// Холст: getContext нужен только фактом существования (Chart.js стаб)
-const canvasStub = { getContext: () => ({}) };
+// Холсты: getContext нужен только фактом существования (Chart.js стаб);
+// у столбчатой renderBarChart двигает высоту родительской обёртки
+const canvasStub = { getContext: () => ({}), parentElement: { style: {} } };
 
 // Chart-стаб: запоминает конфиг последнего построения (реальный Chart.js
 // тянет canvas API и измерения — в node:vm не нужен)
@@ -29,7 +30,8 @@ function ChartStub(ctx, config) {
 ChartStub.prototype.destroy = function() {};
 
 const documentStub = {
-  getElementById: (id) => (id === 'portfolio-pie-chart' ? canvasStub : null),
+  getElementById: (id) => (id === 'portfolio-pie-chart' || id === 'portfolio-bar-chart'
+    ? canvasStub : null),
   querySelectorAll: () => [],
   createElement: () => ({}),
   addEventListener() {},  // подписки portfolio.js на themechange/resizes
@@ -101,6 +103,34 @@ assert(sectorData.datasets[0].data.join(',') === '6500,3000,3000',
 sandbox.setChartMode('ticker');
 assert(lastPie().labels.join(',') === 'LKOH,SBER,MTSS,GAZP,ZERO',
   'возврат в тикеры: сортировка от большей доли сохраняется');
+
+// --- 5) Подписи облигаций — те же, что в таблице позиций: короткое имя
+//        ISS (pos.name), а не SECID. Стоимости: 9200 / 4950 / 300 ---
+sandbox.renderPieChart([
+  { symbol: 'SU26238RMFS4', name: 'ОФЗ 26238', quantity: 10, current_price: 920 },
+  { symbol: 'MOEX:RU000A10B4X6', name: 'Сибур Х1Р06', quantity: 5, current_price: 990 },
+  { symbol: 'SBER', quantity: 1, current_price: 300 },
+]);
+assert(lastPie().labels.join(',') === 'ОФЗ 26238,Сибур Х1Р06,SBER',
+  'облигации: диаграмма подписывает именем ISS (как таблица позиций), не SECID');
+// Префикс источника снимается: 'MOEX:RU000A10B4X6' -> имя, не тикер с двоеточием
+assert(!lastPie().labels.some(l => String(l).includes(':')),
+  'облигации: префикс источника не попадает в подписи');
+
+// У устаревшей позиции без имени (добавлена до имени в ответе) подпись —
+// базовый тикер: ни одна бумага не должна остаться без подписи
+sandbox.renderPieChart([{ symbol: 'MOEX:SU26238RMFS4', quantity: 1, current_price: 920 }]);
+assert(lastPie().labels.join(',') === 'SU26238RMFS4',
+  'облигация без имени: подпись — базовый тикер (SECID)');
+
+// Столбчатая P&L-диаграмма — те же подписи, что и кольцо
+sandbox.renderBarChart([
+  { symbol: 'SU26238RMFS4', name: 'ОФЗ 26238', quantity: 10, current_price: 920, pnl: 100 },
+  { symbol: 'SBER', quantity: 1, current_price: 300, pnl: -50 },
+]);
+const barLabels = chartConfigs[chartConfigs.length - 1].data.labels;
+assert(barLabels.join(',') === 'ОФЗ 26238,SBER',
+  'столбчатая P&L: подписи облигаций тоже по имени ISS');
 
 console.log();
 if (failures) {

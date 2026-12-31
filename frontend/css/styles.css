@@ -2594,16 +2594,6 @@ dialog.modal-overlay::backdrop {
   cursor: pointer;
 }
 
-/* Облигации: имя не кликабельно (переход в график по SECID убран) —
-   курсор обычный, hover-подсветка акцентом выключена */
-.portfolio-ticker-cell.is-static {
-  cursor: default;
-}
-
-.portfolio-ticker-cell.is-static:hover strong {
-  color: inherit;
-}
-
 .portfolio-ticker-cell strong {
   transition: color 0.15s;
 }
@@ -6530,8 +6520,34 @@ dialog.modal-overlay::backdrop,
 .bonds-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .bonds-row.is-past td { color: var(--muted); }
 
-/* Название: короткое имя жирным, полное — приглушённой строкой ниже. */
+/* Название: короткое имя жирным, полное — приглушённой строкой ниже.
+   Ряд имени — flex: справа от имени кнопка «копировать», видимая только
+   при наведении на ячейку (и на фокусе с клавиатуры). */
+.bonds-name-row { display: flex; align-items: center; gap: 6px; }
 .bonds-col-name .bonds-name { display: block; font-weight: 600; }
+.bonds-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.15s, background 0.15s, color 0.15s;
+}
+.bonds-name-row:hover .bonds-copy-btn,
+.bonds-copy-btn:focus-visible,
+.bonds-copy-btn.copied { opacity: 1; }
+.bonds-copy-btn:hover { background: var(--surface-3); color: var(--text); }
+.bonds-copy-btn svg { width: 12px; height: 12px; }
+.bonds-copy-btn .ic-check { display: none; color: var(--success); }
+.bonds-copy-btn.copied .ic-copy { display: none; }
+.bonds-copy-btn.copied .ic-check { display: block; }
 .bonds-name-sub {
   display: block;
   font-size: 11.5px;
@@ -6619,6 +6635,24 @@ dialog#bond-detail-modal::backdrop {
 }
 
 .bond-detail-sub { font-size: 12.5px; color: var(--muted); margin-top: -6px; }
+
+/* Ссылка «Открыть на dohod.ru» — пилюля под подзаголовком карточки,
+   акцентным цветом, с иконкой внешней ссылки (в новой вкладке). */
+.bonds-dohod-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: var(--radius-full);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.15s;
+}
+.bonds-dohod-link:hover { background: color-mix(in srgb, var(--accent) 22%, transparent); }
+.bonds-dohod-link svg { width: 12px; height: 12px; }
 
 .bond-detail-summary {
   display: grid;

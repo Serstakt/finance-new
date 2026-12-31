@@ -1599,6 +1599,15 @@
             <button type="button" class="modal-close" id="bond-detail-close" title="Закрыть (Esc)" aria-label="Закрыть">&#10005;</button>
         </div>
         <div class="bond-detail-sub" id="bond-detail-sub"></div>
+        <!-- Внешняя ссылка: карточка бумаги на dohod.ru (анализ облигации,
+             доходность и купоны). Адрес строит fillDetailHead (js/bonds.js)
+             из ISIN — dohod.ru ищет только по нему; у бумаг без ISIN кнопка
+             скрыта. Открывается в новой вкладке. -->
+        <a class="bonds-dohod-link" id="bond-detail-dohod" href="#" target="_blank"
+           rel="noopener noreferrer" hidden>
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/></svg>
+            <span>Открыть на dohod.ru</span>
+        </a>
         <div class="bond-detail-summary" id="bond-detail-summary"></div>
         <div class="bond-detail-error" id="bond-detail-error" hidden></div>
         <div class="bond-detail-chart-wrap" id="bond-detail-chart-wrap" hidden>
