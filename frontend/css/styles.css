@@ -2701,11 +2701,92 @@ dialog.modal-overlay::backdrop {
   transition: all 0.15s var(--al-ease);
 }
 .deals-del:hover { background: color-mix(in srgb, var(--danger) 15%, transparent); color: var(--al-danger); }
+/* Карандаш правки записи журнала — тот же паттерн, акцентный hover:
+   правка — штатное действие, удаление — опасное (красный) */
+.deals-edit {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  background: transparent;
+  border: none;
+  border-radius: var(--radius-xs);
+  color: var(--al-text-muted);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  transition: all 0.15s var(--al-ease);
+}
+.deals-edit:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); color: var(--accent); }
 .deals-empty {
   padding: 12px 2px;
   color: var(--al-text-muted);
   font-size: 12px;
 }
+
+/* Выплаты (дивиденды/купоны) — те же строки журнала, свои pills:
+   дивиденд зелёный (деньги пришли), купон акцентный (у облигаций он
+   плановый, цветом от сделки надо отличать) */
+.deal-pill--dividend { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--al-success); }
+.deal-pill--coupon { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+
+/* Кликабельный тикер в строках журнала — кнопка в стиле текста: для
+   закрытой бумаги это единственный путь к её модалке «История сделок» */
+.ops-symbol {
+  background: transparent;
+  border: none;
+  padding: 0;
+  font: inherit;
+  font-weight: 600;
+  color: var(--al-text);
+  cursor: pointer;
+  flex: none;
+  border-bottom: 1px dashed color-mix(in srgb, var(--al-text) 35%, transparent);
+}
+.ops-symbol:hover { color: var(--accent); border-bottom-color: var(--accent); }
+
+/* Заметка выплаты («за 2 квартал») — приглушённая, обрезается: полная —
+   в title строки */
+.ops-note {
+  color: var(--al-text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Лента «История операций» на странице (vs 220px у журнала в модалке):
+   выше — она одна показывает всю историю портфеля, включая закрытые
+   тикеры */
+.ops-list { max-height: 340px; }
+.ops-list .deals-empty { padding: 12px 0; }
+
+/* Селекты шапки «История операций» (сортировка, тикер): компактный
+   десктопный вид — тот же шеврон, что у .reports-company-select, но без её
+   минимальной ширины 240px (в шапке рядом два селекта). На телефоне
+   поверх действует мобильная геометрия .portfolio-sort-select (раздел «21»:
+   40px, кегль 16px), там же — своя ширина */
+.ops-select {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 30px;
+  max-width: 220px;
+  padding: 0 28px 0 10px;
+  background: var(--surface)
+    url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23787b86' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E")
+    no-repeat right 10px center / 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text);
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: border-color 0.2s;
+}
+.ops-select:hover { border-color: var(--accent); }
+.ops-select:focus { outline: none; border-color: var(--accent); }
+.ops-select option { background: var(--surface); color: var(--text); }
 
 /* Мобильная вёрстка страницы портфеля (≤768px) — карточки позиций вместо
    таблицы, сводка одной панелью, диаграммы и модалки — целиком в разделе
@@ -6068,15 +6149,33 @@ dialog.modal-overlay::backdrop {
      а крестик 18×18 не попасть пальцем — здесь 36×36 */
   .deals-row {
     display: grid;
-    grid-template-columns: auto auto minmax(0, 1fr) auto;
+    /* Пятая колонка — вторая кнопка строки (карандаш правки + крестик) */
+    grid-template-columns: auto auto minmax(0, 1fr) auto auto;
     align-items: center; gap: 2px 8px;
     padding: 4px 0 6px;
   }
   .deal-pill { grid-column: 1; grid-row: 1; }
   .deals-date { grid-column: 2; grid-row: 1; }
-  .deals-del { grid-column: 4; grid-row: 1; width: 36px; height: 36px; font-size: 14px; }
+  .deals-edit { grid-column: 4; grid-row: 1; width: 36px; height: 36px; font-size: 14px; }
+  .deals-del { grid-column: 5; grid-row: 1; width: 36px; height: 36px; font-size: 14px; }
   .deals-qty { grid-column: 1 / 4; grid-row: 2; }
-  .deals-sum { grid-column: 4; grid-row: 2; justify-self: end; margin-left: 0; }
+  .deals-sum { grid-column: 5; grid-row: 2; justify-self: end; margin-left: 0; }
+  /* Лента «История операций» — на странице, не в диалоге: ограничение
+     высоты сохраняем, иначе длинный журнал растянет раздел на экраны.
+     Тикер в строке — колонка 3 (после даты), заметка выплаты — вторая
+     строка, на всю ширину до суммы */
+  .ops-list { max-height: 320px; overflow-y: auto; }
+  .ops-symbol {
+    grid-column: 3; grid-row: 1; justify-self: start;
+    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  }
+  .ops-note { grid-column: 1 / 4; grid-row: 2; }
+  /* Селекты шапки «История операций» (сортировка, тикер): без поля под
+     иконку слева (у .portfolio-sort-select оно оставлено под декоративный
+     значок), делят строку поровну; на самых узких телефонах переносятся —
+     группа переносит, длинный вариант обрезается многоточием */
+  .ops-header-actions { flex-wrap: wrap; }
+  .ops-select { flex: 1 1 130px; max-width: 100%; padding-left: 12px; }
 }
 
 /* Самые узкие телефоны (≤340px, iPhone SE первого поколения и ровесники):
@@ -6103,6 +6202,7 @@ dialog.modal-overlay::backdrop {
   .chart-mode-switch .btn-secondary:hover:not(.active) { background: transparent; }
   .table-header-row .btn-small:hover { background: var(--surface-2); }
   .deals-del:hover { background: transparent; color: var(--al-text-muted); }
+  .deals-edit:hover { background: transparent; color: var(--al-text-muted); }
 }
 
 /* ==========================================================================

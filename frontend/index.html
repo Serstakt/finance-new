@@ -1136,6 +1136,22 @@
                     <div class="value" id="total-pnl">—</div>
                     <div class="sub-value" id="total-pnl-pct">—</div>
                 </div>
+                <!-- Выплаты и «реальный итог» (GET /api/portfolio:
+                     total_income/total_value_real/total_pnl_real) — учёт
+                     полученных дивидендов/купонов (portfolio_income) и
+                     прибыли закрытых сделок (реплей журнала), которых
+                     таблица позиций уже не показывает. Заполняют
+                     updatePortfolioSummary (js/portfolio.js). -->
+                <div class="summary-card">
+                    <h4>Дивиденды и купоны</h4>
+                    <div class="value" id="total-income">—</div>
+                    <div class="sub-value" id="total-income-split">—</div>
+                </div>
+                <div class="summary-card">
+                    <h4>Реальный итог</h4>
+                    <div class="value" id="total-value-real">—</div>
+                    <div class="sub-value" id="total-pnl-real">—</div>
+                </div>
                 <div class="summary-card">
                     <h4>Количество позиций</h4>
                     <div class="value" id="total-positions">0</div>
@@ -1283,6 +1299,63 @@
                     </tr>
                     </tbody>
                 </table>
+            </div>
+
+            <!-- История операций: единая лента всех сделок портфеля (включая
+                 полностью закрытые тикеры — их строк в таблице позиций уже
+                 нет, и раньше их история была недоступна) и полученных
+                 выплат (дивиденды/купоны). Ленту собирает loadOpsHistory
+                 (js/portfolio.js) из двух журналов — сделок
+                 (portfolio_transactions) и выплат (portfolio_income),
+                 фильтры типа/тикера и удаление записей — клиентские.
+                 Клик по тикеру открывает модалку «История сделок» тикера. -->
+            <div class="portfolio-table-container">
+                <div class="table-header-row">
+                    <h3 class="table-title">История операций</h3>
+                    <!-- Фильтр по типу операции: визуал тот же, что у
+                         фильтра бумаг (#portfolio-kind-switch) и режима
+                         диаграмм (.chart-mode-switch). Состояние ведёт
+                         setOpsTypeFilter (js/portfolio.js). -->
+                    <div class="chart-mode-switch" id="ops-type-switch"
+                         role="group" aria-label="Фильтр операций по типу">
+                        <button type="button" class="btn-secondary active" data-ops-type="all"
+                                onclick="setOpsTypeFilter('all')">Все</button>
+                        <button type="button" class="btn-secondary" data-ops-type="trade"
+                                onclick="setOpsTypeFilter('trade')">Сделки</button>
+                        <button type="button" class="btn-secondary" data-ops-type="income"
+                                onclick="setOpsTypeFilter('income')">Выплаты</button>
+                    </div>
+                    <div class="table-header-actions ops-header-actions">
+                        <!-- Сортировка ленты: по дате (по умолчанию — новые
+                             сверху), по тикеру или по сумме, в оба направления.
+                             Сверять выплаты с брокерским отчётом удобнее
+                             хронологически — «сначала старые». Состояние ведёт
+                             setOpsSort (js/portfolio.js), сохраняется между
+                             сессиями; <select> вместо пары «поле + кнопка
+                             направления» (как у таблицы позиций): направление
+                             выбрано явно текстом варианта. -->
+                        <select class="portfolio-sort-select ops-select" id="ops-sort-select"
+                                aria-label="Сортировка операций" onchange="setOpsSort(this.value)">
+                            <option value="date-desc">Дата: сначала новые</option>
+                            <option value="date-asc">Дата: сначала старые</option>
+                            <option value="symbol-asc">Тикер: А → Я</option>
+                            <option value="symbol-desc">Тикер: Я → А</option>
+                            <option value="amount-desc">Сумма: по убыванию</option>
+                            <option value="amount-asc">Сумма: по возрастанию</option>
+                        </select>
+                        <!-- Тикер — <select> из ленты (включая закрытые
+                             бумаги), заполняет populateOpsSymbolFilter
+                             (js/portfolio.js). Выбор фильтрует ленту
+                             клиентски, как фильтр типа. -->
+                        <select class="portfolio-sort-select ops-select" id="ops-symbol-select"
+                                aria-label="Фильтр по тикеру" onchange="renderOpsList()">
+                            <option value="">Все тикеры</option>
+                        </select>
+                    </div>
+                </div>
+                <div class="deals-list ops-list" id="ops-list">
+                    <div class="deals-empty">Загрузка...</div>
+                </div>
             </div>
         </div>
 
@@ -1516,42 +1589,134 @@
      на графике watchlist (js/watchlist_chart.js, оверлей tc-trade).
      Стилизация повторяет модалку алерта: сегмент Покупка/Продажа — тот же
      .alert-seg, inline-ошибка вместо window.alert, Enter/Esc (js/portfolio.js). -->
+<!-- Модалка «История сделок» строки портфеля: журнал сделок + форма записи
+     сделки + (вкладка «Выплаты») журнал дивидендов/купонов и форма записи
+     выплаты. Сделка на бэкенде синхронно обновляет позицию (покупка
+     доливает по средневзвешенной, продажа уменьшает количество, ноль
+     удаляет позицию) и появляется меткой на графике watchlist (js/
+     watchlist_chart.js, оверлей tc-trade); выплата — только в журнал
+     portfolio_income и «реальный итог» портфеля, позиции не касается.
+     Две формы-вкладки (#deals-form / #income-form) — сиблинги в одном
+     <dialog>: общая шапка и переключатель сверху, видима одна форма
+     (setDealsTab, js/portfolio.js). Отдельные формы обязательны: required-
+     поля скрытой формы блокировали бы сабмит видимой (нативная валидация
+     не смотрит на visibility).
+     Стилизация повторяет модалку алерта: сегменты — .alert-seg,
+     inline-ошибка вместо window.alert, Enter/Esc (js/portfolio.js). -->
 <dialog class="modal-overlay portfolio-modal" id="deals-modal">
-    <!-- P8: форма записи сделки — нативная валидация required/min до
-         вызова saveDeal, Enter в полях сабмитит форму (старый keydown-
-         обработчик Enter убран, чтобы сделка не записывалась дважды). -->
-    <form class="modal-box modal-box--alert" id="deals-form">
+    <div class="modal-box modal-box--alert">
         <div class="modal-title modal-title--alert">
             <span class="alert-symbol-badge" id="deals-symbol-name"></span>
             <span>История сделок</span>
             <button type="button" class="modal-close" onclick="closeDealsModal()" title="Закрыть (Esc)" aria-label="Закрыть">&#10005;</button>
         </div>
         <div class="deals-position-line" id="deals-position-line"></div>
-        <div class="alert-seg" id="deal-side-seg">
+        <!-- Вкладки модалки: «Сделки» — журнал сделок + форма сделки
+             (как раньше), «Выплаты» — журнал дивидендов/купонов + форма
+             выплаты. Переключает обе формы сразу (setDealsTab). -->
+        <div class="alert-seg" id="deals-tab-seg" role="group" aria-label="Раздел журнала">
+            <button type="button" class="alert-seg-btn active" data-tab="trades">Сделки</button>
+            <button type="button" class="alert-seg-btn" data-tab="income">Выплаты</button>
+        </div>
+        <!-- P8: форма записи сделки — нативная валидация required/min до
+             вызова saveDeal, Enter в полях сабмитит форму (старый keydown-
+             обработчик Enter убран, чтобы сделка не записывалась дважды). -->
+        <form id="deals-form" class="deals-tab-pane">
+            <div class="alert-seg" id="deal-side-seg">
+                <button type="button" class="alert-seg-btn active" data-side="buy">Покупка</button>
+                <button type="button" class="alert-seg-btn" data-side="sell">Продажа</button>
+            </div>
+            <input type="hidden" id="deal-side" value="buy" />
+            <label class="alert-field-label" for="deal-quantity">Количество</label>
+            <!-- Числовые поля — как в добавлении позиции (index.html выше):
+                 текст + запятая, санитайзер js/portfolio.js -->
+            <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="deal-quantity"
+                   placeholder="Количество, шт (например, 10)"
+                   pattern="[0-9]+([.,][0-9]+)?"
+                   title="Целое или дробное число: дробная часть — через запятую (например, 2,5)" />
+            <label class="alert-field-label" for="deal-price">Цена сделки</label>
+            <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="deal-price"
+                   placeholder="Цена сделки (например, 250,5)"
+                   pattern="[0-9]+([.,][0-9]+)?"
+                   title="Целое или дробное число: дробная часть — через запятую (например, 250,5). Точка заменяется на запятую" />
+            <label class="alert-field-label" for="deal-date">Дата сделки</label>
+            <input type="date" class="modal-input" id="deal-date" required />
+            <div class="alert-error" id="deals-error" style="display: none;"></div>
+            <div class="modal-buttons">
+                <button class="modal-btn modal-btn-cancel" onclick="closeDealsModal()" type="button">Отмена</button>
+                <button class="modal-btn modal-btn-save" id="deal-save-btn" type="submit">Записать сделку</button>
+            </div>
+            <div class="deals-list" id="deals-list"></div>
+        </form>
+        <!-- Вкладка «Выплаты»: дивиденды и купоны по тикеру. amount — вся
+             сумма за количество бумаг на дату (вводится из брокерского
+             отчёта), комментарий — необязательная заметка. Запись идёт
+             в журнал выплат и «реальный итог» портфеля (POST
+             /api/portfolio/income, saveIncome в js/portfolio.js). -->
+        <form id="income-form" class="deals-tab-pane" hidden>
+            <div class="alert-seg" id="income-kind-seg">
+                <button type="button" class="alert-seg-btn active" data-kind="dividend">Дивиденд</button>
+                <button type="button" class="alert-seg-btn" data-kind="coupon">Купон</button>
+            </div>
+            <input type="hidden" id="income-kind" value="dividend" />
+            <label class="alert-field-label" for="income-amount">Сумма выплаты</label>
+            <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="income-amount"
+                   placeholder="Вся сумма за количество, ₽ (например, 1750,5)"
+                   pattern="[0-9]+([.,][0-9]+)?"
+                   title="Целое или дробное число: дробная часть — через запятую (например, 1750,5)" />
+            <label class="alert-field-label" for="income-date">Дата выплаты</label>
+            <input type="date" class="modal-input" id="income-date" required />
+            <label class="alert-field-label" for="income-note">Комментарий</label>
+            <input type="text" class="modal-input" id="income-note" maxlength="200"
+                   placeholder="Необязательно (например, «за 2 квартал»)" />
+            <div class="alert-error" id="income-error" style="display: none;"></div>
+            <div class="modal-buttons">
+                <button class="modal-btn modal-btn-cancel" onclick="closeDealsModal()" type="button">Отмена</button>
+                <button class="modal-btn modal-btn-save" id="income-save-btn" type="submit">Записать выплату</button>
+            </div>
+            <div class="deals-list" id="income-list"></div>
+        </form>
+    </div>
+</dialog>
+
+<!-- Модалка правки записи журнала сделок (карандаш в строке сделки
+     «Истории операций» и вкладки «Сделки»): side/количество/цена/дата.
+     Символ не правится — перенос истории между тикерами делается
+     удалением записи и новой записью. PUT /api/portfolio/transactions/{id}
+     (saveTxnEdit в js/portfolio.js): журнал — источник истины, позиция
+     тикера после правки пересчитывается на бэкенде реплеем его сделок
+     (правка цены покупки меняет среднюю, продажа в ноль удаляет позицию).
+     Стилизация — та же, что у форм сделки/выплаты (.alert-seg, inline-
+     ошибка, Enter/Esc). -->
+<dialog class="modal-overlay portfolio-modal" id="txn-edit-modal">
+    <form class="modal-box modal-box--alert" id="txn-edit-form">
+        <div class="modal-title modal-title--alert">
+            <span class="alert-symbol-badge" id="txn-edit-symbol-name"></span>
+            <span>Редактировать сделку</span>
+            <button type="button" class="modal-close" onclick="closeTxnEditModal()" title="Закрыть (Esc)" aria-label="Закрыть">&#10005;</button>
+        </div>
+        <div class="alert-seg" id="txn-edit-side-seg" role="group" aria-label="Направление сделки">
             <button type="button" class="alert-seg-btn active" data-side="buy">Покупка</button>
             <button type="button" class="alert-seg-btn" data-side="sell">Продажа</button>
         </div>
-        <input type="hidden" id="deal-side" value="buy" />
-        <label class="alert-field-label" for="deal-quantity">Количество</label>
-        <!-- Числовые поля — как в добавлении позиции (index.html выше):
-             текст + запятая, санитайзер js/portfolio.js -->
-        <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="deal-quantity"
+        <input type="hidden" id="txn-edit-side" value="buy" />
+        <label class="alert-field-label" for="txn-edit-quantity">Количество</label>
+        <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="txn-edit-quantity"
                placeholder="Количество, шт (например, 10)"
                pattern="[0-9]+([.,][0-9]+)?"
                title="Целое или дробное число: дробная часть — через запятую (например, 2,5)" />
-        <label class="alert-field-label" for="deal-price">Цена сделки</label>
-        <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="deal-price"
+        <label class="alert-field-label" for="txn-edit-price">Цена сделки</label>
+        <input type="text" inputmode="decimal" required data-decimal class="modal-input" id="txn-edit-price"
                placeholder="Цена сделки (например, 250,5)"
                pattern="[0-9]+([.,][0-9]+)?"
-               title="Целое или дробное число: дробная часть — через запятую (например, 250,5). Точка заменяется на запятую" />
-        <label class="alert-field-label" for="deal-date">Дата сделки</label>
-        <input type="date" class="modal-input" id="deal-date" required />
-        <div class="alert-error" id="deals-error" style="display: none;"></div>
+               title="Целое или дробное число: дробная часть — через запятую (например, 250,5)" />
+        <label class="alert-field-label" for="txn-edit-date">Дата сделки</label>
+        <input type="date" class="modal-input" id="txn-edit-date" required />
+        <div class="alert-error" id="txn-edit-error" style="display: none;"></div>
         <div class="modal-buttons">
-            <button class="modal-btn modal-btn-cancel" onclick="closeDealsModal()" type="button">Отмена</button>
-            <button class="modal-btn modal-btn-save" id="deal-save-btn" type="submit">Записать сделку</button>
+            <button class="modal-btn modal-btn-cancel" onclick="closeTxnEditModal()" type="button">Отмена</button>
+            <button class="modal-btn modal-btn-save" type="submit">Сохранить</button>
         </div>
-        <div class="deals-list" id="deals-list"></div>
     </form>
 </dialog>
 

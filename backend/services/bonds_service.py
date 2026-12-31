@@ -413,6 +413,12 @@ async def run_ratings_backfill(stop_event: asyncio.Event) -> None:
 BOARD_TTL_SECONDS = 300.0
 DETAIL_TTL_SECONDS = 3600.0
 
+# Постраничная выборка bondization (см. _fetch_bondization): страница в
+# 100 строк, предел страниц — защита от бесконечного листания (4000 строк
+# с запасом больше любого выпуска, даже с недельным купоном)
+DETAIL_PAGE = 100
+DETAIL_MAX_PAGES = 40
+
 # SECID идёт в путь URL: буквы/цифры/дефис — прочее (пробелы, слэши)
 # отсекаем до запроса, а не ловим ответ ISS.
 _SECID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,40}$")
@@ -663,6 +669,42 @@ def _parse_offers(block: Optional[dict]) -> list[dict]:
     return out
 
 
+async def _fetch_bondization(secid: str) -> dict:
+    """Полный bondization ISS по секиду — все строки блоков, постранично.
+
+    ISS отдаёт блоки bondization страницами: без limit — по 20 строк, и
+    график длинных бумаг обрезался по 20-й выплате (Сибур Х1Р06 — 85
+    месячных купонов, у флоатеров с недельным купоном — сотни; купоны
+    последних лет «пропадали» из карточки). Просим страницу в 100 строк и
+    листаем, пока самый длинный блок заполняет страницу целиком: блок,
+    вернувший меньше limit, исчерпан. Строки каждого блока дописываются к
+    первой странице, колонки у страниц общие.
+    """
+    base = f"/iss/securities/{secid}/bondization.json?iss.meta=off&limit={DETAIL_PAGE}"
+    data = await _fetch_iss(base)
+    if "error" in data:
+        return data
+    blocks = ("coupons", "amortizations", "offers")
+    # Число строк ПОСЛЕДНЕЙ страницы по каждому блоку (не накопленной
+    # длины — та только растёт и цикл не остановился бы)
+    page_rows = [len((data.get(b) or {}).get("data") or []) for b in blocks]
+    for page_no in range(1, DETAIL_MAX_PAGES):
+        if not any(n >= DETAIL_PAGE for n in page_rows):
+            break
+        page = await _fetch_iss(f"{base}&start={page_no * DETAIL_PAGE}")
+        if "error" in page:
+            break  # доска/сеть отказали посреди листания — отдаём что есть
+        page_rows = []
+        for block in blocks:
+            chunk = (page.get(block) or {}).get("data") or []
+            page_rows.append(len(chunk))
+            if chunk:
+                data.setdefault(block, {"columns": page[block].get("columns"),
+                                        "data": []})
+                data[block]["data"] = (data[block].get("data") or []) + chunk
+    return data
+
+
 async def fetch_bond_detail(secid: str, force: bool = False) -> dict:
     """Купонный график облигации: {'secid', 'coupons', 'amortizations', 'offers'}.
 
@@ -682,7 +724,7 @@ async def fetch_bond_detail(secid: str, force: bool = False) -> dict:
         cached = _detail_cache.get(secid)
         if not force and cached and time.monotonic() - cached[0] < DETAIL_TTL_SECONDS:
             return cached[1]
-        data = await _fetch_iss(f"/iss/securities/{secid}/bondization.json?iss.meta=off")
+        data = await _fetch_bondization(secid)
         if "error" in data:
             return {"secid": secid, "error": str(data["error"]),
                     "coupons": [], "amortizations": [], "offers": []}

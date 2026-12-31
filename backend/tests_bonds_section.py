@@ -359,6 +359,45 @@ try:
     check(cold.get("error") and cold["coupons"] == [] and cold["amortizations"] == []
           and cold["offers"] == [], "карточка: ошибка ISS -> {'error'} + пустые блоки")
 
+    # --- 6.1. Постраничная выборка bondization ------------------------------
+    # ISS без limit отдаёт по 20 строк блока — график длинных бумаг обрезался
+    # по 20-й выплате (Сибур Х1Р06 — 85 месячных купонов). Сервис просит
+    # страницы по 100 и листает, пока блок заполняет страницу целиком.
+    many_coupons = [[f"{2000 + i // 12}-{i % 12 + 1:02d}-15", 30.0, 7.0, 1000, "RUB"]
+                    for i in range(250)]
+    paged_calls = []
+
+    async def paged_get_json(url, headers=None, timeout=30.0):
+        paged_calls.append(url)
+        qs = url.split("?", 1)[1]
+        params = dict(p.split("=", 1) for p in qs.split("&") if "=" in p)
+        start, limit = int(params.get("start", 0)), int(params["limit"])
+        def page(cols, rows):
+            return {"columns": cols, "data": rows[start:start + limit]}
+        return {
+            "coupons": page(COUPON_COLUMNS, many_coupons),
+            "amortizations": page(AMORT_COLUMNS, [["2033-06-01", 100.0, 1000, 1000, "RUB"]]),
+            "offers": page(OFFER_COLUMNS, [["2027-03-03", 100.0, "put"]]),
+        }
+
+    saved_get_json = bsvc._get_json
+    bsvc._get_json = paged_get_json
+    try:
+        bsvc.clear_cache()
+        full = asyncio.run(bsvc.fetch_bond_detail("RU000A10B4X6"))
+    finally:
+        bsvc._get_json = saved_get_json
+    check(len(full["coupons"]) == 250, "пагинация: все 250 купонов (а не первые 20)")
+    check([c["date"] for c in full["coupons"]] == [c[0] for c in many_coupons],
+          "пагинация: купоны по возрастанию даты, без пропусков между страницами")
+    check(len(full["amortizations"]) == 1 and len(full["offers"]) == 1,
+          "пагинация: короткие блоки (амортизация, оферта) не задваиваются")
+    check(len(paged_calls) == 3
+          and all("limit=100" in u for u in paged_calls)
+          and [u.split("start=")[1] for u in paged_calls if "start=" in u] == ["100", "200"],
+          "пагинация: 3 запроса (start=0,100,200), limit=100 в каждом; "
+          "неполная страница — стоп")
+
     # --- 7. Валидация SECID: мусор отсекается до сети ------------------------------
     calls, fake_get = fake_iss([])
     saved_get_json = bsvc._get_json
