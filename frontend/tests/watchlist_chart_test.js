@@ -2082,13 +2082,19 @@ const candle = (day, close, month = 11) => ({
     'отсчёт 1н: до закрытия недельного бара — дни с часами («NдЧЧч»)');
 
   // 1М: месячный бар открыт 1-го числа — закрытие 1-го числа следующего
-  // месяца (наивный интервал 28–31 день дрейфовал бы на несколько дней)
+  // месяца (наивный интервал 28–31 день дрейфовал бы на несколько дней).
+  // Формат отсчёта зависит от даты прогона: до закрытия больше суток —
+  // «NдЧЧч», меньше суток (конец месяца) — «ЧЧчММм».
   const monthStart = new Date();
   monthStart.setDate(1);
   monthStart.setHours(0, 0, 0, 0);
   await loadWithCandle('31', localBeginAt(monthStart));
-  assert(/^\d+д\d{1,2}ч$/.test(els['tc-sym-countdown'].textContent),
-    'отсчёт 1М: до 1-го числа следующего месяца — дни с часами («NдЧЧч»)');
+  const nextMonthStart = new Date(monthStart);
+  nextMonthStart.setMonth(nextMonthStart.getMonth() + 1);
+  const monthRemainHours = (nextMonthStart.getTime() - Date.now()) / 3600e3;
+  const monthPattern = monthRemainHours >= 24 ? /^\d+д\d{1,2}ч$/ : /^\d{1,2}ч\d{2}м$/;
+  assert(monthPattern.test(els['tc-sym-countdown'].textContent),
+    'отсчёт 1М: до 1-го числа следующего месяца — две старшие единицы');
 
   // 15) Пересчёт размеров холста (у klinecharts 9.6 нет слежения за
   //     контейнером): после загрузки данных шапка могла сменить высоту

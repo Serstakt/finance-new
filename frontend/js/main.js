@@ -154,6 +154,7 @@ window.navigateTo = function(pageName) {
     watchlist: 'График',
     futoi: 'Фьючерсы',
     reports: 'Отчётность',
+    bonds: 'Облигации',
     portfolio: 'Портфель',
   };
   const section = PAGE_TITLES[pageName];

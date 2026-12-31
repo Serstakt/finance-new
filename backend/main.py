@@ -26,6 +26,7 @@ from .services import reports_service
 from .services import report_metrics_service
 from .services import market_status_service
 from .services import fear_greed_service
+from .services import bonds_service
 from .models import schemas
 
 # Путь к фронтенду
@@ -61,13 +62,19 @@ async def lifespan(application: FastAPI):
     # новости» читает заголовки/время постов напрямую из news_cache и не
     # должна зависеть от того, открывал ли кто-то вкладку «Новости».
     news_task = asyncio.create_task(_news_stream_watcher(stop_event))
+    # Автоподкачка кредитных рейтингов облигаций из CCI Мосбиржи: первые
+    # 20 с сервер готовится, затем цикл докачивает рейтинги бумагам без них
+    # (см. bonds_service.run_ratings_backfill). Ручной справочник
+    # data/bonds_ratings.json всегда приоритетнее автокэша.
+    ratings_task = asyncio.create_task(bonds_service.run_ratings_backfill(stop_event))
     try:
         yield
     finally:
         stop_event.set()
         checker_task.cancel()
         news_task.cancel()
-        for task in (checker_task, news_task):
+        ratings_task.cancel()
+        for task in (checker_task, news_task, ratings_task):
             try:
                 await task
             except BaseException:  # noqa: BLE001 — graceful shutdown (CancelledError и пр.)
@@ -770,6 +777,45 @@ async def get_candles(symbol: str,
         return result  # ошибки нет, но свечей нет / ошибка и копить нечего
     except HTTPException:
         raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+# =============================================================================
+# ОБЛИГАЦИИ — сводная таблица рынка и купонные графики (бесплатный ISS)
+#
+# Раздел собирается со снапшотов досок T+ облигаций (ОФЗ, корпоративные,
+# субфедеральные, валютные выпуски — см. bonds_service.BOARDS): по каждой
+# бумаге сразу цена (% номинала), доходность, купон, НКД, погашение и
+# дюрация. Карточка облигации догружает купонный график (bondization):
+# купоны со ставками, амортизация номинала и оферты. Токен Algopack,
+# если задан, снимает 15-минутный лаг анонимного ISS. Фронтенд —
+# js/bonds.js: фильтр по типу, поиск, сортировка и карточка с графиком.
+# =============================================================================
+
+@app.get("/api/bonds")
+async def get_bonds(
+    force: bool = Query(default=False,
+                        description="Игнорировать 5-минутный кэш (кнопка «Обновить»)"),
+):
+    """Все облигации основных досок T+: цены, доходности, купоны, погашение."""
+    try:
+        return await bonds_service.fetch_bonds(force=force)
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/bonds/{secid}")
+async def get_bond_detail(
+    secid: str,
+    force: bool = Query(default=False,
+                        description="Игнорировать часовой кэш карточки"),
+):
+    """Купонный график облигации: купоны со ставками, амортизация, оферты."""
+    try:
+        return await bonds_service.fetch_bond_detail(secid, force=force)
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

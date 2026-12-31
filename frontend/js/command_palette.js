@@ -63,6 +63,7 @@
     { id: 'nav-watchlist', label: 'График', hint: 'Списки наблюдения, свечи, новости и заметки', keys: 'g w', run: () => call('navigateTo', 'watchlist') },
     { id: 'nav-futoi', label: 'Фьючерсы', hint: 'Открытые позиции по фьючерсам (FUTOI)', keys: 'g f', run: () => call('navigateTo', 'futoi') },
     { id: 'nav-reports', label: 'Отчётность', hint: 'Показатели компаний из отчётов', keys: 'g r', run: () => call('navigateTo', 'reports') },
+    { id: 'nav-bonds', label: 'Облигации', hint: 'Рынок облигаций: цены, доходности, купоны', keys: 'g b', run: () => call('navigateTo', 'bonds') },
     { id: 'nav-portfolio', label: 'Портфель', hint: 'Позиции, P&L и сделки', keys: 'g p', run: () => call('navigateTo', 'portfolio') },
     { id: 'tf-60', label: 'Таймфрейм: 1 час', hint: 'График watchlist', keys: '1', section: 'chart', run: () => call('tcSetInterval', '60') },
     { id: 'tf-24', label: 'Таймфрейм: 1 день', hint: 'График watchlist', keys: '2', section: 'chart', run: () => call('tcSetInterval', '24') },
@@ -337,7 +338,7 @@
 
     // Секвенции «g …» — навигация по разделам, как в TradingView
     if (seqPending) {
-      const map = { h: 'home', w: 'watchlist', f: 'futoi', r: 'reports', p: 'portfolio' };
+      const map = { h: 'home', w: 'watchlist', f: 'futoi', r: 'reports', b: 'bonds', p: 'portfolio' };
       const page = map[String(e.key).toLowerCase()];
       clearTimeout(seqTimer);
       seqPending = false;
