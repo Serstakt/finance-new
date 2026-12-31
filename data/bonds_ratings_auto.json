@@ -1,0 +1,1264 @@
+{
+ "_emitters": {
+  "RU000A10F504": 406,
+  "RU000A10C6S0": 406,
+  "RU000A107JN3": 752,
+  "RU000A10A869": 1228,
+  "RU000A10EN11": 712,
+  "RU000A10A8A6": 1228,
+  "RU000A1082Q4": 269,
+  "RU000A10C6L5": 4174,
+  "RU000A10GDW3": 18118,
+  "RU000A10GEU5": 4513,
+  "RU000A10BU31": 855,
+  "RU000A10ETQ6": 323,
+  "RU000A10EMU3": 5953,
+  "RU000A10EER6": 4513,
+  "RU000A10F801": 5953,
+  "XS0088543193": 1228,
+  "RU000A10F8P9": 712,
+  "RU000A10A877": 1228,
+  "RU000A10EJQ7": 4174,
+  "RU000A0JUAH8": 712,
+  "RU000A10EA40": 5263,
+  "RU000A10G1T5": 17840,
+  "RU000A10A844": 1228,
+  "RU000A106Z46": 777,
+  "RU000A10C9Y2": 1074,
+  "RU000A107S10": 430,
+  "RU000A10GLD6": 4033,
+  "RU000A10GXD1": 6472,
+  "RU000A10DPM5": 886,
+  "RU000A109XR1": 1013,
+  "RU000A102DB2": 196,
+  "BYM000001818": 4452,
+  "RU000A10B7J8": 4513,
+  "RU000A10GEC3": 656,
+  "RU000A10GR15": 406,
+  "RU000A1083A6": 1399,
+  "RU000A10GHB8": 4174,
+  "RU000A10BAP4": 9164,
+  "RU000A10FV69": 712,
+  "RU000A10CKZ0": 4316,
+  "RU000A10C8C0": 712,
+  "RU000A10D9J2": 406,
+  "RU000A10CTX6": 406,
+  "RU000A10AXW4": 707,
+  "RU000A10CRC4": 1399,
+  "RU000A10AZ60": 712,
+  "RU000A10BW96": 9848,
+  "RU000A10BFG2": 4174,
+  "RU000A10D3X6": 4579,
+  "RU000A10B4J5": 3592,
+  "RU000A10AUX8": 1074,
+  "RU000A10FZ16": 8402,
+  "RU000A10BV55": 1074,
+  "RU000A105A04": 4779,
+  "RU000A1034P7": 269,
+  "RU000A10FA72": 777,
+  "RU000A10FZG1": 17936,
+  "RU000A1007H0": 9587,
+  "RU000A10A802": 1228,
+  "RU000A10FQV9": 17789,
+  "RU000A10ER66": 4513,
+  "RU000A10CMR3": 707,
+  "RU000A10FZF3": 17936,
+  "RU000A10ASC6": 9474,
+  "RU000A108G70": 1074,
+  "RU000A107RZ0": 9848,
+  "RU000A10B3Z3": 4316,
+  "RU000A10B347": 1013,
+  "RU000A10GTB3": 712,
+  "RU000A1095L7": 9848,
+  "RU000A1082Y8": 11448,
+  "RU000A10GM93": 4174,
+  "RU000A10CSG3": 4779,
+  "RU000A10B933": 4579,
+  "RU000A10B8D9": 406,
+  "RU000A10C5L7": 4579,
+  "RU000A10GPQ9": 5953,
+  "RU000A10FNA0": 4174,
+  "RU000A10F5J8": 269,
+  "RU000A10FC96": 13973,
+  "RU000A102879": 269,
+  "RU000A10C8A4": 3592,
+  "RU000A107AU7": 406,
+  "RU000A10A3Z4": 5953,
+  "RU000A107CX7": 5953,
+  "RU000A10GGG9": 13864,
+  "RU000A10BGH8": 1013,
+  "RU000A10B4K3": 1399,
+  "RU000A10BPZ1": 777,
+  "RU000A10F397": 17643,
+  "RU000A10BPN7": 3592,
+  "RU000A10C6F7": 5953,
+  "RU000A108GL1": 777,
+  "RU000A10DA74": 9164,
+  "RU000A10FYZ4": 8402,
+  "RU000A10FBH0": 1193,
+  "RU000A10FEP7": 15518,
+  "RU000A10BPF3": 1122,
+  "RU000A105A87": 8806,
+  "RU000A109UD7": 4174,
+  "RU000A10EST2": 9164,
+  "RU000A10ENP1": 17482,
+  "RU000A10ERE6": 8547,
+  "RU000A10G1M0": 1670,
+  "RU000A109098": 12604,
+  "RU000A10A7Y8": 1228,
+  "RU000A10DZK8": 3592,
+  "RU000A10DYG9": 4174,
+  "RU000A10DS66": 465,
+  "RU000A10GEW1": 710,
+  "RU000A10FWC7": 3468,
+  "RU000A10DA41": 11217,
+  "RU000A10FC62": 1399,
+  "RU000A10CT33": 4174,
+  "RU000A107TT9": 5953,
+  "RU000A10GVQ7": 18076,
+  "RU000A10C8T4": 707,
+  "RU000A106P06": 8965,
+  "RU000A10C3M0": 4174,
+  "RU000A10EJZ8": 17291,
+  "RU000A106ZL5": 712,
+  "RU000A10F5K6": 269,
+  "RU000A10G0Z4": 17477,
+  "RU000A10EC22": 4579,
+  "RU000A10AS02": 1122,
+  "RU000A108P46": 7010,
+  "RU000A10GVK0": 707,
+  "RU000A10E8P0": 712,
+  "RU000A10ECK5": 707,
+  "RU000A0JTU85": 712,
+  "RU000A10GN92": 17721,
+  "RU000A10EES4": 11217,
+  "RU000A10GCT1": 11355,
+  "RU000A10ATW2": 7010,
+  "RU000A10DXJ5": 406,
+  "RU000A10BQR6": 16165,
+  "RU000A10CC24": 816,
+  "RU000A109VL8": 784,
+  "RU000A10B008": 3588,
+  "RU000A10DJA3": 642,
+  "RU000A10F892": 17665,
+  "RU000A10DCF7": 10692,
+  "RU000A107B43": 5953,
+  "RU000A10C634": 11217,
+  "RU000A10B214": 1193,
+  "RU000A10EW44": 1158,
+  "RU000A108DE3": 5953,
+  "RU000A10E655": 12393,
+  "RU000A10DLV5": 1399,
+  "RU000A10BJX9": 7010,
+  "RU000A10F108": 1013,
+  "RU000A10DBZ7": 1013,
+  "RU000A10GC53": 8415,
+  "RU000A10BQB0": 5953,
+  "RU000A10EE87": 777,
+  "RU000A10C8F3": 10776,
+  "RU000A10EYJ1": 11217,
+  "RU000A10DCK7": 11232,
+  "RU000A103QQ0": 858,
+  "RU000A10DPS2": 4174,
+  "RU000A10BY94": 777,
+  "RU000A10DXE6": 17175,
+  "RU000A109551": 7010,
+  "RU000A10BTA6": 712,
+  "RU000A10BFJ6": 3592,
+  "RU000A10ES32": 6960,
+  "RU000A10B3A6": 4174,
+  "RU000A109E71": 3468,
+  "RU000A10ASE2": 8889,
+  "RU000A10ET56": 2684,
+  "RU000A10EK48": 17433,
+  "RU000A10ETT0": 323,
+  "RU000A10GC20": 11217,
+  "RU000A10DMS9": 9253,
+  "RU000A10CMT9": 15523,
+  "RU000A108GN7": 777,
+  "RU000A10DUQ6": 7010,
+  "RU000A106G56": 4513,
+  "RU000A106UW3": 15196,
+  "RU000A10EYV6": 6424,
+  "RU000A10FQW7": 17789,
+  "RU000A10DTF1": 4579,
+  "RU000A105TY3": 3108,
+  "RU000A1089X5": 712,
+  "RU000A109KX6": 11217,
+  "RU000A10EW51": 11232,
+  "RU000A10EWL1": 4497,
+  "RU000A1069N8": 1399,
+  "RU000A108Y11": 9601,
+  "RU000A10GCW5": 7972,
+  "RU000A10FMQ8": 12393,
+  "RU000A1098F3": 777,
+  "RU000A10DYC8": 6472,
+  "RU000A100GW5": 465,
+  "RU000A10GSP5": 18250,
+  "RU000A10B1X2": 4579,
+  "RU000A10DBM5": 17141,
+  "RU000A107PU5": 712,
+  "RU000A10B3Q2": 11776,
+  "RU000A10DZU7": 15440,
+  "RU000A108Q29": 465,
+  "RU000A10BNM4": 11232,
+  "RU000A10BS76": 13592,
+  "RU000A10GC46": 8415,
+  "RU000A10G5F5": 17396,
+  "RU000A10F7V9": 3592,
+  "RU000A10EYH5": 778,
+  "RU000A10FU86": 17411,
+  "RU000A10CR50": 5953,
+  "RU000A10G817": 4174,
+  "RU000A10BGJ4": 1242,
+  "RU000A10CB66": 10856,
+  "RU000A10FXF8": 5953,
+  "RU000A104JQ3": 9848,
+  "RU000A10B2T8": 11217,
+  "RU000A10B024": 777,
+  "RU000A103SB8": 269,
+  "RU000A100N12": 777,
+  "RU000A10CC32": 7010,
+  "RU000A10B0J3": 15519,
+  "RU000A10D806": 4316,
+  "RU000A10F8N4": 1352,
+  "RU000A10EAM5": 5953,
+  "RU000A106K43": 712,
+  "RU000A10BGF2": 712,
+  "RU000A104W33": 4497,
+  "RU000A10G254": 406,
+  "RU000A10G0W1": 4316,
+  "RU000A10AUE8": 712,
+  "RU000A107SM6": 777,
+  "RU000A10C3F4": 16728,
+  "RU000A10CMQ5": 12606,
+  "RU000A10FP91": 4174,
+  "RU000A10DJV9": 8806,
+  "RU000A10EA08": 9483,
+  "RU000A10ASW4": 855,
+  "RU000A10GK04": 642,
+  "RU000A10G1R9": 17840,
+  "RU000A10F470": 3468,
+  "RU000A10B9Q9": 12393,
+  "RU000A10EAS2": 752,
+  "RU000A101P27": 846,
+  "RU000A10DPV6": 777,
+  "RU000A10FG76": 6960,
+  "RU000A10CKY3": 778,
+  "RU000A10DQ68": 16810,
+  "RU000A10FTR1": 11217,
+  "RU000A10DSC0": 17281,
+  "RU000A10GH58": 13973,
+  "RU000A10AZ45": 712,
+  "RU000A1083U4": 1352,
+  "RU000A10D3S6": 4579,
+  "RU000A101XN7": 777,
+  "RU000A10FA64": 4326,
+  "RU000A10CU48": 777,
+  "RU000A10DPW4": 777,
+  "RU000A10DG86": 3468,
+  "RU000A10CKS5": 16512,
+  "RU000A10FJ16": 11217,
+  "RU000A10FMY2": 11355
+ },
+ "RU000A10F504": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A10C6S0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A107JN3": {
+  "rating": "A-",
+  "agency": "НКР",
+  "updated": "2026-12-09"
+ },
+ "RU000A10EN11": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A1082Q4": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-05"
+ },
+ "RU000A10C6L5": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10GEU5": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-10"
+ },
+ "RU000A10BU31": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-03-18"
+ },
+ "RU000A10ETQ6": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-28"
+ },
+ "RU000A10EMU3": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10EER6": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-10"
+ },
+ "RU000A10F801": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10F8P9": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10EJQ7": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A0JUAH8": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10EA40": {
+  "rating": "AA-",
+  "agency": "НКР",
+  "updated": "2026-05-28"
+ },
+ "RU000A106Z46": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10C9Y2": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-09-21"
+ },
+ "RU000A107S10": {
+  "rating": "AA+",
+  "agency": "НКР",
+  "updated": "2026-08-11"
+ },
+ "RU000A10GLD6": {
+  "rating": "AA",
+  "agency": "АКРА",
+  "updated": "2026-09-28"
+ },
+ "RU000A10GXD1": {
+  "rating": "AA+",
+  "agency": "АКРА",
+  "updated": "2026-11-03"
+ },
+ "RU000A10DPM5": {
+  "rating": "AA+",
+  "agency": "АКРА",
+  "updated": "2026-05-22"
+ },
+ "RU000A109XR1": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-01-22"
+ },
+ "RU000A102DB2": {
+  "rating": "AA+",
+  "agency": "АКРА",
+  "updated": "2026-10-15"
+ },
+ "RU000A10B7J8": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-10"
+ },
+ "RU000A10GEC3": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-07-03"
+ },
+ "RU000A10GR15": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A1083A6": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-04-24"
+ },
+ "RU000A10GHB8": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10BAP4": {
+  "rating": "A-",
+  "agency": "НКР",
+  "updated": "2026-03-31"
+ },
+ "RU000A10FV69": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10C8C0": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10D9J2": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A10CTX6": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A10AXW4": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-18"
+ },
+ "RU000A10CRC4": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-04-24"
+ },
+ "RU000A10AZ60": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10BW96": {
+  "rating": "B-",
+  "agency": "АКРА",
+  "updated": "2026-12-11"
+ },
+ "RU000A10BFG2": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10D3X6": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-08-26"
+ },
+ "RU000A10B4J5": {
+  "rating": "BB-",
+  "agency": "АКРА",
+  "updated": "2026-12-21"
+ },
+ "RU000A10AUX8": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-09-21"
+ },
+ "RU000A10FZ16": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-10-09"
+ },
+ "RU000A10BV55": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-09-21"
+ },
+ "RU000A105A04": {
+  "rating": "AA+",
+  "agency": "НКР",
+  "updated": "2026-04-23"
+ },
+ "RU000A1034P7": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-05"
+ },
+ "RU000A10FA72": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A1007H0": {
+  "rating": "AA",
+  "agency": "АКРА",
+  "updated": "2026-08-11"
+ },
+ "RU000A10ER66": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-10"
+ },
+ "RU000A10CMR3": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-18"
+ },
+ "RU000A10ASC6": {
+  "rating": "AA",
+  "agency": "АКРА",
+  "updated": "2026-06-29"
+ },
+ "RU000A108G70": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-09-21"
+ },
+ "RU000A107RZ0": {
+  "rating": "B-",
+  "agency": "АКРА",
+  "updated": "2026-12-11"
+ },
+ "RU000A10B347": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-01-22"
+ },
+ "RU000A10GTB3": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A1095L7": {
+  "rating": "B-",
+  "agency": "АКРА",
+  "updated": "2026-12-11"
+ },
+ "RU000A1082Y8": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-06-11"
+ },
+ "RU000A10GM93": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10CSG3": {
+  "rating": "AA+",
+  "agency": "НКР",
+  "updated": "2026-04-23"
+ },
+ "RU000A10B933": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-08-26"
+ },
+ "RU000A10B8D9": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A10C5L7": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-08-26"
+ },
+ "RU000A10GPQ9": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10FNA0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10F5J8": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-05"
+ },
+ "RU000A102879": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-05"
+ },
+ "RU000A10C8A4": {
+  "rating": "BB-",
+  "agency": "АКРА",
+  "updated": "2026-12-21"
+ },
+ "RU000A107AU7": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A10A3Z4": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A107CX7": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10BGH8": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-01-22"
+ },
+ "RU000A10B4K3": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-04-24"
+ },
+ "RU000A10BPZ1": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10BPN7": {
+  "rating": "BB-",
+  "agency": "АКРА",
+  "updated": "2026-12-21"
+ },
+ "RU000A10C6F7": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A108GL1": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10DA74": {
+  "rating": "A-",
+  "agency": "НКР",
+  "updated": "2026-03-31"
+ },
+ "RU000A10FYZ4": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-10-09"
+ },
+ "RU000A10FBH0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-11-30"
+ },
+ "RU000A10BPF3": {
+  "rating": "BBB-",
+  "agency": "НКР",
+  "updated": "2026-10-07"
+ },
+ "RU000A109UD7": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10EST2": {
+  "rating": "A-",
+  "agency": "НКР",
+  "updated": "2026-03-31"
+ },
+ "RU000A10G1M0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-05-19"
+ },
+ "RU000A109098": {
+  "rating": "AA",
+  "agency": "АКРА",
+  "updated": "2026-09-23"
+ },
+ "RU000A10DZK8": {
+  "rating": "BB-",
+  "agency": "АКРА",
+  "updated": "2026-12-21"
+ },
+ "RU000A10DYG9": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10DS66": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-10-30"
+ },
+ "RU000A10GEW1": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-09-28"
+ },
+ "RU000A10FWC7": {
+  "rating": "AA-",
+  "agency": "НКР",
+  "updated": "2026-12-02"
+ },
+ "RU000A10FC62": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-04-24"
+ },
+ "RU000A10CT33": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A107TT9": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10GVQ7": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-09-28"
+ },
+ "RU000A10C8T4": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-18"
+ },
+ "RU000A10C3M0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10EJZ8": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-01-28"
+ },
+ "RU000A106ZL5": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10F5K6": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-05"
+ },
+ "RU000A10EC22": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-08-26"
+ },
+ "RU000A10AS02": {
+  "rating": "BBB-",
+  "agency": "НКР",
+  "updated": "2026-10-07"
+ },
+ "RU000A108P46": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-11-11"
+ },
+ "RU000A10GVK0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-18"
+ },
+ "RU000A10E8P0": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10ECK5": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-18"
+ },
+ "RU000A0JTU85": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10GN92": {
+  "rating": "AA",
+  "agency": "АКРА",
+  "updated": "2026-11-23"
+ },
+ "RU000A10GCT1": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-07-13"
+ },
+ "RU000A10ATW2": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-11-11"
+ },
+ "RU000A10DXJ5": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A10CC24": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-09-09"
+ },
+ "RU000A109VL8": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-04-17"
+ },
+ "RU000A10B008": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-10-12"
+ },
+ "RU000A10DCF7": {
+  "rating": "AA-",
+  "agency": "НКР",
+  "updated": "2026-05-08"
+ },
+ "RU000A107B43": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10B214": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-11-30"
+ },
+ "RU000A10EW44": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-03-31"
+ },
+ "RU000A108DE3": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10E655": {
+  "rating": "BBB+",
+  "agency": "АКРА",
+  "updated": "2026-06-17"
+ },
+ "RU000A10DLV5": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-04-24"
+ },
+ "RU000A10BJX9": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-11-11"
+ },
+ "RU000A10F108": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-01-22"
+ },
+ "RU000A10DBZ7": {
+  "rating": "AA",
+  "agency": "НКР",
+  "updated": "2026-01-22"
+ },
+ "RU000A10BQB0": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10EE87": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10C8F3": {
+  "rating": "A-",
+  "agency": "АКРА",
+  "updated": "2026-11-23"
+ },
+ "RU000A103QQ0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-02-18"
+ },
+ "RU000A10DPS2": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10BY94": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A109551": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-11-11"
+ },
+ "RU000A10BTA6": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10BFJ6": {
+  "rating": "BB-",
+  "agency": "АКРА",
+  "updated": "2026-12-21"
+ },
+ "RU000A10ES32": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-11-19"
+ },
+ "RU000A10B3A6": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A109E71": {
+  "rating": "AA-",
+  "agency": "НКР",
+  "updated": "2026-12-02"
+ },
+ "RU000A10ASE2": {
+  "rating": "A-",
+  "agency": "АКРА",
+  "updated": "2026-08-04"
+ },
+ "RU000A10ET56": {
+  "rating": "AA+",
+  "agency": "АКРА",
+  "updated": "2026-11-23"
+ },
+ "RU000A10ETT0": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-28"
+ },
+ "RU000A10DMS9": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-08-14"
+ },
+ "RU000A10CMT9": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-12-07"
+ },
+ "RU000A108GN7": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10DUQ6": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-11-11"
+ },
+ "RU000A106G56": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-10"
+ },
+ "RU000A106UW3": {
+  "rating": "BBB-",
+  "agency": "НКР",
+  "updated": "2026-12-15"
+ },
+ "RU000A10EYV6": {
+  "rating": "AA+",
+  "agency": "НКР",
+  "updated": "2026-03-24"
+ },
+ "RU000A10DTF1": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-08-26"
+ },
+ "RU000A105TY3": {
+  "rating": "AA",
+  "agency": "АКРА",
+  "updated": "2026-12-23"
+ },
+ "RU000A1089X5": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10EWL1": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-08-12"
+ },
+ "RU000A1069N8": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-04-24"
+ },
+ "RU000A10GCW5": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-03-26"
+ },
+ "RU000A10FMQ8": {
+  "rating": "BBB+",
+  "agency": "АКРА",
+  "updated": "2026-06-17"
+ },
+ "RU000A1098F3": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10DYC8": {
+  "rating": "AA+",
+  "agency": "АКРА",
+  "updated": "2026-11-03"
+ },
+ "RU000A100GW5": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-10-30"
+ },
+ "RU000A10B1X2": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-08-26"
+ },
+ "RU000A107PU5": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10DZU7": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-11-10"
+ },
+ "RU000A108Q29": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-10-30"
+ },
+ "RU000A10BS76": {
+  "rating": "BBB+",
+  "agency": "АКРА",
+  "updated": "2026-04-01"
+ },
+ "RU000A10F7V9": {
+  "rating": "BB-",
+  "agency": "АКРА",
+  "updated": "2026-12-21"
+ },
+ "RU000A10EYH5": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-03-18"
+ },
+ "RU000A10CR50": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A10G817": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10BGJ4": {
+  "rating": "AA",
+  "agency": "АКРА",
+  "updated": "2026-06-10"
+ },
+ "RU000A10FXF8": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A104JQ3": {
+  "rating": "B-",
+  "agency": "АКРА",
+  "updated": "2026-12-11"
+ },
+ "RU000A10B024": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A103SB8": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-05"
+ },
+ "RU000A100N12": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10CC32": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-11-11"
+ },
+ "RU000A10B0J3": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-06-16"
+ },
+ "RU000A10F8N4": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-12-02"
+ },
+ "RU000A10EAM5": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-03-17"
+ },
+ "RU000A106K43": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A10BGF2": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A104W33": {
+  "rating": "AA-",
+  "agency": "АКРА",
+  "updated": "2026-08-12"
+ },
+ "RU000A10G254": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-03-25"
+ },
+ "RU000A10AUE8": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A107SM6": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10CMQ5": {
+  "rating": "A",
+  "agency": "НКР",
+  "updated": "2026-11-26"
+ },
+ "RU000A10FP91": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-10-28"
+ },
+ "RU000A10EA08": {
+  "rating": "A-",
+  "agency": "АКРА",
+  "updated": "2026-03-26"
+ },
+ "RU000A10ASW4": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-03-18"
+ },
+ "RU000A10F470": {
+  "rating": "AA-",
+  "agency": "НКР",
+  "updated": "2026-12-02"
+ },
+ "RU000A10B9Q9": {
+  "rating": "BBB+",
+  "agency": "АКРА",
+  "updated": "2026-06-17"
+ },
+ "RU000A10EAS2": {
+  "rating": "A-",
+  "agency": "НКР",
+  "updated": "2026-12-09"
+ },
+ "RU000A101P27": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-24"
+ },
+ "RU000A10DPV6": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10FG76": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-11-19"
+ },
+ "RU000A10CKY3": {
+  "rating": "A",
+  "agency": "АКРА",
+  "updated": "2026-03-18"
+ },
+ "RU000A10DQ68": {
+  "rating": "A",
+  "agency": "НКР",
+  "updated": "2026-09-11"
+ },
+ "RU000A10AZ45": {
+  "rating": "AAA",
+  "agency": "НКР",
+  "updated": "2026-11-13"
+ },
+ "RU000A1083U4": {
+  "rating": "AAA",
+  "agency": "АКРА",
+  "updated": "2026-12-02"
+ },
+ "RU000A10D3S6": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-08-26"
+ },
+ "RU000A101XN7": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10FA64": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-07-15"
+ },
+ "RU000A10CU48": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10DPW4": {
+  "rating": "A+",
+  "agency": "АКРА",
+  "updated": "2026-09-01"
+ },
+ "RU000A10DG86": {
+  "rating": "AA-",
+  "agency": "НКР",
+  "updated": "2026-12-02"
+ },
+ "RU000A10FMY2": {
+  "rating": "A+",
+  "agency": "НКР",
+  "updated": "2026-07-13"
+ }
+}
