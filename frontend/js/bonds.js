@@ -16,7 +16,9 @@
 // кэшируется бэкендом на 5 минут, кнопка «Обновить» шлёт force=true.
 // Клик по строке открывает карточку: шапка заполняется из строки таблицы,
 // купонный график догружается с бэкенда; выплаты по годам — Chart.js
-// (ленивая загрузка, как в портфеле).
+// (ленивая загрузка, как в портфеле). При наведении на название в таблице
+// видна кнопка копирования (bondsCopyName), из портфеля раздел открывает
+// карточку запрошенной бумаги (openBondsForSecid — pendingSecid).
 //
 // Рендер в духе остального vanilla-JS проекта (ср. js/reports.js): разметка
 // собирается строками, все тексты экранируются, состояние — модульный
@@ -53,6 +55,7 @@
       ytmMin: null, ytmMax: null,     // доходность к погашению, % годовых
       ytoMin: null, ytoMax: null,     // доходность к оферте, % годовых
       cyMin: null, cyMax: null,       // текущая доходность (купон к цене), %
+      couponsYearMin: null, couponsYearMax: null, // выплат купонов в год
       priceMin: null, priceMax: null, // цена, % от номинала
       durMin: null, durMax: null,     // дюрация, дней
       change: [],          // ['up', 'down']
@@ -101,6 +104,7 @@
     { key: 'type', label: 'Тип' },
     { key: 'currency', label: 'Валюта' },
     { key: 'couponType', label: 'Купон' },
+    { key: 'couponsYear', label: 'Выплат в год', numeric: true },
     { key: 'rating', label: 'Рейтинг' },
     { key: 'liquidity', label: 'Ликвидность' },
     { key: 'ytm', label: 'YTM', numeric: true },
@@ -154,6 +158,14 @@
   };
   const COUPON_TYPE_ORDER = ['fix', 'float', 'struct', 'discount', 'convert', 'linker', 'other'];
 
+  // Выплат купонов в год: период купона в днях -> округлённое число выплат
+  // (182 дн. -> 2, 91 -> 4, 30 -> 12). Периода нет (бумаги без купона и
+  // редкий мусор ISS без поля) — 0, в фильтр «от–до» попадает как ноль.
+  function couponsPerYear(bond) {
+    const period = Number(bond && bond.couponPeriod);
+    return period > 0 ? Math.round(365.25 / period) : 0;
+  }
+
   // Нормализованная шкала для сортировки опций фильтра «Рейтинг»
   // (те же значения, что на бэкенде: RATING_SCORES в bonds_service).
   const RATING_SCORES = {
@@ -183,6 +195,7 @@
     yto: (b) => b.yieldToOffer,
     cy: (b) => (b.couponPercent != null && b.price > 0
       ? (b.couponPercent / b.price) * 100 : null),
+    couponsYear: (b) => couponsPerYear(b),
     price: (b) => b.price,
     dur: (b) => b.duration,
   };
@@ -190,10 +203,11 @@
     ytm: 'Доходность к погашению, % год.',
     yto: 'Доходность к оферте, % год.',
     cy: 'Текущая доходность (купон к цене), % год.',
+    couponsYear: 'Выплат купонов в год (из периода купона)',
     price: 'Цена, % от номинала',
     dur: 'Дюрация, дней',
   };
-  const NUMERIC_SUFFIX = { dur: ' дн.' };
+  const NUMERIC_SUFFIX = { dur: ' дн.', couponsYear: '' };
 
   // «12,5» -> 12.5; мусор -> null.
   function parseNum(value) {
@@ -292,6 +306,8 @@
       state.loading = false;
       setRefreshLoading(false);
       renderAll();
+      // Запрос «открыть облигацию X» из портфеля: рынок догрузился — зовём.
+      openPendingSecid();
     }
   }
 
@@ -540,7 +556,17 @@
     switch (column.key) {
       case 'shortname': {
         const sub = bond.name || bond.isin || '';
-        return `<td class="bonds-col-name"><span class="bonds-name">${esc(bond.shortname)}</span>`
+        const name = bond.shortname || bond.secid;
+        return `<td class="bonds-col-name"><span class="bonds-name-row">`
+          + `<span class="bonds-name">${esc(name)}</span>`
+          // Кнопка «копировать» видна при наведении на ячейку названия
+          // (bonds-name-row); клик копирует имя и НЕ открывает карточку
+          // (stopPropagation в bondsCopyName — строка вокруг кликабельна).
+          + `<button type="button" class="bonds-copy-btn" title="Скопировать название"`
+          + ` onclick="window.bondsCopyName('${esc(bond.secid)}', event)">`
+          + '<svg class="ic-copy" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>'
+          + '<svg class="ic-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"/></svg>'
+          + '</button></span>'
           + (sub ? `<span class="bonds-name-sub" title="${esc(sub)}">${esc(sub)}</span>` : '')
           + '</td>';
       }
@@ -719,7 +745,9 @@
       const min = f[`${key}Min`];
       const max = f[`${key}Max`];
       if (min == null && max == null) return 'Все';
-      const suffix = NUMERIC_SUFFIX[key] || '%';
+      // Суффикс на кнопке: « дн.» у дюрации, пусто у «Выплат в год»,
+      // у остальных «%» (ключ не в NUMERIC_SUFFIX — суффикс по умолчанию).
+      const suffix = key in NUMERIC_SUFFIX ? NUMERIC_SUFFIX[key] : '%';
       if (min != null && max != null) return `${trimNum(min)}–${trimNum(max)}${suffix}`;
       if (min != null) return `от ${trimNum(min)}${suffix}`;
       return `до ${trimNum(max)}${suffix}`;
@@ -856,6 +884,90 @@
     updateFilterLabels();
   };
 
+  // --- Копирование названия (кнопка в ячейке «Облигация») -------------------
+
+  // В буфер: Clipboard API (https/localhost) с откатом на execCommand —
+  // терминал может открываться по http с IP, где API недоступен.
+  async function copyTextToClipboard(text) {
+    const nav = typeof navigator !== 'undefined' ? navigator : null;
+    if (nav && nav.clipboard && typeof nav.clipboard.writeText === 'function') {
+      try {
+        await nav.clipboard.writeText(text);
+        return true;
+      } catch (e) { /* отказ/неудача — пробуем fallback ниже */ }
+    }
+    try {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      const ok = document.execCommand('copy');
+      document.body.removeChild(ta);
+      return ok;
+    } catch (e) {
+      return false;
+    }
+  }
+
+  let copyTimer = null;
+  // Клик по кнопке в строке: копируем короткое имя и гасим всплытие — строка
+  // вокруг кликабельна (открывает карточку), копирование не должно её звать.
+  // Всплытие гасит и закрытие дропдаунов «клик мимо», поэтому зовём его сами.
+  window.bondsCopyName = async function (secid, event) {
+    if (event && typeof event.stopPropagation === 'function') event.stopPropagation();
+    closeAllMenus();
+    const bond = state.bonds.find((b) => b.secid === secid);
+    const name = (bond && (bond.shortname || bond.name)) || secid;
+    const ok = await copyTextToClipboard(name);
+    if (!ok) {
+      window.showToast('Не удалось скопировать название — буфер обмена недоступен', 'error');
+      return;
+    }
+    window.showToast(`Скопировано: ${name}`, 'success', 2000);
+    // Кнопка на секунду показывает галочку — копирование произошло.
+    const btn = event && event.target && typeof event.target.closest === 'function'
+      ? event.target.closest('.bonds-copy-btn') : null;
+    if (btn) {
+      btn.classList.add('copied');
+      clearTimeout(copyTimer);
+      copyTimer = setTimeout(() => btn.classList.remove('copied'), 1200);
+    }
+  };
+
+  // --- Переход из других разделов (портфель -> карточка облигации) ----------
+
+  // Secid, который нужно открыть при следующем входе в раздел. Ставится
+  // «openBondsForSecid» из портфеля (js/portfolio.js), снимается после
+  // загрузки рынка: переход одноразовый, обычное открытие раздела из меню
+  // навигации остаётся с сохранённым состоянием. Паттерн — pendingTicker
+  // (js/reports.js).
+  let pendingSecid = '';
+
+  window.openBondsForSecid = function (secid) {
+    const s = String(secid || '').trim().toUpperCase();
+    if (!s) return;
+    pendingSecid = s;
+    if (typeof window.navigateTo === 'function') window.navigateTo('bonds');
+    else window.loadBondsPage();
+  };
+
+  // Открыть карточку запрошенной бумаги (вызывается после того, как рынок
+  // точно загружен — данные уже в state.bonds или не загрузились вовсе).
+  function openPendingSecid() {
+    const pending = pendingSecid;
+    pendingSecid = '';
+    if (!pending) return;
+    const bond = state.bonds.find((b) => b.secid === pending)
+      // Портфель хранит SECID, но подстрахуемся: совпадение по ISIN/имени.
+      || state.bonds.find((b) => b.isin === pending
+        || String(b.shortname || '').toUpperCase() === pending);
+    if (bond) openBondDetail(bond.secid);
+    else window.showToast(`Облигация ${pending} не найдена на рынке`, 'info');
+  }
+
   // --- Карточка облигации ---------------------------------------------------
 
   async function openBondDetail(secid) {
@@ -891,6 +1003,7 @@
     const name = byId('bond-detail-name');
     const badge = byId('bond-detail-badge');
     const sub = byId('bond-detail-sub');
+    const dohod = byId('bond-detail-dohod');
     if (name) name.textContent = bond.shortname || bond.secid;
     if (badge) {
       badge.className = `bonds-badge bonds-badge--${esc(bond.type || 'other')}`;
@@ -904,6 +1017,19 @@
       if (bond.isin) bits.push(`ISIN ${bond.isin}`);
       bits.push(bond.secid);
       sub.textContent = bits.join(' · ');
+    }
+    // Ссылка на анализ бумаги на dohod.ru — только по ISIN (заглавными,
+    // строчные отдают 404); без ISIN кнопка не показывается вовсе.
+    if (dohod) {
+      const isin = String(bond.isin || '').toUpperCase();
+      if (isin) {
+        dohod.href = `https://analytics.dohod.ru/bond/${encodeURIComponent(isin)}`;
+        dohod.title = `Анализ облигации на dohod.ru (${isin})`;
+        dohod.hidden = false;
+      } else {
+        dohod.removeAttribute('href');
+        dohod.hidden = true;
+      }
     }
     renderDetailSummary(bond);
   }
@@ -1178,8 +1304,15 @@
         destroyChart();
         const summary = byId('bond-detail-summary');
         const sections = byId('bond-detail-sections');
+        const dohod = byId('bond-detail-dohod');
         if (summary) summary.innerHTML = '';
         if (sections) sections.innerHTML = '';
+        // Внешнюю ссылку тоже гасим: переоткрытая карточка должна
+        // заполнить её заново из своей строки (fillDetailHead).
+        if (dohod) {
+          dohod.removeAttribute('href');
+          dohod.hidden = true;
+        }
       });
     }
   }
@@ -1189,13 +1322,16 @@
   window.loadBondsPage = function () {
     bindHandlers();
     if (!state.bonds.length && !state.loading) {
-      fetchBonds(false);
+      fetchBonds(false);  // pendingSecid откроется после загрузки (fetchBonds)
     } else if (isStale() && !state.loading) {
       // Тихое обновление: таблица остаётся на экране, метка «данные на …»
       // перепишется по ответу.
       fetchBonds(false);
     } else {
       renderAll();
+      // Рынок уже в памяти — карточку запрошенной бумаги открываем сразу.
+      // Пока загрузка в полёте, pending снимет её finally (по свежим данным).
+      if (!state.loading) openPendingSecid();
     }
   };
 

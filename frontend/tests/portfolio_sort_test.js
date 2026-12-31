@@ -268,6 +268,25 @@ assert(navCalls.includes('watchlist') && !chartCalls.length,
 assert(linkLogs.some(m => m.includes('SBER не найден в списках')),
   'только fav_-список: сообщение «не найден» в журнале');
 
+// --- 10) Кросс-ссылка: клик по облигации открывает раздел «Облигации» ---
+// В таблице облигация подписана именем ISS (pos.name), клик ведёт в
+// карточку бумаги раздела «Облигации» (js/bonds.js openBondsForSecid) —
+// по SECID без префикса источника
+const bondsCalls = [];
+sandbox.openBondsForSecid = (secid) => bondsCalls.push(secid);
+sandbox.renderPortfolio({ positions: [
+  { symbol: 'MOEX:SU26238RMFS4', name: 'ОФЗ 26238', quantity: 10, avg_price: 920,
+    current_price: 940, pnl: 200, pnl_pct: 21.7, weight_pct: 100 },
+] });
+const bondRow = rowHtmlBySymbol('MOEX:SU26238RMFS4');
+assert(bondRow.includes(`onclick="openPortfolioBondInBonds('MOEX:SU26238RMFS4')"`),
+  'облигация в строке: кликабельна (openPortfolioBondInBonds)');
+assert(bondRow.includes('>ОФЗ 26238<') && bondRow.includes('role="button"'),
+  'облигация в строке: подпись — имя ISS, ячейка как кнопка');
+sandbox.openPortfolioBondInBonds('MOEX:SU26238RMFS4');
+assert(bondsCalls.includes('SU26238RMFS4'),
+  'клик по облигации: переход в «Облигации» по базовому SECID (без MOEX:)');
+
 console.log();
 if (failures) {
   console.error(`❌ Провалено проверок: ${failures}`);

@@ -473,6 +473,21 @@ window.openPortfolioTickerInWatchlist = function(symbol) {
   if (typeof window.createChart === 'function') window.createChart(matched);
 };
 
+// Клик по облигации в таблице портфеля → карточка бумаги в разделе
+// «Облигации» (js/bonds.js openBondsForSecid — pendingSecid): график по
+// SECID не построить, поэтому не watchlist, а карточка с купонами,
+// амортизацией и офертами. Портфель хранит SECID как ввели («SU26238RMFS4»,
+// часто с префиксом 'MOEX:') — в раздел уходит базовое написание.
+window.openPortfolioBondInBonds = function(symbol) {
+  const base = window.portfolioBaseTicker(symbol);
+  if (!base) return;
+  if (typeof window.openBondsForSecid === 'function') {
+    window.openBondsForSecid(base);
+  } else {
+    log('Раздел «Облигации» недоступен', 'error');
+  }
+};
+
 // «Добавить в портфель» из контекстного меню watchlist (ui.js rowMenuItems):
 // переход в раздел и открытая форма с подставленным тикером (написание
 // watchlist с префиксом — оно и останется в портфеле; дубли написания
@@ -698,6 +713,30 @@ initPortfolioTableSort();
 initDecimalInputs();
 syncPortfolioKindButtons(); // активная пилюля фильтра соответствует значению по умолчанию
 
+// === ПОДПИСИ ПОЗИЦИЙ (таблица и диаграммы — один источник) ===
+// Бэкенд присылает короткое имя ISS только для облигаций (pos.name,
+// «Сибур Х1Р06»): их SECID «RU000A10B4X6» нечитаем, в таблице и на
+// диаграммах облигации подписаны именем. Признак «облигация» для позиций,
+// добавленных до имени в ответе — isBondTicker (тикер выбран из поиска
+// как облигация). Раньше диаграммы брали сырой тикер после ':' и для
+// облигаций показывали SECID — подписи расходились с таблицей позиций.
+
+function positionBaseTicker(pos) {
+  const parts = String(pos.symbol || '').split(':');
+  return parts.length > 1 ? parts[1] : pos.symbol;
+}
+
+function isBondPosition(pos) {
+  return !!pos.name
+    || (typeof window.isBondTicker === 'function'
+      && window.isBondTicker(positionBaseTicker(pos)));
+}
+
+function positionLabel(pos) {
+  const base = positionBaseTicker(pos);
+  return (isBondPosition(pos) && pos.name) ? pos.name : base;
+}
+
 // Отрисовка таблицы позиций
 function renderPortfolio(data) {
   const tbody = document.getElementById('portfolio-tbody');
@@ -723,22 +762,22 @@ function renderPortfolio(data) {
     const esc = (s) => window.escapeHtml(s);
 
     // === ЛОГИКА ДЛЯ ЛОГОТИПА (как в watchlist) ===
-    const parts = pos.symbol.split(':');
-    const baseTicker = parts.length > 1 ? parts[1] : pos.symbol; // Убираем "MOEX:"
+    const baseTicker = positionBaseTicker(pos); // Убираем "MOEX:"
 
     const logoInnerHtml = buildLogoHtml(pos.symbol, baseTicker, null);
     // ==============================================
 
-    // Облигации: бэкенд присылает короткое имя ISS только для них (pos.name,
-    // «Сибур Х1Р06») — SECID «RU000A10B4X6» нечитаем. Клик по имени в график
-    // для облигаций убран: графики и новости по их SECID всё равно не работают
-    // (isBondTicker — доп. признак для позиций, добавленных до имени в ответе).
-    const isBond = !!pos.name
-      || (typeof window.isBondTicker === 'function' && window.isBondTicker(baseTicker));
-    const tickerLabel = (isBond && pos.name) ? pos.name : baseTicker;
+    // Облигации: подпись — короткое имя ISS (positionLabel), клик по имени
+    // открывает карточку бумаги в разделе «Облигации» (openPortfolioBondInBonds):
+    // график по SECID не построить, а карточка даст купоны/оферты/погашение.
+    const isBond = isBondPosition(pos);
+    const tickerLabel = positionLabel(pos);
+    const bondCellTitle = `«${tickerLabel}» (${baseTicker}) — открыть в разделе «Облигации»`;
     const tickerCellHtml = isBond
-      ? `<div class="portfolio-ticker-cell is-static"
-             title="${esc(tickerLabel)} (${esc(baseTicker)}) — облигация">
+      ? `<div class="portfolio-ticker-cell" role="button" tabindex="0"
+             onclick="openPortfolioBondInBonds('${pos.symbol}')"
+             onkeydown="if(event.key==='Enter')openPortfolioBondInBonds('${pos.symbol}')"
+             title="${esc(bondCellTitle)}">
            <div class="ticker-logo-container">${logoInnerHtml}</div>
            <strong>${esc(tickerLabel)}</strong>
          </div>`
@@ -908,7 +947,9 @@ function renderPieChart(positions) {
     labels = Object.keys(sectorMap);
     values = Object.values(sectorMap);
     } else {
-        labels = positions.map(p => p.symbol.includes(':') ? p.symbol.split(':')[1] : p.symbol);
+        // Подписи — positionLabel: те же, что в таблице позиций (у облигаций
+        // имя ISS вместо SECID — см. блок «Подписи позиций» выше)
+        labels = positions.map(positionLabel);
         values = positions.map(p => (p.quantity || 0) * (p.current_price || 0));
       }
 
@@ -1005,8 +1046,9 @@ function renderBarChart(positions) {
     portfolioBarChart.destroy();
   }
 
-  // Убираем префикс биржи для подписей на оси X
-  const labels = positions.map(p => p.symbol.includes(':') ? p.symbol.split(':')[1] : p.symbol);
+  // Подписи — positionLabel (имя ISS у облигаций): ось X читается так же,
+  // как колонка «тикер» таблицы позиций
+  const labels = positions.map(positionLabel);
   const pnlValues = positions.map(p => p.pnl);
 
   // === ЭТА СТРОКА ОБЯЗАТЕЛЬНА: определяем цвета до их использования ===

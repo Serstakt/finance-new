@@ -1,9 +1,12 @@
 // Регрессионный тест раздела ОБЛИГАЦИИ (frontend/js/bonds.js). Прогоняет
 // РЕАЛЬНЫЙ модуль через node:vm с мини-DOM: загрузка рынка (стаб
 // fetchWithTimeout), сортировка по умолчанию по обороту, фильтр типа,
-// поиск с дебаунсом, сортировка кликом по заголовку (туда-обратно),
-// пустые значения внизу, экранирование HTML в названиях, карточка
-// облигации (шапка из строки таблицы + купонный график/оферты).
+// фильтр «Выплат в год» (числовой от–до по частоте из периода купона),
+// поиск с дебаунсом,
+// сортировка кликом по заголовку (туда-обратно), пустые значения внизу,
+// экранирование HTML в названиях, кнопка копирования названия, карточка
+// облигации (шапка из строки таблицы + купонный график/оферты), переход
+// из портфеля (openBondsForSecid -> pendingSecid).
 const fs = require('fs');
 const path = require('path');
 const vm = require('vm');
@@ -45,6 +48,11 @@ function makeEl(tag) {
     addEventListener(type, fn) { (this.listeners[type] = this.listeners[type] || []).push(fn); },
     appendChild(c) { this.kids.push(c); return c; },
     getContext: () => ({}),
+    // Атрибуты (bondsCopyName — readonly у textarea, dohod-ссылка — href)
+    attributes: {},
+    setAttribute(name, v) { this.attributes[String(name)] = String(v); },
+    getAttribute(name) { return (name in this.attributes) ? this.attributes[name] : null; },
+    removeAttribute(name) { delete this.attributes[name]; },
   };
   return el;
 }
@@ -69,6 +77,10 @@ const documentStub = {
   },
   createElement: (tag) => makeEl(tag),
   head: makeEl('head'),
+  // Fallback-путь копирования (execCommand) — в тестах не используется,
+  // но пусть окружение совпадает с браузером
+  body: makeEl('body'),
+  execCommand: () => true,
 };
 
 // ---------- Окружение ----------
@@ -78,7 +90,9 @@ const sandbox = {
   API_BASE: '',
   getComputedStyle: () => ({ getPropertyValue: () => '' }),
   localStorage: { getItem: () => null, setItem: () => {} },
-  showToast: () => {},
+  navigator: { clipboard: { writeText: async () => {} } },
+  // Тосты записываются: копирование и «бумага не найдена» сообщают через них
+  showToast: undefined,  // (заполняется ниже, вместе с реестром toasts)
   openModal: () => {},
   closeModal: () => {},
   // Chart.js стаб: конструктор запоминает конфиг, destroy — пустой
@@ -121,7 +135,7 @@ const BONDS = [
     couponType: 'fix', listLevel: 1, numTrades: 85, changePct: 0.1, yieldToOffer: null,
     rating: 'AAA', ratingAgency: 'АКРА', ratingScore: 21 },
   { secid: 'RU000TEST01', board: 'TQCB', type: 'corp', typeLabel: 'Корпоративные',
-    shortname: 'Тест <b>', name: 'ООО «Тест» <i>', isin: 'RU000TEST01',
+    shortname: 'Тест <b>', name: 'ООО «Тест» <i>', isin: null,
     price: null, ytm: null, couponPercent: null, couponValue: null,
     // погашение через ~11 месяцев — для формата «11 м» (< года)
     maturityDate: new Date(Date.now() + 330 * 864e5).toISOString().slice(0, 10),
@@ -155,6 +169,12 @@ const rowPos = (html, secid) => html.indexOf(`data-secid="${secid}"`);
 // строки таблицы (без модалки: карточка в тестах открывается позже)
 const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length || 0;
 
+// Реестр тостов: bondsCopyName («Скопировано: …» / ошибка буфера) и
+// openBondsForSecid («бумага не найдена») сообщают результат через тост
+const toasts = [];
+sandbox.showToast = (msg, type) => { toasts.push({ msg, type }); };
+const lastToast = () => toasts[toasts.length - 1] || {};
+
 (async function main() {
   // --- 1. Загрузка раздела: таблица, сортировка по обороту, мета ----------
   sandbox.window.loadBondsPage();
@@ -169,6 +189,8 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
     'пустой оборот — всегда внизу таблицы');
   assert(html.includes('&lt;b&gt;') && !html.includes('<b>'),
     'название с HTML-символами экранируется');
+  assert(html.includes('bonds-copy-btn') && html.includes('bondsCopyName'),
+    'название: кнопка копирования в ячейке «Облигация»');
   assert(html.includes('₽'),
     'валюта номинала RUB показывается как ₽ (маппинг UNIT_LABELS)');
   assert(html.includes('2041'), 'даты погашения в таблице');
@@ -185,8 +207,8 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
 
   // --- 2. Фильтры-дропдауны ------------------------------------------------
   const filtersHtml = byIdStub('bonds-filters').innerHTML;
-  assert((filtersHtml.match(/id="bonds-filter-btn-/g) || []).length === 13,
-    'фильтры: ряд из 13 дропдаунов построен');
+  assert((filtersHtml.match(/id="bonds-filter-btn-/g) || []).length === 14,
+    'фильтры: ряд из 14 дропдаунов построен');
   assert(filtersHtml.includes('bonds-menu-item') && filtersHtml.includes('bonds-menu-count'),
     'фильтры: меню с опциями и счётчиками');
   assert(filtersHtml.includes('Флоатер'), 'фильтр «Купон»: опции собираются из данных');
@@ -241,6 +263,37 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
   assert(bondsMain.innerHTML.includes('RU000A10DS74')
     && !bondsMain.innerHTML.includes('SU26238RMFS4'),
     'фильтр «Купон=флоатер»: только флоатерная бумага');
+  sandbox.window.bondsSetFilter('couponType', 'all');
+
+  // Выплат в год — числовой «от–до» по частоте из периода купона
+  // (182 дн. -> 2, 91 -> 4; без периода -> 0)
+  byIdStub('bonds-couponsYear-min').value = '3';
+  byIdStub('bonds-couponsYear-max').value = '4';
+  sandbox.window.bondsApplyRange('couponsYear');
+  assert(bondsMain.innerHTML.includes('RU000A10DS74')
+    && !bondsMain.innerHTML.includes('SU26238RMFS4')
+    && !bondsMain.innerHTML.includes('RU000A10DQA8'),
+    'фильтр «Выплат в год 3–4»: только квартальные купоны (91 дн.)');
+  assert(byIdStub('bonds-filter-value-couponsYear').textContent === '3–4',
+    'фильтр «Выплат в год»: подпись диапазона на кнопке без суффикса');
+  byIdStub('bonds-couponsYear-min').value = '2';
+  byIdStub('bonds-couponsYear-max').value = '';
+  sandbox.window.bondsApplyRange('couponsYear');
+  assert(document_rows() === 3
+    && bondsMain.innerHTML.includes('SU26238RMFS4')
+    && bondsMain.innerHTML.includes('RU000A10DQA8'),
+    'фильтр «Выплат в год от 2»: полугодовые и квартальные');
+  assert(byIdStub('bonds-filter-value-couponsYear').textContent === 'от 2',
+    'фильтр «Выплат в год»: подпись «от N»');
+  byIdStub('bonds-couponsYear-min').value = '0';
+  sandbox.window.bondsApplyRange('couponsYear');
+  assert(document_rows() === 4
+    && bondsMain.innerHTML.includes('RU000TEST01'),
+    'фильтр «Выплат в год от 0»: бумаги без купона включаются (частота 0)');
+  sandbox.window.bondsApplyRange('couponsYear', true);
+  assert(document_rows() === 4
+    && byIdStub('bonds-filter-value-couponsYear').textContent === 'Все',
+    'фильтр «Выплат в год»: сброс диапазона');
 
   // Ликвидность = есть сделки: бумага без торгов скрыта
   sandbox.window.bondsSetFilter('couponType', 'all');
@@ -452,11 +505,53 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
     'карточка: оферты со своим типом');
   assert(!String(sectionsEl.innerHTML).includes('Амортизация'),
     'карточка: пустая амортизация — секция не рисуется');
+  // Ссылка «Открыть на dohod.ru»: адрес по ISIN (заглавными), видна
+  const dohod = byIdStub('bond-detail-dohod');
+  assert(dohod.hidden === false && dohod.href === 'https://analytics.dohod.ru/bond/RU000A10DQA8',
+    'карточка: ссылка на dohod.ru построена из ISIN');
+  // Бумага без ISIN — ссылка скрыта (dohod.ru ищет только по ISIN)
+  await sandbox.window.openBondDetail('RU000TEST01');
+  assert(byIdStub('bond-detail-dohod').hidden === true,
+    'карточка: без ISIN ссылка на dohod.ru скрыта');
+  assert(String(byIdStub('bond-detail-name').textContent).includes('Тест'),
+    'карточка: бумага без ISIN открыта');
   // Ошибка bondization -> строка ошибки, не падение
   sandbox.fetchWithTimeout = async () => ({ ok: false, status: 502 });
   await sandbox.window.openBondDetail('RU000A10DQA8');
   assert(byIdStub('bond-detail-error').hidden === false,
     'карточка: сетевая ошибка видна в блоке ошибки');
+
+  // --- 6. Копирование названия (кнопка в ячейке «Облигация») ---------------
+  // stopPropagation: клик по кнопке не должен открыть карточку строки
+  let propagationStopped = false;
+  const copyEvent = {
+    stopPropagation: () => { propagationStopped = true; },
+    target: { closest: () => null },
+  };
+  await sandbox.window.bondsCopyName('SU26238RMFS4', copyEvent);
+  assert(propagationStopped, 'копирование: всплытие клика погашено (карточка не открывается)');
+  assert(String(lastToast().msg) === 'Скопировано: ОФЗ 26238' && lastToast().type === 'success',
+    'копирование: тост с коротким именем бумаги');
+  // Копия кривого secid (бумаги нет в кеше) — имя секидом, без падения
+  await sandbox.window.bondsCopyName('NOPE000NOPE', copyEvent);
+  assert(String(lastToast().msg) === 'Скопировано: NOPE000NOPE',
+    'копирование: неизвестный secid — копируется сам секид');
+
+  // --- 7. Переход из портфеля (openBondsForSecid -> pendingSecid) ----------
+  // navigateTo в песочнице нет — openBondsForSecid зовёт loadBondsPage сам:
+  // рынок свеж (не stale), карточка запрошенной бумаги открывается сразу
+  sandbox.window.openBondsForSecid('SU26238RMFS4');
+  assert(String(byIdStub('bond-detail-name').textContent).includes('ОФЗ 26238'),
+    'переход из портфеля: карточка SU26238RMFS4 открыта');
+  // Плюс запасной матчинг по ISIN: ОФЗ 26238 — secid SU26238RMFS4,
+  // isin RU000A0JX0LE (различаются — матч по secid не сработает)
+  sandbox.window.openBondsForSecid('RU000A0JX0LE');
+  assert(String(byIdStub('bond-detail-sub').textContent).includes('RU000A0JX0LE'),
+    'переход из портфеля: карточка по ISIN открыта');
+  // Неизвестная бумага — тост, раздел не падает
+  sandbox.window.openBondsForSecid('NOPE000NOPE');
+  assert(String(lastToast().msg).includes('NOPE000NOPE не найдена') && lastToast().type === 'info',
+    'переход из портфеля: неизвестная бумага — тост «не найдена»');
 
   process.exitCode = failures ? 1 : 0;
   console.log(failures ? `\nИТОГ: ${failures} провал(ов)` : '\nИТОГ: все проверки пройдены');
