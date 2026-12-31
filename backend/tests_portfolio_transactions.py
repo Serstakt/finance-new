@@ -23,7 +23,8 @@ from backend.database.database import get_session
 from backend.services import portfolio_service as svc
 from backend.services.portfolio_service import PortfolioTransaction, Position
 
-TEST_SYMBOLS = ["TESTTXN", "MOEX:TESTTXN", "BINANCE:TESTTXN"]
+TEST_SYMBOLS = ["TESTTXN", "MOEX:TESTTXN", "BINANCE:TESTTXN",
+                "TESTEDIT", "MOEX:TESTEDIT"]
 
 failures = 0
 
@@ -192,6 +193,76 @@ except LookupError:
 # 11. list_position_symbols отражает итог позиций.
 check("TESTTXN" in svc.list_position_symbols(),
       "позиция TESTTXN жива после удаления записи журнала")
+
+# 12. Правка записи журнала: поля меняются, позиция тикера догоняется
+#     реплеем его сделок (журнал — источник истины по истории).
+#     Чистый тикер TESTEDIT: его журнал состоит только из сделок п.12,
+#     и ожидания по позиции не смешиваются с нетто предыдущих секций.
+svc.add_transaction("TESTEDIT", "buy", 5, 100)
+edit_id = svc.list_transactions(symbol="TESTEDIT")[0]["id"]
+upd = svc.update_transaction(edit_id, side="buy", quantity=8, price=100,
+                             traded_at=datetime(2026, 5, 15, 10, 30))
+check(upd["quantity"] == 8 and upd["price"] == 100
+      and upd["traded_at"] == "2026-05-15T10:30:00",
+      "правка записи сохранена (количество/цена/дата, traded_at — isoformat)")
+with get_session() as db:
+    row = db.query(P).filter_by(symbol="TESTEDIT").first()
+    check(abs(row.quantity - 8) < 1e-9 and abs(row.avg_price - 100) < 1e-9,
+          "правка количества долила позицию: 8@100")
+
+# 12.1. Правка цены покупки меняет среднюю позиции (реплей): 8@110.
+svc.update_transaction(edit_id, price=110)
+with get_session() as db:
+    row = db.query(P).filter_by(symbol="TESTEDIT").first()
+    check(abs(row.quantity - 8) < 1e-9 and abs(row.avg_price - 110) < 1e-9,
+          "правка цены покупки: средняя позиции пересчитана (8@110)")
+
+# 12.2. Правка side переворачивает сделку: продажа 3@120 -> покупка 3@120,
+#       нетто 11, средняя (8*110 + 3*120)/11.
+svc.add_transaction("TESTEDIT", "sell", 3, 120)
+with get_session() as db:
+    row = db.query(P).filter_by(symbol="TESTEDIT").first()
+    check(abs(row.quantity - 5) < 1e-9 and abs(row.avg_price - 110) < 1e-9,
+          "продажа 3@120 уменьшила позицию: 5@110")
+sell_id = [t for t in svc.list_transactions(symbol="TESTEDIT")
+           if t["side"] == "sell"][0]["id"]
+upd = svc.update_transaction(sell_id, side="buy")
+check(upd["side"] == "buy" and upd["position_symbol"] == "TESTEDIT",
+      "правка side: продажа стала покупкой")
+with get_session() as db:
+    row = db.query(P).filter_by(symbol="TESTEDIT").first()
+    expected_avg = (8 * 110 + 3 * 120) / 11
+    check(abs(row.quantity - 11) < 1e-9
+          and abs(row.avg_price - expected_avg) < 1e-9,
+          f"после переворота позиции: 11@{round(expected_avg, 4)}")
+
+# 12.3. Правка в полный выход: продажа 11 — позиция удалена.
+upd = svc.update_transaction(sell_id, side="sell", quantity=11)
+check(upd["position_symbol"] is None,
+      "правка в полный выход: позиция закрыта (position_symbol None)")
+with get_session() as db:
+    check(db.query(P).filter_by(symbol="TESTEDIT").first() is None,
+          "правка в полный выход удалила позицию")
+
+# 12.4. Отклонения: несуществующая запись, ни одного поля, qty/price <= 0,
+#       некорректный side.
+for txn_id, kwargs, exc_type, msg in [
+    (999999, dict(side="buy"), LookupError, "правка несуществующей записи отклоняется"),
+    (edit_id, {}, ValueError, "правка без полей отклоняется"),
+    (edit_id, dict(quantity=0), ValueError, "правка количества 0 отклоняется"),
+    (edit_id, dict(price=-1), ValueError, "правка цены -1 отклоняется"),
+    (edit_id, dict(side="hold"), ValueError, "правка side 'hold' отклоняется"),
+]:
+    try:
+        svc.update_transaction(txn_id, **kwargs)
+        check(False, msg)
+    except exc_type:
+        check(True, msg)
+with get_session() as db:
+    row = (db.query(PortfolioTransaction)
+           .filter(PortfolioTransaction.id == edit_id).first())
+    check(row.quantity == 8 and row.price == 110 and row.side == "buy",
+          "отклонённые правки запись не изменили (8@110 buy)")
 
 # --- Уборка за собой --------------------------------------------------------
 with get_session() as db:

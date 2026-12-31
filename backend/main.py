@@ -881,6 +881,13 @@ async def delete_portfolio(portfolio_id: str):
 
 @app.get("/api/portfolio")
 async def get_portfolio(portfolio_id: str = Query(default=portfolio_service.DEFAULT_PORTFOLIO_ID)):
+    """Позиции с живыми ценами + сводка портфеля, включая «реальный итог»:
+
+    total_value/invested/pnl — открытые позиции как прежде; realized_pnl —
+    прибыль закрытых сделок (реплей журнала), total_income — полученные
+    дивиденды/купоны (portfolio_income), total_pnl_real/total_value_real —
+    полный результат и стоимость с учётом истории.
+    """
     return await portfolio_service.get_portfolio_with_pnl(portfolio_id)
 
 
@@ -963,6 +970,69 @@ async def delete_transaction_endpoint(txn_id: int):
         return portfolio_service.delete_transaction(txn_id)
     except LookupError:
         raise HTTPException(status_code=404, detail="Сделка не найдена")
+
+
+@app.put("/api/portfolio/transactions/{txn_id}")
+async def update_transaction_endpoint(txn_id: int,
+                                      payload: schemas.TransactionUpdate):
+    """Правит запись журнала сделок (side/quantity/price/traded_at,
+    каждое поле опционально) и пересчитывает позицию тикера.
+
+    Позиция базового тикера после правки = реплей всех его сделок
+    («Пересчитать по журналу», только один тикер): правка покупки меняет
+    среднюю позиции, продажа в ноль удаляет её. Символ не правится.
+    404 — записи нет; 400 — некорректные поля.
+    """
+    try:
+        return portfolio_service.update_transaction(
+            txn_id, payload.side, payload.quantity,
+            payload.price, payload.traded_at)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Сделка не найдена")
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.get("/api/portfolio/income")
+async def get_income_endpoint(
+        symbol: str | None = Query(default=None),
+        portfolio_id: str | None = Query(default=None)):
+    """Журнал выплат (дивиденды/купоны, portfolio_income), новые сверху.
+
+    ?symbol= — выплаты одного тикера (модалка «История сделок», вкладка
+    «Выплаты»); ?portfolio_id= ограничивает одним портфелем (лента
+    «История операций»); без параметров — все портфели, как у сделок.
+    """
+    return {"income": portfolio_service.list_income(
+        symbol=symbol, portfolio_id=portfolio_id)}
+
+
+@app.post("/api/portfolio/income")
+async def add_income_endpoint(payload: schemas.IncomeCreate):
+    """Записывает выплату (дивиденд/купон) в журнал выплат.
+
+    amount — вся сумма за количество бумаг на дату. Позиции не касается,
+    идёт в историю, ленту операций и «реальный итог» портфеля
+    (GET /api/portfolio: total_income, total_pnl_real, total_value_real).
+    400 — некорректный kind или сумма <= 0.
+    """
+    try:
+        return portfolio_service.add_income(
+            payload.symbol, payload.kind, payload.amount,
+            payload.paid_at, payload.note,
+            portfolio_id=payload.portfolio_id
+        )
+    except ValueError as ve:
+        raise HTTPException(status_code=400, detail=str(ve))
+
+
+@app.delete("/api/portfolio/income/{income_id}")
+async def delete_income_endpoint(income_id: int):
+    """Удаляет запись журнала выплат (позиции не пересчитываются)."""
+    try:
+        return portfolio_service.delete_income(income_id)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Выплата не найдена")
 
 
 @app.post("/api/portfolio/recalculate")

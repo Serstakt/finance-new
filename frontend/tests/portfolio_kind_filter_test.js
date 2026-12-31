@@ -78,8 +78,11 @@ const documentStub = {
   addEventListener() {},
   getElementById: (id) => {
     if (id === 'portfolio-tbody') return tbody;
-    // Карточки сводки (updatePortfolioSummary на тике loadPortfolio)
-    if (['total-value', 'total-invested', 'total-pnl', 'total-pnl-pct', 'total-positions'].includes(id)) {
+    // Карточки сводки (updatePortfolioSummary на тике loadPortfolio):
+    // выплаты и «реальный итог» — новые карточки наряду с прежними
+    if (['total-value', 'total-invested', 'total-pnl', 'total-pnl-pct',
+         'total-income', 'total-income-split', 'total-value-real',
+         'total-pnl-real', 'total-positions'].includes(id)) {
       stubEls[id] = stubEls[id] || makeEl('div');
       return stubEls[id];
     }

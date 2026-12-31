@@ -74,6 +74,39 @@ class PortfolioTransaction(Base):
     portfolio_id = Column(String, nullable=False, default=DEFAULT_PORTFOLIO_ID)
 
 
+class PortfolioIncome(Base):
+    """Полученная выплата по бумаге — дивиденд или купон.
+
+    Исторический факт, как и журнал сделок: только пополняется и удаляется
+    вручную (крестик в списках), при продаже/удалении позиции не трогается —
+    бумага может платить после полного выхода или выплачивать в портфеле,
+    где позиции уже нет. amount — ВСЯ сумма выплаты за то количество, которым
+    владел пользователь на дату записи (не «на одну бумагу»): сумма вводится
+    из брокерского отчёта, пересчёт на штуки ненадёжен (частичные покупки,
+    реинвесты). Символ нормализуется как у сделок (_strip_moex_prefix) —
+    суммы по тикеру собираются точным совпадением, консистентно с журналом
+    сделок, который переписывает написания под канонический символ.
+
+    kind не участвует в пересчёте позиций и метках на графике: это денежное
+    событие, а не позиционное. Итоги идут в «реальный итог» портфеля
+    (get_portfolio_with_pnl) и в ленту «История операций» раздела.
+    """
+    __tablename__ = 'portfolio_income'
+
+    id = Column(Integer, primary_key=True, autoincrement=True)
+    portfolio_id = Column(String, nullable=False, default=DEFAULT_PORTFOLIO_ID,
+                          index=True)
+    symbol = Column(String, nullable=False, index=True)
+    kind = Column(String, nullable=False)  # dividend | coupon
+    amount = Column(Float, nullable=False)
+    paid_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
+    note = Column(String, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+VALID_INCOME_KINDS = {"dividend", "coupon"}
+
+
 safe_create_all()
 
 
@@ -342,6 +375,37 @@ async def get_portfolio_with_pnl(portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> di
         positions = (db.query(Position)
                      .filter(Position.portfolio_id == portfolio_id)
                      .all())
+        # Реализованный P&L — реплеем журнала сделок портфеля (та же
+        # сортировка, что у пересчёта по журналу). Позиции и журнал обязаны
+        # соглашаться (правки документируются корректирующими сделками,
+        # пересчёт приводит их к нетто), поэтому реплей отражает и прибыль
+        # полностью закрытых бумаг, которой в таблице позиций уже нет
+        txns = (db.query(PortfolioTransaction)
+                .filter(PortfolioTransaction.portfolio_id == portfolio_id)
+                .order_by(PortfolioTransaction.traded_at,
+                          PortfolioTransaction.id)
+                .all())
+        # Выплаты по символам портфеля: сумма на символ + разбивка по kind
+        income_rows = (db.query(PortfolioIncome.symbol,
+                                PortfolioIncome.kind,
+                                func.sum(PortfolioIncome.amount))
+                       .filter(PortfolioIncome.portfolio_id == portfolio_id)
+                       .group_by(PortfolioIncome.symbol, PortfolioIncome.kind)
+                       .all())
+
+    income_by_symbol: dict[str, float] = {}
+    income_dividends = 0.0
+    income_coupons = 0.0
+    for symbol, kind, total in income_rows:
+        amount = float(total or 0.0)
+        income_by_symbol[symbol] = income_by_symbol.get(symbol, 0.0) + amount
+        if kind == "dividend":
+            income_dividends += amount
+        elif kind == "coupon":
+            income_coupons += amount
+    total_income = income_dividends + income_coupons
+    realized_pnl = sum(s["realized"]
+                       for s in _replay_transactions(txns).values())
 
     # Цены — максимум два батч-запроса (MOEX-снапшот + батч CoinGecko)
     # вместо последовательного запроса на каждую позицию
@@ -373,6 +437,9 @@ async def get_portfolio_with_pnl(portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> di
             "current_price": current_price,
             "pnl": round(pnl, 2),
             "pnl_pct": round(pnl_pct, 2),
+            # Выплаты, полученные по этой бумаге в этом портфеле (дивиденды
+            # + купоны): полный доход позиции = pnl + income
+            "income": round(income_by_symbol.get(clean_symbol, 0.0), 2),
             "sector": pos.sector,
             # Короткое имя («Сибур Х1Р06») — только у облигаций; у акций None,
             # фронтенд показывает читаемый тикер как прежде
@@ -381,6 +448,14 @@ async def get_portfolio_with_pnl(portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> di
 
     total_pnl = total_value - total_invested
     total_pnl_pct = (total_pnl / total_invested * 100) if total_invested > 0 else 0
+
+    # «Реальный итог»: нереализованный P&L открытых позиций + реализованный
+    # P&L закрытых сделок + полученные дивиденды/купоны. total_value_real —
+    # сколько стоит портфель с уже заработанным кэшем (стоимость бумаг +
+    # весь результат), знаменатель процента — вложено в открытые позиции
+    total_pnl_real = total_pnl + realized_pnl + total_income
+    total_pnl_real_pct = (total_pnl_real / total_invested * 100) if total_invested > 0 else 0
+    total_value_real = total_value + realized_pnl + total_income
 
     # Доля позиции в портфеле («% от портфеля») — от общей текущей стоимости
     for item in result:
@@ -392,7 +467,14 @@ async def get_portfolio_with_pnl(portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> di
         "total_value": round(total_value, 2),
         "total_invested": round(total_invested, 2),
         "total_pnl": round(total_pnl, 2),
-        "total_pnl_pct": round(total_pnl_pct, 2)
+        "total_pnl_pct": round(total_pnl_pct, 2),
+        "realized_pnl": round(realized_pnl, 2),
+        "total_income": round(total_income, 2),
+        "income_dividends": round(income_dividends, 2),
+        "income_coupons": round(income_coupons, 2),
+        "total_pnl_real": round(total_pnl_real, 2),
+        "total_pnl_real_pct": round(total_pnl_real_pct, 2),
+        "total_value_real": round(total_value_real, 2),
     }
 
 
@@ -742,6 +824,278 @@ def delete_transaction(txn_id: int) -> dict:
         return {"status": "ok", "id": txn_id, "symbol": symbol}
 
 
+def _sync_position_with_journal(db, portfolio_id: str, symbol: str) -> str | None:
+    """Догоняет позицию базового тикера его журналом сделок (реплей).
+
+    Правка записи журнала меняет нетто тикера — позиция пересчитывается
+    той же математикой, что у «Пересчитать по журналу»
+    (_replay_transactions), но только для затронутого тикера: нетто > 0 —
+    позиция обновляется (при отсутствии создаётся, сектор «Не указан»),
+    нетто <= 0 — удаляется (полный выход). Каноническое написание —
+    существующая позиция с наибольшим числом сделок в журнале; позиций
+    нет — самое частое написание в журнале (ничья — алфавит), как у
+    пересчёта. Возвращает канонический символ позиции (None — тикер
+    исчез из журнала и позиций).
+
+    «Позиции без журнала не трогаем» здесь не применяется: правится
+    сделка, значит тикер журналу известен, — реплей даст ровно то же,
+    что дал бы «Пересчитать по журналу» для этого тикера.
+    """
+    base = base_ticker(symbol)
+    txns = [
+        t for t in (db.query(PortfolioTransaction)
+                    .filter(PortfolioTransaction.portfolio_id == portfolio_id)
+                    .order_by(PortfolioTransaction.traded_at,
+                              PortfolioTransaction.id)
+                    .all())
+        if base_ticker(t.symbol) == base
+    ]
+    positions = [p for p in db.query(Position)
+                 .filter(Position.portfolio_id == portfolio_id).all()
+                 if base_ticker(p.symbol) == base]
+
+    counts: dict[str, int] = {}
+    for t in txns:
+        counts[t.symbol] = counts.get(t.symbol, 0) + 1
+    if positions:
+        canonical = sorted(positions,
+                           key=lambda p: (-counts.get(p.symbol, 0),
+                                          p.symbol))[0].symbol
+    elif txns:
+        canonical = sorted(counts.keys(),
+                           key=lambda s: (-counts[s], s))[0]
+    else:
+        return None
+
+    state = _replay_transactions(txns).get(base)
+    quantity = round(state["quantity"], 10) if state else 0.0
+    avg_price = round(state["avg_price"], 10) if state else 0.0
+
+    if quantity <= 1e-9:
+        # Полный выход по журналу: позиции тикера удаляются
+        for p in positions:
+            db.delete(p)
+        return None  # позиции больше нет
+
+    pos = next((p for p in positions if p.symbol == canonical), None)
+    if pos is None:
+        db.add(Position(portfolio_id=portfolio_id, symbol=canonical,
+                        quantity=quantity, avg_price=avg_price,
+                        sector=SECTOR_UNSPECIFIED))
+        return canonical
+    pos.quantity = quantity
+    # Покупок с валидной ценой нет (защитно: валидация сделки требует
+    # price > 0, но журнал мог быть наполнен напрямую) — среднюю позиции
+    # не трогаем, как в пересчёте по журналу
+    if avg_price > 0:
+        pos.avg_price = avg_price
+    return canonical
+
+
+def update_transaction(txn_id: int, side: str | None = None,
+                       quantity: float | None = None,
+                       price: float | None = None,
+                       traded_at: datetime | None = None) -> dict:
+    """Правит запись журнала сделок и догоняет позицию тикера журналом.
+
+    Поля опциональны (None = не менять): side (buy|sell), quantity, price,
+    traded_at. Символ НЕ правится: перенос истории между тикерами —
+    удалить запись и записать новую (правка символа вслепую разъехалась
+    бы с позициями обоих тикеров).
+
+    Позиция базового тикера после правки = реплей всех его сделок
+    (_sync_position_with_journal): та же семантика, что у синхронного
+    обновления в add_transaction и у «Пересчитать по журналу», поэтому
+    журнал и позиция продолжают соглашаться. Правка меняет нетто и порядок
+    реплея: перенос сделки задним числом до полной продажи меняет среднюю
+    всей позиции, продажа в ноль удаляет её.
+
+    Returns:
+        Обновлённая запись журнала (как _txn_to_dict) + position_symbol —
+        каноническое написание пересчитанной позиции (None — позиция
+        закрыта).
+
+    Raises:
+        LookupError: записи с таким id нет.
+        ValueError: не передано ни одного поля, некорректный side или
+            количество/цена <= 0.
+    """
+    if side is None and quantity is None and price is None and traded_at is None:
+        raise ValueError("Не указаны поля для изменения")
+    if side is not None:
+        side = (side or "").strip().lower()
+        if side not in VALID_SIDES:
+            raise ValueError("side должен быть 'buy' или 'sell'")
+    try:
+        quantity = float(quantity) if quantity is not None else None
+        price = float(price) if price is not None else None
+    except (TypeError, ValueError):
+        raise ValueError("Количество и цена должны быть числами")
+    if quantity is not None and quantity <= 0:
+        raise ValueError("Количество должно быть больше нуля")
+    if price is not None and price <= 0:
+        raise ValueError("Цена должна быть больше нуля")
+
+    with get_session() as db:
+        txn = db.get(PortfolioTransaction, txn_id)
+        if not txn:
+            raise LookupError("Сделка не найдена")
+        if side is not None:
+            txn.side = side
+        if quantity is not None:
+            txn.quantity = quantity
+        if price is not None:
+            txn.price = price
+        if traded_at is not None:
+            txn.traded_at = traded_at
+        db.flush()
+        canonical = _sync_position_with_journal(db, txn.portfolio_id, txn.symbol)
+        db.commit()
+        db.refresh(txn)
+        result = _txn_to_dict(txn)
+        result["position_symbol"] = canonical
+        return result
+
+
+# === ВЫПЛАТЫ: ДИВИДЕНДЫ И КУПОНЫ (журнал PortfolioIncome) ===
+
+def _income_to_dict(r: PortfolioIncome) -> dict:
+    return {
+        "id": r.id,
+        "symbol": r.symbol,
+        "kind": r.kind,
+        "amount": r.amount,
+        "paid_at": r.paid_at.isoformat() if r.paid_at else None,
+        "note": r.note,
+        "created_at": r.created_at.isoformat() if r.created_at else None,
+        "portfolio_id": r.portfolio_id,
+    }
+
+
+def add_income(symbol: str, kind: str, amount: float,
+               paid_at: datetime | None = None,
+               note: str | None = None,
+               portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
+    """Записывает выплату (дивиденд/купон) в журнал PortfolioIncome.
+
+    amount — сумма за ВСЁ количество бумаг на дату выплаты (вводится из
+    брокерского отчёта). Запись ни на что не влияет кроме истории, итогов
+    «реального итога» (get_portfolio_with_pnl) и ленты операций. Позиция
+    может отсутствовать — выплата по закрытой бумаге остаётся фактом истории.
+
+    Raises:
+        ValueError: некорректный kind или amount <= 0.
+    """
+    clean_symbol = _strip_moex_prefix(symbol)
+    kind = (kind or "").strip().lower()
+    if kind not in VALID_INCOME_KINDS:
+        raise ValueError("kind должен быть 'dividend' или 'coupon'")
+    try:
+        amount = float(amount)
+    except (TypeError, ValueError):
+        raise ValueError("Сумма выплаты должна быть числом")
+    if amount <= 0:
+        raise ValueError("Сумма выплаты должна быть больше нуля")
+    if paid_at is None:
+        paid_at = datetime.utcnow()
+    note = (str(note).strip() or None) if note else None
+
+    with get_session() as db:
+        row = PortfolioIncome(portfolio_id=portfolio_id, symbol=clean_symbol,
+                              kind=kind, amount=amount, paid_at=paid_at,
+                              note=note)
+        db.add(row)
+        db.commit()
+        db.refresh(row)
+        return _income_to_dict(row)
+
+
+def list_income(symbol: str | None = None,
+                limit: int = 500,
+                portfolio_id: str | None = None) -> list[dict]:
+    """Журнал выплат, новые сверху; опционально по тикеру и портфелю.
+
+    portfolio_id=None — все портфели (как list_transactions): лента
+    «История операций» фильтрует по активному портфелю на бэкенде,
+    глобальные сборки (если появятся) — без фильтра.
+    """
+    with get_session() as db:
+        q = db.query(PortfolioIncome)
+        if symbol:
+            q = q.filter(PortfolioIncome.symbol == _strip_moex_prefix(symbol))
+        if portfolio_id:
+            q = q.filter(PortfolioIncome.portfolio_id == portfolio_id)
+        rows = (
+            q.order_by(PortfolioIncome.paid_at.desc(),
+                       PortfolioIncome.id.desc())
+            .limit(limit)
+            .all()
+        )
+        return [_income_to_dict(r) for r in rows]
+
+
+def delete_income(income_id: int) -> dict:
+    """Удаляет запись журнала выплат. Позиции не пересчитываются: выплаты
+    на позиции не влияют (см. PortfolioIncome).
+
+    Raises:
+        LookupError: записи с таким id нет.
+    """
+    with get_session() as db:
+        row = db.get(PortfolioIncome, income_id)
+        if not row:
+            raise LookupError("Выплата не найдена")
+        symbol, kind = row.symbol, row.kind
+        db.delete(row)
+        db.commit()
+        return {"status": "ok", "id": income_id, "symbol": symbol, "kind": kind}
+
+
+def _replay_transactions(txns) -> dict[str, dict]:
+    """Переигрывает сделки по базовому тикеру (base_ticker), считая заодно
+    реализованный P&L.
+
+    Возвращает {base: {"quantity", "avg_price", "realized"}}. Семантика та
+    же, что у синхронного обновления позиции в add_transaction: покупка
+    доливает по средневзвешенной, продажа уменьшает количество со средней
+    без изменений; ноль в моменте закрывает позицию — следующие покупки
+    начинают её заново со своей ценой (средняя до закрытия не наследуется).
+
+    Реализованный P&L накапливается по ПОКРЫТОЙ части продажи:
+    realized += (price − avg) × min(held, sold). Продажа сверх покрытых
+    покупками прибылью не считается: цену входа этих бумаг журнал не знает
+    (легаси-позиция без сделок, синтетическая продажа remove_position) —
+    зачёт всей выручки в прибыль завысил бы результат. Для полностью
+    покрытой продажи это ровно (price − avg) × qty, как у брокеров.
+
+    Используется дважды: пересчётом позиций по журналу
+    (recalculate_positions_from_journal —quantity/avg_price) и расчётом
+    «реального итога» (get_portfolio_with_pnl — realized).
+    """
+    replay: dict[str, dict] = {}
+    for t in txns:
+        base = base_ticker(t.symbol)
+        state = replay.setdefault(base, {"quantity": 0.0, "avg_price": 0.0,
+                                         "realized": 0.0})
+        qty, avg = state["quantity"], state["avg_price"]
+        if t.side == "buy":
+            total = qty + t.quantity
+            if t.price > 0:  # защитно: валидация сделки требует price > 0
+                avg = (qty * avg + t.quantity * t.price) / total
+            state["quantity"], state["avg_price"] = total, avg
+        elif t.side == "sell":
+            covered = min(qty, t.quantity)
+            if covered > 0:
+                state["realized"] += (t.price - avg) * covered
+            qty -= t.quantity
+            if qty <= 1e-9:
+                # Полный выход в моменте: средняя обнуляется, следующие
+                # покупки начинают позицию с чистого листа
+                qty, avg = 0.0, 0.0
+            state["quantity"], state["avg_price"] = qty, avg
+    return replay
+
+
 def recalculate_positions_from_journal(
         portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
     """Пересобирает позиции из журнала сделок (кнопка «Пересчитать по журналу»).
@@ -855,8 +1209,9 @@ def recalculate_positions_from_journal(
                         symbol=canonical, side="buy",
                         quantity=variant.quantity, price=variant.avg_price))
 
-        # Переигрывание сделок по базовому тикеру: {base: (quantity, avg_price)}.
-        # Перечитываем журнал: в него могли добавиться синтетические покупки
+        # Переигрывание сделок по базовому тикеру — {base: {quantity,
+        # avg_price, realized}} (см. _replay_transactions). Перечитываем
+        # журнал: в него могли добавиться синтетические покупки
         # склейки — они тоже должны попасть в стакан (фильтр по портфелю
         # обязателен и здесь: без него в реплей попали бы сделки чужих
         # портфелей, для которых нет канонического написания)
@@ -866,27 +1221,12 @@ def recalculate_positions_from_journal(
                 .order_by(PortfolioTransaction.traded_at,
                           PortfolioTransaction.id)
                 .all())
-        replay: dict[str, tuple[float, float]] = {}
-        for t in txns:
-            base = base_ticker(t.symbol)
-            qty, avg = replay.get(base, (0.0, 0.0))
-            if t.side == "buy":
-                total = qty + t.quantity
-                if t.price > 0:  # защитно: валидация сделки требует price > 0
-                    avg = (qty * avg + t.quantity * t.price) / total
-                replay[base] = (total, avg)
-            elif t.side == "sell":
-                qty -= t.quantity
-                if qty <= 1e-9:
-                    # Полный выход в моменте: средняя обнуляется, следующие
-                    # покупки начинают позицию с чистого листа
-                    qty, avg = 0.0, 0.0
-                replay[base] = (qty, avg)
+        replay = _replay_transactions(txns)
 
         for base in sorted(replay):
             canonical = canonical_by_base[base]
-            quantity = round(replay[base][0], 10)
-            avg_price = round(replay[base][1], 10)
+            quantity = round(replay[base]["quantity"], 10)
+            avg_price = round(replay[base]["avg_price"], 10)
             position = positions.get(canonical)
             fold_syms = [s for s in position_variants.get(base, [])
                          if s != canonical and s in positions]
@@ -1095,17 +1435,23 @@ def delete_portfolio(portfolio_id: str) -> dict:
         if total <= 1:
             raise ValueError("Нельзя удалить последний портфель")
         # Каскад вручную: SQLite FK не enforced (см. Portfolio), как у
-        # delete_list в watchlist_service
+        # delete_list в watchlist_service. Выплаты — тоже исторические
+        # записи портфеля, уйдут вместе с ним (позиции и сделки удалятся,
+        # но их суммы нигде больше не нужны)
         n_positions = (db.query(Position)
                        .filter(Position.portfolio_id == portfolio_id)
                        .delete(synchronize_session=False))
         n_txns = (db.query(PortfolioTransaction)
                   .filter(PortfolioTransaction.portfolio_id == portfolio_id)
                   .delete(synchronize_session=False))
+        n_income = (db.query(PortfolioIncome)
+                    .filter(PortfolioIncome.portfolio_id == portfolio_id)
+                    .delete(synchronize_session=False))
         db.delete(row)
         db.commit()
         return {"status": "ok", "portfolio_id": portfolio_id,
-                "deleted_positions": n_positions, "deleted_transactions": n_txns}
+                "deleted_positions": n_positions, "deleted_transactions": n_txns,
+                "deleted_income": n_income}
 
 
 def set_portfolios_order(order_ids: list[str]) -> dict:

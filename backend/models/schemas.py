@@ -71,6 +71,36 @@ class TransactionCreate(BaseModel):
     portfolio_id: str = "default"
 
 
+class TransactionUpdate(BaseModel):
+    """Правка записи журнала сделок (PUT /api/portfolio/transactions/{id}).
+
+    Каждое поле опционально (None = не менять). Символ не правится —
+    перенос истории между тикерами делается удалением записи и новой
+    записью. Позиция тикера после правки пересчитывается реплеем его
+    сделок на бэкенде (журнал — источник истины по истории).
+    """
+    side: Optional[str] = None   # buy | sell
+    quantity: Optional[float] = None
+    price: Optional[float] = None
+    traded_at: Optional[datetime] = None
+
+
+class IncomeCreate(BaseModel):
+    """Полученная выплата — дивиденд/купон (POST /api/portfolio/income).
+
+    amount — вся сумма выплаты за количество бумаг на дату (вводится из
+    брокерского отчёта). Запись идёт в историю и «реальный итог» портфеля,
+    позиции не касается. paid_at — дата выплаты от формы ('YYYY-MM-DD');
+    не передана — считается «сейчас».
+    """
+    symbol: str
+    kind: str                    # dividend | coupon
+    amount: float
+    paid_at: Optional[datetime] = None
+    note: Optional[str] = None
+    portfolio_id: str = "default"
+
+
 class PortfolioCreate(BaseModel):
     """Создание портфеля (POST /api/portfolios) — upsert названия, как у watchlist.
 

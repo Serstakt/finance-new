@@ -262,6 +262,7 @@ window.switchPortfolio = function(id) {
   portfolioKindFilter = 'all';
   syncPortfolioKindButtons();
   loadPortfolio();
+  loadOpsHistory();  // лента «История операций» — журнал активного портфеля
 };
 
 window.createPortfolio = async function() {
@@ -317,7 +318,7 @@ window.deletePortfolio = async function() {
   // confirm вместо модалки — тот же уровень, что удаление позиции/списка
   if (!confirm(
       `Удалить портфель «${active.name}»?\n\n`
-      + `Позиции (${n} шт) и журнал сделок портфеля будут удалены вместе с ним.\n`
+      + `Позиции (${n} шт), журнал сделок и журнал выплат портфеля будут удалены вместе с ним.\n`
       + `Действие необратимо.`)) {
     return;
   }
@@ -855,6 +856,28 @@ function updatePortfolioSummary(data) {
 
   pnlPctEl.textContent = `${pnlSign}${formatPctRu(data.total_pnl_pct)}%`;
   pnlPctEl.className = `sub-value ${pnlClass}`;
+
+  // Выплаты («Дивиденды и купоны»): сумма + разбивка. Поля новые —
+  // бэкенд без них (старый кеш страницы) даёт undefined, показываем «—»
+  const income = data.total_income || 0;
+  const divs = data.income_dividends || 0;
+  const cups = data.income_coupons || 0;
+  document.getElementById('total-income').textContent = `${formatPriceAuto(income)} ₽`;
+  document.getElementById('total-income-split').textContent =
+    (divs || cups) ? `дивиденды ${formatPriceAuto(divs)} · купоны ${formatPriceAuto(cups)}` : '—';
+
+  // «Реальный итог»: стоимость бумаг + весь заработанный кэш (реализованный
+  // P&L закрытых сделок + дивиденды/купоны). Подпись — полный результат
+  // портфеля в рублях и процентах, раскраска по знаку (ноль нейтрален)
+  document.getElementById('total-value-real').textContent =
+    `${formatPriceAuto(data.total_value_real != null ? data.total_value_real : data.total_value)} ₽`;
+  const realPnl = data.total_pnl_real || 0;
+  const realSign = pnlSignOf(realPnl);
+  const realPct = data.total_pnl_real_pct || 0;
+  const realPnlEl = document.getElementById('total-pnl-real');
+  realPnlEl.textContent =
+    `результат ${realSign}${formatPriceAuto(realPnl)} ₽ (${realSign}${formatPctRu(realPct)}%)`;
+  realPnlEl.className = `sub-value ${pnlClassOf(realPnl)}`;
 
   document.getElementById('total-positions').textContent = data.positions.length;
 }
@@ -1434,6 +1457,7 @@ window.recalculateFromJournal = async function() {
     const merged = Array.isArray(data.merged) ? data.merged : [];
     await loadPortfolio();
     window.loadPortfolioSymbols(true); // состав позиций мог смениться — кеш бейджа «в портфеле»
+    loadOpsHistory(); // журнал переписан под канонические написания — лента устарела
     const changed = updated.length + created.length + deleted.length + merged.length;
     if (changed === 0) {
       log('Пересчёт по журналу: позиции уже соответствуют сделкам', 'success');
@@ -1508,6 +1532,9 @@ if (typeof window.onNavigateTo === 'function') {
     // Таблица позиций не зависит от Chart.js: рисуем сразу, как придут
     // данные с бэкенда
     loadPortfolio();
+    // Лента «История операций» (сделки + выплаты): один раз при входе,
+    // дальше перечитывают её же изменения (saveDeal/saveIncome/delete*)
+    loadOpsHistory();
     // Диаграммы — дозагрузка Chart.js в фоне: библиотека дошла —
     // дорисовываем поверх готовой таблицы; не дошла — таблица, сводка
     // и CRUD-кнопки всё равно работают
@@ -1529,6 +1556,10 @@ if (typeof window.onNavigateTo === 'function') {
 
 let dealsModalSymbol = null;
 let dealsModalWired = false;
+// Строки журнала вкладки «Сделки» — источник для предзаполнения модалки
+// правки сделки (openTxnEditModal), которую можно открыть и из ленты
+// «История операций», где этот тикер может отсутствовать в opsFeed
+let dealsCache = [];
 
 // Локальная дата «YYYY-MM-DD» (дефолт поля даты): toISOString даёт UTC
 // и к вечеру уводит дату на день вперёд
@@ -1549,13 +1580,56 @@ function setDealSide(side) {
   }
 }
 
+// Вкладка модалки: «Сделки» (форма сделки + журнал) или «Выплаты»
+// (форма выплаты + журнал дивидендов/купонов). Переключает обе формы
+// сразу — шапка, строка позиции и переключатель общие
+function setDealsTab(tab) {
+  const wantIncome = tab === 'income';
+  const seg = document.getElementById('deals-tab-seg');
+  if (seg) {
+    seg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-tab') === (wantIncome ? 'income' : 'trades'));
+    });
+  }
+  const dealsForm = document.getElementById('deals-form');
+  const incomeForm = document.getElementById('income-form');
+  if (dealsForm) dealsForm.hidden = wantIncome;
+  if (incomeForm) incomeForm.hidden = !wantIncome;
+}
+
+// Тип выплаты (сегмент Дивиденд/Купон вкладки «Выплаты») — зеркало setDealSide
+function setIncomeKind(kind) {
+  const input = document.getElementById('income-kind');
+  if (input) input.value = kind === 'coupon' ? 'coupon' : 'dividend';
+  const seg = document.getElementById('income-kind-seg');
+  if (seg) {
+    seg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-kind') === input.value);
+    });
+  }
+}
+
 function wireDealsModalControls() {
   if (dealsModalWired) return;
   dealsModalWired = true;
-  const seg = document.getElementById('deal-side-seg');
-  if (seg) {
-    seg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+  // Вкладки «Сделки / Выплаты»
+  const tabSeg = document.getElementById('deals-tab-seg');
+  if (tabSeg) {
+    tabSeg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => setDealsTab(btn.getAttribute('data-tab')));
+    });
+  }
+  const sideSeg = document.getElementById('deal-side-seg');
+  if (sideSeg) {
+    sideSeg.querySelectorAll('.alert-seg-btn').forEach(btn => {
       btn.addEventListener('click', () => setDealSide(btn.getAttribute('data-side')));
+    });
+  }
+  // Сегмент Дивиденд/Купон вкладки «Выплаты»
+  const kindSeg = document.getElementById('income-kind-seg');
+  if (kindSeg) {
+    kindSeg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => setIncomeKind(btn.getAttribute('data-kind')));
     });
   }
   // P8: Enter в полях формы теперь сабмитит <form> (#deals-form → saveDeal) —
@@ -1576,6 +1650,15 @@ function wireDealsModalControls() {
       saveDeal();
     });
   }
+  // Тот же паттерн для формы выплаты вкладки «Выплаты»
+  const incomeForm = document.getElementById('income-form');
+  if (incomeForm && !incomeForm.dataset.submitWired) {
+    incomeForm.dataset.submitWired = '1';
+    incomeForm.addEventListener('submit', (e) => {
+      e.preventDefault();
+      saveIncome();
+    });
+  }
 }
 
 function showDealsError(msg) {
@@ -1588,11 +1671,23 @@ function hideDealsError() {
   if (el) el.style.display = 'none';
 }
 
+function showIncomeError(msg) {
+  const el = document.getElementById('income-error');
+  if (el) { el.textContent = msg; el.style.display = ''; }
+}
+
+function hideIncomeError() {
+  const el = document.getElementById('income-error');
+  if (el) el.style.display = 'none';
+}
+
 window.openDealsModal = async function(symbol) {
   dealsModalSymbol = symbol;
   const nameEl = document.getElementById('deals-symbol-name');
   if (nameEl) nameEl.textContent = symbol;
   hideDealsError();
+  hideIncomeError();
+  setDealsTab('trades'); // модалка всегда открывается на журнале сделок
   setDealSide('buy');
   const qty = document.getElementById('deal-quantity');
   if (qty) qty.value = '';
@@ -1600,10 +1695,19 @@ window.openDealsModal = async function(symbol) {
   if (price) price.value = '';
   const date = document.getElementById('deal-date');
   if (date) date.value = localTodayStr();
+  // Поля вкладки «Выплаты» — к значениям по умолчанию
+  setIncomeKind('dividend');
+  const amount = document.getElementById('income-amount');
+  if (amount) amount.value = '';
+  const incomeDate = document.getElementById('income-date');
+  if (incomeDate) incomeDate.value = localTodayStr();
+  const note = document.getElementById('income-note');
+  if (note) note.value = '';
   wireDealsModalControls();
   const modal = document.getElementById('deals-modal');
   if (modal) openModal(modal); // P7: showModal() — focus trap/Esc из коробки
   await loadDealsList();
+  await loadIncomeList();
 };
 
 window.closeDealsModal = function() {
@@ -1617,12 +1721,15 @@ async function loadDealsList() {
   const listEl = document.getElementById('deals-list');
   const lineEl = document.getElementById('deals-position-line');
   if (!listEl || !dealsModalSymbol) return;
-  // Шапка с текущей позицией — из последнего снимка портфеля
+  // Шапка с текущей позицией — из последнего снимка портфеля. Выплаты
+  // тикера (pos.income, сумма дивидендов и купонов портфеля) показываем
+  // рядом: полный доход бумаги = P&L + выплаты
   const pos = ((window.lastPortfolioData || {}).positions || [])
     .find(p => p.symbol === dealsModalSymbol);
   if (lineEl) {
     lineEl.innerHTML = pos
       ? `Позиция: <b>${formatQuantityRu(pos.quantity)} шт</b> · средняя <b>${formatPriceAuto(pos.avg_price)} ₽</b>`
+        + (pos.income ? ` · выплаты <b>${formatPriceAuto(pos.income)} ₽</b>` : '')
       : 'Позиции нет — покупка её создаст';
   }
   try {
@@ -1632,6 +1739,9 @@ async function loadDealsList() {
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     const data = await res.json();
     const txns = Array.isArray(data.transactions) ? data.transactions : [];
+    // Кеш для предзаполнения правки (openTxnEditModal): у ленты операций
+    // свои записи (opsFeed), у журнала модалки — этот кеш
+    dealsCache = txns;
     if (!txns.length) {
       listEl.innerHTML = '<div class="deals-empty">Сделок пока нет — запишите первую выше.</div>';
       return;
@@ -1645,6 +1755,7 @@ async function loadDealsList() {
         <span class="deals-date">${day}</span>
         <span class="deals-qty">${formatQuantityRu(t.quantity)}шт по ${formatPriceAuto(t.price)} ₽</span>
         <span class="deals-sum">${formatPriceAuto(t.quantity * t.price)} ₽</span>
+        <button type="button" class="deals-edit" onclick="openTxnEditModal(${t.id})" title="Редактировать сделку (количество, цена, дата, направление)">&#9998;</button>
         <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
       </div>`;
     }).join('');
@@ -1678,9 +1789,11 @@ window.saveDeal = async function() {
     }
     // Позиция изменилась: сначала перечитываем портфель (снимок для шапки
     // «Позиция: …» в модалке), затем журнал; кеш символов (бейдж «в
-    // портфеле») и метки сделок на графике инвалидируем
+    // портфеле») и метки сделок на графике инвалидируем. Лента «История
+    // операций» включает сделки — перечитываем и её
     await loadPortfolio();
     await loadDealsList();
+    loadOpsHistory();
     window.loadPortfolioSymbols(true);
     if (typeof window.wlChartInvalidateTrades === 'function') window.wlChartInvalidateTrades();
     log(`Сделка записана: ${side === 'buy' ? 'покупка' : 'продажа'} ${quantity} @ ${price} (${dealsModalSymbol})`, 'success');
@@ -1691,7 +1804,9 @@ window.saveDeal = async function() {
 
 // Удаляет запись журнала сделок (крестик в строке истории). Позиция
 // не пересчитывается — журнал служит историей для модалки и меток на
-// графике; метка удалённой сделки убирается с графика инвалидацией
+// графике; метка удалённой сделки убирается с графика инвалидацией.
+// Сводку («реальный итог» считает реализованный P&L из того же журнала)
+// и ленту операций перечитываем: удалённая сделка могла быть закрытой
 window.deleteDeal = async function(txnId) {
   if (!confirm('Удалить запись из журнала сделок? Позиция не изменится.')) return;
   try {
@@ -1703,9 +1818,437 @@ window.deleteDeal = async function(txnId) {
       throw new Error(err.detail || `HTTP ${res.status}`);
     }
     await loadDealsList();
+    await loadPortfolio();
+    loadOpsHistory();
     if (typeof window.wlChartInvalidateTrades === 'function') window.wlChartInvalidateTrades();
     log('Запись журнала сделок удалена', 'success');
   } catch (e) {
     showDealsError('Не удалось удалить запись: ' + e.message);
+  }
+};
+
+// === ВЫПЛАТЫ (вкладка «Выплаты» модалки): дивиденды и купоны ===
+// Журнал portfolio_income — исторические факты: позицию не двигают,
+// идут в «реальный итог» портфеля (сводка) и ленту «История операций».
+// amount — вся сумма за количество бумаг на дату, вводится из
+// брокерского отчёта.
+
+async function loadIncomeList() {
+  const listEl = document.getElementById('income-list');
+  if (!listEl || !dealsModalSymbol) return;
+  try {
+    const res = await window.fetchWithTimeout(
+      `${API_BASE}/api/portfolio/income?${portfolioQuery(`symbol=${encodeURIComponent(dealsModalSymbol)}`)}`,
+      {}, 15000);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    const rows = Array.isArray(data.income) ? data.income : [];
+    if (!rows.length) {
+      listEl.innerHTML = '<div class="deals-empty">Выплат пока нет — запишите первую выше.</div>';
+      return;
+    }
+    const esc = (s) => window.escapeHtml(s);
+    listEl.innerHTML = rows.map(r => {
+      const cls = r.kind === 'coupon' ? 'coupon' : 'dividend';
+      const label = r.kind === 'coupon' ? 'Купон' : 'Дивиденд';
+      const day = (r.paid_at || '').slice(0, 10).split('-').reverse().join('.');
+      // Комментарий — в строку, если есть; полностью — в title
+      const noteHtml = r.note ? `<span class="ops-note">${esc(r.note)}</span>` : '<span class="deals-qty"></span>';
+      const rowTitle = r.note ? ` title="${esc(r.note)}"` : '';
+      return `<div class="deals-row"${rowTitle}>
+        <span class="deal-pill deal-pill--${cls}">${label}</span>
+        <span class="deals-date">${day}</span>
+        ${noteHtml}
+        <span class="deals-sum">${formatPriceAuto(r.amount)} ₽</span>
+        <button type="button" class="deals-del" onclick="deleteIncome(${r.id})" title="Удалить запись о выплате">&#10005;</button>
+      </div>`;
+    }).join('');
+  } catch (e) {
+    console.error('Ошибка загрузки выплат:', e);
+    listEl.innerHTML = '<div class="deals-empty">Не удалось загрузить выплаты</div>';
+  }
+}
+
+window.saveIncome = async function() {
+  if (!dealsModalSymbol) return;
+  const kind = (document.getElementById('income-kind') || {}).value === 'coupon' ? 'coupon' : 'dividend';
+  const amount = parseDecimalField(document.getElementById('income-amount').value);
+  const dateStr = document.getElementById('income-date').value;
+  const note = ((document.getElementById('income-note') || {}).value || '').trim();
+
+  if (isNaN(amount) || amount <= 0) return showIncomeError('Введите сумму выплаты — положительное число.');
+  if (!dateStr) return showIncomeError('Укажите дату выплаты.');
+  hideIncomeError();
+
+  try {
+    const res = await window.fetchWithTimeout(API_BASE + '/api/portfolio/income', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ symbol: dealsModalSymbol, kind, amount, paid_at: dateStr, note, portfolio_id: window.activePortfolioId })
+    }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    // Выплата меняет «реальный итог» (сводку), шапку модалки («выплаты
+    // …») и ленту операций — перечитываем всё, кроме позиций (их состав
+    // и количество не меняются, кеш бейджа не нужен)
+    await loadPortfolio();
+    await loadIncomeList();
+    loadOpsHistory();
+    log(`Выплата записана: ${kind === 'coupon' ? 'купон' : 'дивиденд'} ${formatPriceAuto(amount)} ₽ (${dealsModalSymbol})`, 'success');
+  } catch (e) {
+    showIncomeError('Не удалось записать выплату: ' + e.message);
+  }
+};
+
+// Удаляет запись журнала выплат — общая для вкладки «Выплаты» модалки
+// (крестик в её списке) и ленты «История операций». Сводку и ленту
+// перечитываем: выплата входит в «реальный итог»
+window.deleteIncome = async function(incomeId) {
+  if (!confirm('Удалить запись о выплате?')) return;
+  try {
+    const res = await window.fetchWithTimeout(`${API_BASE}/api/portfolio/income/${incomeId}`, {
+      method: 'DELETE'
+    }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    await loadPortfolio();
+    await loadIncomeList();
+    loadOpsHistory();
+    log('Запись о выплате удалена', 'success');
+  } catch (e) {
+    console.error('Ошибка удаления выплаты:', e);
+    // Модалка может быть закрыта (удаление из ленты раздела) — дублируем
+    // в общий лог, inline-ошибка вкладки видна только в модалке
+    log('Не удалось удалить выплату: ' + e.message, 'error');
+    showIncomeError('Не удалось удалить выплату: ' + e.message);
+  }
+};
+
+// === ИСТОРИЯ ОПЕРАЦИЙ (панель раздела: все сделки + выплаты) ===
+// Единая лента двух журналов активного портфеля — сделок
+// (portfolio_transactions) и выплат (portfolio_income). Панель решает
+// главную проблему таблицы позиций: полностью закрытый тикер исчезает
+// из таблицы, и его история была недоступна — здесь он виден, клик по
+// тикеру открывает модалку «История сделок». Лента грузится при входе
+// в раздел и перечитывается после изменений журналов (saveDeal/
+// saveIncome/deleteDeal/deleteIncome/пересчёт), авт refresh её не трогает —
+// котировки на историю не влияют.
+// Написания строк повторяют журнал сделок модалки (.deals-row): те же
+// классы, у выплат — свои pills и заметка вместо «Nшт по X ₽».
+
+let opsFeed = [];           // [{type: 'trade'|'income', entry: {…}}]
+let opsFilterType = 'all';  // 'all' | 'trade' | 'income'
+let opsLoaded = false;
+
+// Сортировка ленты: поле + направление в одном значении <select>
+// (#ops-sort-select). По умолчанию — новые сверху; «сначала старые» —
+// чтобы сверять выплаты с брокерским отчётом хронологически. Выбор
+// переживает перезагрузку (localStorage, как activePortfolioId)
+const OPS_SORT_KEY = 'portfolioOpsSort';
+const OPS_SORT_VALUES = ['date-desc', 'date-asc', 'symbol-asc', 'symbol-desc',
+  'amount-desc', 'amount-asc'];
+let opsSort = (() => {
+  try {
+    const v = localStorage.getItem(OPS_SORT_KEY);
+    return OPS_SORT_VALUES.includes(v) ? v : 'date-desc';
+  } catch (e) { return 'date-desc'; }
+})();
+// Отображаемое значение <select> — из состояния: разметка знает только
+// вариант по умолчанию, а выбор переживает перезагрузку
+(function syncOpsSortSelect() {
+  const select = document.getElementById('ops-sort-select');
+  if (select) select.value = opsSort;
+})();
+
+function opsTimestamp(op) {
+  return op.entry.traded_at || op.entry.paid_at || '';
+}
+
+// Сумма операции: у сделки количество × цена, у выплаты — amount
+function opsAmount(op) {
+  return op.type === 'trade'
+    ? (Number(op.entry.quantity) || 0) * (Number(op.entry.price) || 0)
+    : (Number(op.entry.amount) || 0);
+}
+
+// Отсортированная копия ленты (исходный opsFeed не трогаем). Даты — isoformat
+// в одном формате, строковое сравнение корректно; тикеры — localeCompare с
+// натуральными числами (ОФЗ 26249 < 29013). Равные значения — новые сверху
+function sortOps(ops) {
+  const [field, dir] = opsSort.split('-');
+  const sign = dir === 'desc' ? -1 : 1;
+  const key = (op) => field === 'date' ? opsTimestamp(op)
+    : field === 'symbol' ? String(op.entry.symbol)
+      : opsAmount(op);
+  return [...ops].sort((a, b) => {
+    const ka = key(a), kb = key(b);
+    const r = typeof ka === 'string'
+      ? ka.localeCompare(kb, 'ru', { numeric: true, sensitivity: 'base' })
+      : ka - kb;
+    return r !== 0 ? r * sign : opsTimestamp(b).localeCompare(opsTimestamp(a));
+  });
+}
+
+window.setOpsSort = function(value) {
+  if (!OPS_SORT_VALUES.includes(value) || value === opsSort) return;
+  opsSort = value;
+  try { localStorage.setItem(OPS_SORT_KEY, value); } catch (e) { /* приватный режим */ }
+  renderOpsList();
+  const label = { date: 'по дате', symbol: 'по тикеру', amount: 'по сумме' }[value.split('-')[0]];
+  log(`Сортировка истории операций: ${label} (${value.endsWith('desc') ? 'по убыванию' : 'по возрастанию'})`, 'info');
+};
+
+window.loadOpsHistory = async function() {
+  const listEl = document.getElementById('ops-list');
+  // Журналы читаем НЕЗАВИСИМО: сбой одного не должен прятать второй.
+  // Иначе недоступность журнала выплат (старый бэкенд без нового
+  // эндпоинта, разовый сбой) оставляла бы ленту пустой — сделки
+  // «пропадали» из раздела, хотя журнал сделок отвечал нормально
+  const results = await Promise.allSettled([
+    window.fetchWithTimeout(`${API_BASE}/api/portfolio/transactions?${portfolioQuery()}`, {}, 15000),
+    window.fetchWithTimeout(`${API_BASE}/api/portfolio/income?${portfolioQuery()}`, {}, 15000),
+  ]);
+  let txns = [];
+  let income = [];
+  let anyOk = false;
+  const readList = async (res, key) => {
+    if (!res.ok) { console.warn(`Журнал (${key}) недоступен: HTTP ${res.status}`); return []; }
+    const data = await res.json().catch(() => ({}));
+    return Array.isArray(data[key]) ? data[key] : [];
+  };
+  if (results[0].status === 'fulfilled') {
+    txns = await readList(results[0].value, 'transactions');
+    anyOk = true;
+  }
+  if (results[1].status === 'fulfilled') {
+    income = await readList(results[1].value, 'income');
+    anyOk = true;
+  }
+  if (!anyOk) {
+    // Оба журнала недоступны (сеть/бэкенд) — показываем ошибку
+    console.error('Ошибка загрузки истории операций');
+    if (listEl) listEl.innerHTML = '<div class="deals-empty">Не удалось загрузить историю операций</div>';
+    return;
+  }
+  // Обе даты — isoformat в одном формате: строковое сравнение даёт
+  // «новые сверху», как в журналах на бэкенде (paid_at/traded_at desc, id)
+  opsFeed = [
+    ...txns.map(t => ({ type: 'trade', entry: t })),
+    ...income.map(r => ({ type: 'income', entry: r })),
+  ].sort((a, b) => opsTimestamp(b).localeCompare(opsTimestamp(a)));
+  opsLoaded = true;
+  populateOpsSymbolFilter();
+  renderOpsList();
+};
+
+// Фильтр-селект тикеров — из ленты, включая закрытые бумаги (их нет в
+// таблице позиций). Активный выбор сохраняем, если тикер ещё в ленте
+function populateOpsSymbolFilter() {
+  const select = document.getElementById('ops-symbol-select');
+  if (!select) return;
+  const symbols = [...new Set(opsFeed.map(op => op.entry.symbol))].sort();
+  const current = select.value;
+  const esc = (s) => window.escapeHtml(s);
+  select.innerHTML = '<option value="">Все тикеры</option>'
+    + symbols.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+  if (symbols.includes(current)) select.value = current;
+}
+
+// Клиентские фильтры поверх полной ленты: тип (segmented) и тикер (<select>,
+// onchange=renderOpsList в разметке). Портфель выбран на бэкенде
+// (portfolioQuery) — ленты чужого портфеля в кеше нет
+function filteredOps() {
+  const symbol = (document.getElementById('ops-symbol-select') || {}).value || '';
+  return opsFeed.filter(op => {
+    if (opsFilterType !== 'all' && op.type !== opsFilterType) return false;
+    if (symbol && op.entry.symbol !== symbol) return false;
+    return true;
+  });
+}
+
+window.setOpsTypeFilter = function(type) {
+  if (!['all', 'trade', 'income'].includes(type)) return;
+  opsFilterType = type;
+  document.querySelectorAll('#ops-type-switch [data-ops-type]').forEach(b => {
+    b.classList.toggle('active', b.dataset.opsType === type);
+  });
+  renderOpsList();
+};
+
+window.renderOpsList = function() {
+  const listEl = document.getElementById('ops-list');
+  if (!listEl || !opsLoaded) return; // до первого ответа стоит «Загрузка...»
+  const ops = sortOps(filteredOps());
+  if (!ops.length) {
+    listEl.innerHTML = '<div class="deals-empty">Операций пока нет — запишите сделку или выплату в модалке тикера.</div>';
+    return;
+  }
+  const esc = (s) => window.escapeHtml(s);
+  listEl.innerHTML = ops.map(op => {
+    const t = op.entry;
+    const day = (opsTimestamp(op)).slice(0, 10).split('-').reverse().join('.');
+    // Тикер кликабелен во всех строках: для закрытой бумаги это единственный
+    // путь к её модалке «История сделок»
+    const symbolBtn = `<button type="button" class="ops-symbol" onclick="openDealsModal('${esc(t.symbol)}')" title="История сделок тикера">${esc(t.symbol)}</button>`;
+    if (op.type === 'trade') {
+      const cls = t.side === 'sell' ? 'sell' : 'buy';
+      const label = t.side === 'sell' ? 'Продажа' : 'Покупка';
+      return `<div class="deals-row ops-row">
+        <span class="deal-pill deal-pill--${cls}">${label}</span>
+        <span class="deals-date">${day}</span>
+        ${symbolBtn}
+        <span class="deals-qty">${formatQuantityRu(t.quantity)}шт по ${formatPriceAuto(t.price)} ₽</span>
+        <span class="deals-sum">${formatPriceAuto(t.quantity * t.price)} ₽</span>
+        <button type="button" class="deals-edit" onclick="openTxnEditModal(${t.id})" title="Редактировать сделку (количество, цена, дата, направление)">&#9998;</button>
+        <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
+      </div>`;
+    }
+    const cls = t.kind === 'coupon' ? 'coupon' : 'dividend';
+    const label = t.kind === 'coupon' ? 'Купон' : 'Дивиденд';
+    const noteHtml = t.note ? `<span class="ops-note">${esc(t.note)}</span>` : '<span class="ops-note"></span>';
+    return `<div class="deals-row ops-row"${t.note ? ` title="${esc(t.note)}"` : ''}>
+      <span class="deal-pill deal-pill--${cls}">${label}</span>
+      <span class="deals-date">${day}</span>
+      ${symbolBtn}
+      ${noteHtml}
+      <span class="deals-sum">${formatPriceAuto(t.amount)} ₽</span>
+      <button type="button" class="deals-del" onclick="deleteIncome(${t.id})" title="Удалить запись о выплате">&#10005;</button>
+    </div>`;
+  }).join('');
+};
+
+// === ПРАВКА СДЕЛКИ ЖУРНАЛА (карандаш в ленте операций и вкладке «Сделки») ===
+// Модалка правит side/количество/цену/дату записи журнала. Символ не
+// правится: перенос истории между тикерами — удалить запись и записать
+// новую. PUT /api/portfolio/transactions/{id} на бэкенде правит запись и
+// ДОГОНЯЕТ ПОЗИЦИЮ тикера реплеем его сделок («Пересчитать по журналу»,
+// только один тикер): правка цены покупки меняет среднюю позиции, правка
+// в полный выход удаляет её. Поэтому после сохранения перечитываем
+// портфель, ленту операций, журнал модалки и инвалидируем метки сделок
+// на графике watchlist — они рисуются из того же журнала.
+
+let txnEditId = null;
+let txnEditWired = false;
+
+function setTxnEditSide(side) {
+  const input = document.getElementById('txn-edit-side');
+  if (input) input.value = side === 'sell' ? 'sell' : 'buy';
+  const seg = document.getElementById('txn-edit-side-seg');
+  if (seg) {
+    seg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.classList.toggle('active', btn.getAttribute('data-side') === input.value);
+    });
+  }
+}
+
+function showTxnEditError(msg) {
+  const el = document.getElementById('txn-edit-error');
+  if (el) { el.textContent = msg; el.style.display = ''; }
+}
+
+function hideTxnEditError() {
+  const el = document.getElementById('txn-edit-error');
+  if (el) el.style.display = 'none';
+}
+
+// Запись сделки ищется в обоих кешах: лента операций хранит все сделки
+// портфеля (opsFeed), журнал модалки — сделки открытого тикера (dealsCache,
+// актуальнее при правке только что перечитанного тикера)
+function findTradeInCaches(txnId) {
+  const cached = dealsCache.find(t => t.id === txnId);
+  if (cached) return cached;
+  const op = opsFeed.find(o => o.type === 'trade' && o.entry.id === txnId);
+  return op ? op.entry : null;
+}
+
+window.openTxnEditModal = function(txnId) {
+  const t = findTradeInCaches(Number(txnId));
+  if (!t) {
+    log('Сделка не найдена — обновите историю операций и попробуйте снова', 'error');
+    return;
+  }
+  txnEditId = t.id;
+  const nameEl = document.getElementById('txn-edit-symbol-name');
+  if (nameEl) nameEl.textContent = t.symbol;
+  setTxnEditSide(t.side);
+  // Числовые поля — с запятой (как вводит пользователь, sanitizeDecimalInput)
+  document.getElementById('txn-edit-quantity').value = sanitizeDecimalInput(t.quantity);
+  document.getElementById('txn-edit-price').value = sanitizeDecimalInput(t.price);
+  document.getElementById('txn-edit-date').value = (t.traded_at || '').slice(0, 10);
+  hideTxnEditError();
+  wireTxnEditModalControls();
+  openModal(document.getElementById('txn-edit-modal'));
+};
+
+window.closeTxnEditModal = function() {
+  closeModal(document.getElementById('txn-edit-modal'));
+  hideTxnEditError();
+  txnEditId = null;
+};
+
+function wireTxnEditModalControls() {
+  if (txnEditWired) return;
+  txnEditWired = true;
+  const seg = document.getElementById('txn-edit-side-seg');
+  if (seg) {
+    seg.querySelectorAll('.alert-seg-btn').forEach(btn => {
+      btn.addEventListener('click', () => setTxnEditSide(btn.getAttribute('data-side')));
+    });
+  }
+  // Escape — страховка для путей без нативного dialog (как в deals-modal)
+  document.addEventListener('keydown', (e) => {
+    const modal = document.getElementById('txn-edit-modal');
+    if (!modal || !isModalOpen(modal)) return;
+    if (e && e.key === 'Escape') closeTxnEditModal();
+  });
+  // Submit формы = «Сохранить» или Enter (нативная валидация required/pattern
+  // отсекает пустые/отрицательные значения до saveTxnEdit)
+  const form = document.getElementById('txn-edit-form');
+  if (form && !form.dataset.submitWired) {
+    form.dataset.submitWired = '1';
+    form.addEventListener('submit', (e) => {
+      e.preventDefault(); // AJAX-запрос вместо перезагрузки/закрытия dialog
+      saveTxnEdit();
+    });
+  }
+}
+
+window.saveTxnEdit = async function() {
+  if (!txnEditId) return;
+  const side = (document.getElementById('txn-edit-side') || {}).value === 'sell' ? 'sell' : 'buy';
+  const quantity = parseDecimalField(document.getElementById('txn-edit-quantity').value);
+  const price = parseDecimalField(document.getElementById('txn-edit-price').value);
+  const dateStr = document.getElementById('txn-edit-date').value;
+
+  if (isNaN(quantity) || quantity <= 0) return showTxnEditError('Введите количество — положительное число.');
+  if (isNaN(price) || price <= 0) return showTxnEditError('Введите цену сделки — положительное число.');
+  if (!dateStr) return showTxnEditError('Укажите дату сделки.');
+  hideTxnEditError();
+
+  try {
+    const res = await window.fetchWithTimeout(`${API_BASE}/api/portfolio/transactions/${txnEditId}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ side, quantity, price, traded_at: dateStr })
+    }, 15000);
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      throw new Error(err.detail || `HTTP ${res.status}`);
+    }
+    closeTxnEditModal();
+    // Позиция тикера пересчитана на бэкенде: перечитываем портфель
+    // (таблица + сводка с реальным итогом), ленту операций и журнал
+    // модалки, если она открыта; метки сделок на графике инвалидируем
+    await loadPortfolio();
+    await loadOpsHistory();
+    if (dealsModalSymbol) await loadDealsList();
+    if (typeof window.wlChartInvalidateTrades === 'function') window.wlChartInvalidateTrades();
+    log(`Сделка изменена: ${side === 'buy' ? 'покупка' : 'продажа'} ${formatQuantityRu(quantity)} @ ${formatPriceAuto(price)} ₽`, 'success');
+  } catch (e) {
+    showTxnEditError('Не удалось сохранить сделку: ' + e.message);
   }
 };
