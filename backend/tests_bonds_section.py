@@ -230,7 +230,9 @@ try:
         check(best is not None and best["rating"] == "AAA" and best["agency"] == "НКР"
               and best["updated"] == "2026-10-12",
               "рейтинг CCI: нормализация 'aaa.ru'/'AA+(RU)', лучший по score+дате")
-        check(bsvc._pick_best_cci([]) is None, "рейтинг CCI: пустой список -> None")
+        check(bsvc._pick_best_cci([]) is None
+              and (bsvc._pick_best_cci([]) or {}) == {},
+              "рейтинг CCI: пустой список -> None ({} после or {} в _fetch)")
     finally:
         bsvc._load_ratings = saved_load_ratings
 
