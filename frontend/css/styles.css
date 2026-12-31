@@ -6568,6 +6568,12 @@ dialog.modal-overlay::backdrop,
    переопределяется только геометрия: панель прижата к правому краю,
    во всю высоту, с выезжающей анимацией. */
 dialog#bond-detail-modal { align-items: stretch; justify-content: flex-end; }
+/* Подложка дровера без блюра: rgba(0,0,0,.7) и так почти глухая, а блюр
+   всей страницы в момент открытия — лишний рывок перед анимацией. */
+dialog#bond-detail-modal::backdrop {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
 
 .bond-detail-box {
   width: min(680px, calc(100vw - 32px));
@@ -6587,6 +6593,13 @@ dialog#bond-detail-modal { align-items: stretch; justify-content: flex-end; }
   border: none;
   border-left: 1px solid var(--border);
   animation: bonds-drawer-in 0.25s ease;
+  /* Непрозрачная панель вместо стекла (.modal-box даёт blur(20px) на слой
+     600px × весь экран): блюр под движущейся панелью пересчитывается каждый
+     кадр анимации — дровер «тормозит» на открытии. Сплошной surface делает
+     выезд чисто композитной анимацией. */
+  background: var(--surface);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
 }
 
 @keyframes bonds-drawer-in {
