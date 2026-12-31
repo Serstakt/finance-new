@@ -288,8 +288,9 @@ async def _fetch_emitter_id(secid: str) -> Optional[int]:
 async def _fetch_cci_rating(emitter_id: int) -> Optional[dict]:
     """Рейтинги эмитента из CCI -> лучший по нормализованной шкале.
 
-    Ответ — [meta, data] с BOM; ошибки/пусто -> None (запись пустого
-    {} в кэш делает вызывающий код, чтобы не спрашивать повторно).
+    Ответ — [meta, data] с BOM. {} — эмитент в CCI не рейтингован
+    (фиксируется в кэше и не переспрашивается); None — сеть/HTTP сбой
+    (тоже не кэшируется, повтор в следующем прогоне).
     """
     url = (f"{CCI_BASE}/cci/rating/companies/ecbd_{emitter_id}.json"
            f"?iss.json=extended&iss.meta=off")
@@ -306,9 +307,9 @@ async def _fetch_cci_rating(emitter_id: int) -> Optional[dict]:
     except (json.JSONDecodeError, UnicodeDecodeError):
         return None
     data = payload[1] if isinstance(payload, list) and len(payload) > 1 else payload
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or "cci_rating_companies" not in data:
         return None
-    return _pick_best_cci(data.get("cci_rating_companies"))
+    return _pick_best_cci(data.get("cci_rating_companies")) or {}
 
 
 async def _fill_missing_ratings(stop_event: asyncio.Event) -> int:
@@ -323,6 +324,10 @@ async def _fill_missing_ratings(stop_event: asyncio.Event) -> int:
 
     auto = _load_auto_ratings()
     emitters: dict = auto.setdefault("_emitters", {})
+    # Что уже спрашивали у CCI по эмитенту: {emitter_id: {...}|{}} —
+    # {} = «рейтингов нет». Облигации одного эмитента наследуют ответ
+    # без повторного запроса.
+    checked: dict = auto.setdefault("_cci_checked", {})
     pending = [b for b in market["bonds"]
                if not b.get("rating") and (b.get("isin") or b["secid"])
                and (b.get("isin") or b["secid"]).upper() not in auto]
@@ -330,7 +335,7 @@ async def _fill_missing_ratings(stop_event: asyncio.Event) -> int:
         return 0
 
     filled = 0
-    processed = 0
+    mutations = 0
     for bond in pending:
         if stop_event.is_set():
             break
@@ -344,19 +349,25 @@ async def _fill_missing_ratings(stop_event: asyncio.Event) -> int:
                 continue  # ISS не ответил/затормозил — не кэшируем, спросим в следующий раз
             emitters[isin] = emitter
 
-        info = await _fetch_cci_rating(emitter)
-        await asyncio.sleep(RATINGS_REQUEST_PAUSE)
-        if info is None:
-            continue  # CCI не ответил — повторим в следующий прогон
-        # {} — эмитент без рейтингов в CCI: фиксируем, чтобы не переспрашивать.
-        auto[isin] = info or {}
-        processed += 1
-        if info:
-            filled += 1
-        if processed % RATINGS_SAVE_EVERY == 0:
+        # Уже спрашивали CCI этого эмитента? Ответ (в т.ч. «пусто»)
+        # наследуется всеми его облигациями без сети.
+        if str(emitter) in checked:
+            auto[isin] = checked[str(emitter)] or {}
+            mutations += 1
+        else:
+            info = await _fetch_cci_rating(emitter)
+            await asyncio.sleep(RATINGS_REQUEST_PAUSE)
+            if info is None:
+                continue  # CCI не ответил — повторим в следующий прогон
+            checked[str(emitter)] = info  # {} фиксируем: не переспрашиваем
+            auto[isin] = info
+            mutations += 1
+            if info:
+                filled += 1
+        if mutations % RATINGS_SAVE_EVERY == 0:
             _save_auto_ratings(auto)
 
-    if processed:
+    if mutations:
         _save_auto_ratings(auto)
     return filled
 

@@ -6381,6 +6381,7 @@ dialog.modal-overlay::backdrop,
   white-space: nowrap;
 }
 .bonds-filters-reset:hover { text-decoration: underline; }
+.bonds-filters-reset.is-idle { opacity: 0.45; }
 
 /* Меню, раскрывающееся вверх (размер страницы в пейджере под таблицей). */
 .bonds-menu--up { top: auto; bottom: calc(100% + 6px); }

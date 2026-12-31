@@ -123,8 +123,9 @@ const BONDS = [
   { secid: 'RU000TEST01', board: 'TQCB', type: 'corp', typeLabel: 'Корпоративные',
     shortname: 'Тест <b>', name: 'ООО «Тест» <i>', isin: 'RU000TEST01',
     price: null, ytm: null, couponPercent: null, couponValue: null,
-    couponPeriod: null, nextCoupon: null, maturityDate: null, offerDate: null,
-    accruedInt: null, faceValue: 1000, faceUnit: 'RUB',
+    // погашение через ~11 месяцев — для формата «11 м» (< года)
+    maturityDate: new Date(Date.now() + 330 * 864e5).toISOString().slice(0, 10),
+    offerDate: null, accruedInt: null, faceValue: 1000, faceUnit: 'RUB',
     duration: null, volumeToday: null,
     couponType: 'other', listLevel: null, numTrades: null, changePct: null, yieldToOffer: null,
     rating: null, ratingAgency: null, ratingScore: null },
@@ -189,8 +190,8 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
   assert(filtersHtml.includes('bonds-menu-item') && filtersHtml.includes('bonds-menu-count'),
     'фильтры: меню с опциями и счётчиками');
   assert(filtersHtml.includes('Флоатер'), 'фильтр «Купон»: опции собираются из данных');
-  assert(byIdStub('bonds-filters-reset').hidden === true,
-    'фильтры: «Сбросить» скрыта, пока всё по умолчанию');
+  assert(byIdStub('bonds-filters-reset') !== undefined,
+    'фильтры: кнопка «Сбросить» всегда на месте');
 
   // Дропдаун открывается и закрывается повторным кликом
   sandbox.window.bondsToggleFilter('type');
@@ -218,10 +219,12 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
   assert(bondsMain.innerHTML.includes('RU000A10DQA8')
     && !bondsMain.innerHTML.includes('SU26238RMFS4'),
     'фильтры вместе «ОФЗ + CNY»: только юаневая ОФЗ');
-  assert(byIdStub('bonds-filters-reset').hidden === false,
-    'активные фильтры: «Сбросить» становится видимой');
+  assert(byIdStub('bonds-filters-reset').classList.contains('is-idle') === false,
+    'активные фильтры: «Сбросить» активна (не приглушена)');
 
   // Мультивыбор типа: добавить «Корпоративные» к отмеченным «ОФЗ»
+  // (валюта CNY ещё активна с предыдущего кейса — снимаем её)
+  sandbox.window.bondsSetFilter('currency', 'all');
   sandbox.window.bondsSetFilter('type', 'corp');
   assert(document_rows() === 4,
     'мультивыбор «Тип»: gov+corp — весь рынок (4 бумаги)');
@@ -266,20 +269,19 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
     'фильтр «Оферта=есть»: только бумага с офертой');
   sandbox.window.bondsSetFilter('offer', 'all');
 
-  // Рейтинг: пороги «не ниже BBB» / AAA / без рейтинга
-  sandbox.window.bondsSetFilter('rating', 'bbb');
-  assert(bondsMain.innerHTML.includes('RU000A10DS74')
-    && bondsMain.innerHTML.includes('SU26238RMFS4')
-    && !bondsMain.innerHTML.includes('RU000TEST01'),
-    'фильтр «Рейтинг не ниже BBB»: все бумаги со score ≥ 12');
-  assert(byIdStub('bonds-filter-value-rating').textContent === 'Не ниже BBB',
-    'фильтр «Рейтинг»: подпись на кнопке');
-  sandbox.window.bondsSetFilter('rating', 'all'); // мультивыбор: очистить
-  sandbox.window.bondsSetFilter('rating', 'aaa');
+  // Рейтинг: ТОЧНОЕ совпадение метки (не «не ниже»), опции из данных
+  sandbox.window.bondsSetFilter('rating', 'AAA');
   assert(bondsMain.innerHTML.includes('SU26238RMFS4')
     && bondsMain.innerHTML.includes('RU000A10DQA8')
     && !bondsMain.innerHTML.includes('RU000A10DS74'),
-    'фильтр «Рейтинг AAA»: только максимальный уровень');
+    'фильтр «Рейтинг AAA»: только бумаги ровно с AAA (AA- скрыта)');
+  assert(byIdStub('bonds-filter-value-rating').textContent === 'AAA',
+    'фильтр «Рейтинг»: подпись на кнопке');
+  sandbox.window.bondsSetFilter('rating', 'all');
+  sandbox.window.bondsSetFilter('rating', 'AA-');
+  assert(bondsMain.innerHTML.includes('RU000A10DS74')
+    && !bondsMain.innerHTML.includes('SU26238RMFS4'),
+    'фильтр «Рейтинг AA-»: точное совпадение метки');
   sandbox.window.bondsSetFilter('rating', 'all');
   sandbox.window.bondsSetFilter('rating', 'nr');
   assert(bondsMain.innerHTML.includes('RU000TEST01')
@@ -287,10 +289,11 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
     'фильтр «Без рейтинга»: только бумаги вне справочника');
 
   // Мультивыбор рейтинга: «AAA» + «Без рейтинга» одновременно
-  sandbox.window.bondsSetFilter('rating', 'aaa');
-  assert(document_rows() === 3
-    && byIdStub('bonds-filter-value-rating').textContent === '2 выбрано',
-    'мультивыбор «Рейтинг»: AAA + без рейтинга — 3 бумаги, подпись «2 выбрано»');
+  sandbox.window.bondsSetFilter('rating', 'AAA');
+  assert(document_rows() === 3,
+    'мультивыбор «Рейтинг»: AAA + без рейтинга — 3 бумаги');
+  assert(byIdStub('bonds-filter-value-rating').textContent === 'Без рейтинга, AAA',
+    'мультивыбор: подпись двух значений в порядке отметки');
   sandbox.window.bondsSetFilter('rating', 'all');
 
   // Сортировка по рейтингу: desc — 21-е сверху (при равном score порядок
@@ -394,8 +397,8 @@ const document_rows = () => bondsMain.innerHTML.match(/data-secid="/g)?.length |
   assert(byIdStub('bonds-filter-value-type').textContent === 'Все'
     && byIdStub('bonds-filter-value-ytm').textContent === 'Все',
     'сброс: подписи фильтров вернулись к «Все»');
-  assert(byIdStub('bonds-filters-reset').hidden === true,
-    'сброс: кнопка «Сбросить» снова скрыта');
+  assert(byIdStub('bonds-filters-reset').classList.contains('is-idle') === true,
+    'сброс: кнопка «Сбросить» приглушена (сбрасывать нечего)');
 
   // --- 3. Поиск с дебаунсом ------------------------------------------------
   const search = byIdStub('bonds-search');

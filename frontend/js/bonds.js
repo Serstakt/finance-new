@@ -114,16 +114,6 @@
   ];
 
   const FILTER_OPTIONS = {
-    rating: [
-      { value: 'all', label: 'Все' },
-      { value: 'aaa', label: 'AAA' },
-      { value: 'aa', label: 'Не ниже AA' },
-      { value: 'a', label: 'Не ниже A' },
-      { value: 'bbb', label: 'Не ниже BBB' },
-      { value: 'bb', label: 'Не ниже BB' },
-      { value: 'b', label: 'Не ниже B' },
-      { value: 'nr', label: 'Без рейтинга' },
-    ],
     type: [
       { value: 'all', label: 'Все' },
       { value: 'gov', label: 'ОФЗ (гос)' },
@@ -164,9 +154,17 @@
   };
   const COUPON_TYPE_ORDER = ['fix', 'float', 'struct', 'discount', 'convert', 'linker', 'other'];
 
-  // Пороги фильтра «Рейтинг» (в духе «Дохода»: «не ниже BBB»):
-  // нормализованный score бумаги сравнивается с порогом нац. шкалы.
-  const RATING_THRESHOLDS = { aaa: 21, aa: 18, a: 15, bbb: 12, bb: 9, b: 6 };
+  // Нормализованная шкала для сортировки опций фильтра «Рейтинг»
+  // (те же значения, что на бэкенде: RATING_SCORES в bonds_service).
+  const RATING_SCORES = {
+    AAA: 21, 'AA+': 20, AA: 19, 'AA-': 18,
+    'A+': 17, A: 16, 'A-': 15,
+    'BBB+': 14, BBB: 13, 'BBB-': 12,
+    'BB+': 11, BB: 10, 'BB-': 9,
+    'B+': 8, B: 7, 'B-': 6,
+    'CCC+': 5, CCC: 4, 'CCC-': 3,
+    CC: 2, C: 1, D: 0,
+  };
 
   // Диапазоны лет до погашения для фильтра «Погашение».
   const MATURITY_BUCKETS = {
@@ -234,14 +232,21 @@
     return m ? `${m[3]}.${m[2]}.${m[1]}` : '—';
   }
 
-  // Сколько осталось до даты (лет, одна десятичная): «7,4 г»; прошедшие
-  // даты (редкий мусор ISS) не подписываем вовсе.
+  // Сколько осталось до даты: «13,8 г» (десятые доли года), меньше года —
+  // месяцы («11 м»); прошедшие даты (редкий мусор ISS) не подписываем.
   function yearsUntil(iso) {
     const t = Date.parse(String(iso || ''));
     if (!t) return null;
     const years = (t - Date.now()) / (365.25 * 24 * 3600 * 1000);
     if (years <= 0) return '';
-    return `${window.formatPctRu(years)} г`;
+    if (years < 1) {
+      const months = Math.max(1, Math.round(years * 12));
+      return `${months} м`;
+    }
+    const whole = Math.floor(years);
+    const tenth = Math.round((years - whole) * 10);
+    if (tenth >= 10) return `${whole + 1} г`;
+    return tenth ? `${whole},${tenth} г` : `${whole} г`;
   }
 
   // «1 облигация / 2 облигации / 5 облигаций» — для строки-меты.
@@ -314,7 +319,7 @@
     couponType: (b, v) => (b.couponType || 'other') === v,
     rating: (b, v) => (v === 'nr'
       ? b.ratingScore == null
-      : b.ratingScore != null && b.ratingScore >= RATING_THRESHOLDS[v]),
+      : String(b.rating || '').toUpperCase() === v.toUpperCase()),
     liquidity: (b, v) => (v === 'traded'
       ? b.numTrades > 0
       : (b.volumeToday || 0) >= (v === 'vol10' ? 10e6 : 100e6)),
@@ -358,7 +363,7 @@
     return (t - Date.now()) / (365.25 * 24 * 3600 * 1000);
   }
 
-  // Есть ли хоть один активный фильтр (для кнопки «Сбросить»).
+  // Есть ли хоть один активный фильтр (для подписи «Сбросить»).
   function hasActiveFilters() {
     const f = state.filter;
     const listActive = Object.keys(LIST_MATCHERS).some((key) => f[key].length > 0);
@@ -581,8 +586,9 @@
 
   // --- Фильтры: ряд дропдаунов в тулбаре ------------------------------------
 
-  // Опции «Валюты» и «Купона» собираются из самих данных: значение ->
-  // подпись + число бумаг (по убыванию числа).
+  // Опции «Валюты», «Купона» и «Рейтинга» собираются из самих данных:
+  // значение -> подпись + число бумаг. Рейтинг — точные метки по убыванию
+  // надёжности шкалы + «Без рейтинга» (точное совпадение, не «не ниже»).
   function dynamicOptions(key) {
     if (key === 'currency') {
       const counts = new Map();
@@ -605,6 +611,22 @@
       return COUPON_TYPE_ORDER
         .filter((k) => counts.has(k))
         .map((k) => ({ value: k, label: COUPON_TYPE_LABELS[k], count: counts.get(k) }));
+    }
+    if (key === 'rating') {
+      const counts = new Map();
+      let none = 0;
+      for (const b of state.bonds) {
+        const label = String(b.rating || '').toUpperCase();
+        if (label) counts.set(label, (counts.get(label) || 0) + 1);
+        else none += 1;
+      }
+      const options = [...counts.entries()]
+        .map(([label, count]) => ({
+          value: label, label, count, score: RATING_SCORES[label] ?? -1,
+        }))
+        .sort((a, b) => b.score - a.score || a.label.localeCompare(b.label));
+      if (none) options.push({ value: 'nr', label: 'Без рейтинга', count: none });
+      return options;
     }
     return null;
   }
@@ -647,7 +669,7 @@
         + '<span class="bonds-filter-caret" aria-hidden="true">▾</span></button>'
         + menu + '</div>';
     }).join('')
-    + `<button type="button" class="bonds-filters-reset" id="bonds-filters-reset" hidden`
+    + `<button type="button" class="bonds-filters-reset" id="bonds-filters-reset"`
     + ` onclick="window.bondsResetFilters()" title="Сбросить все фильтры и поиск">Сбросить</button>`;
     updateFilterLabels();
   }
@@ -682,6 +704,7 @@
   // Подпись значения опции на кнопке фильтра.
   function labelForOption(key, value) {
     if (key === 'currency') return unitLabel(value);
+    if (key === 'rating') return value === 'nr' ? 'Без рейтинга' : value;
     if (key === 'couponType') return COUPON_TYPE_LABELS[value] || value;
     const option = (dynamicOptions(key) || FILTER_OPTIONS[key] || [])
       .find((o) => o.value === value);
@@ -712,8 +735,8 @@
     return String(n).replace('.', ',');
   }
 
-  // Подписи на кнопках фильтров + видимость «Сбросить» (без пересборки
-  // меню: опции и счётчики стабильны до следующей загрузки данных).
+  // Подписи на кнопках фильтров + состояние «Сбросить» (приглушена, когда
+  // сбрасывать нечего; без пересборки меню).
   function updateFilterLabels() {
     for (const filter of FILTERS) {
       const label = byId(`bonds-filter-value-${filter.key}`);
@@ -723,7 +746,7 @@
       btn.classList.toggle('active', label.textContent !== 'Все');
     }
     const reset = byId('bonds-filters-reset');
-    if (reset) reset.hidden = !hasActiveFilters();
+    if (reset) reset.classList.toggle('is-idle', !hasActiveFilters());
   }
 
   function closeAllMenus() {
