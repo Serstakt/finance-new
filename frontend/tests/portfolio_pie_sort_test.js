@@ -52,6 +52,12 @@ const sandbox = {
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
+// js/utils.js — общий каркас дропдаунов (makeDropdownController): portfolio.js
+// строит на нём дропдаун уточнения при загрузке (в index.html utils.js идёт
+// раньше). Реальный formatPriceAuto перезаписал заглушку — возвращаем тестовую
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
+sandbox.formatPriceAuto = (v) => String(v);
+sandbox.trimTrailingZeros = (s) => s;
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'portfolio.js'), 'utf8'), sandbox);
 
 function lastPie() {

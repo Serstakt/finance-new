@@ -5,6 +5,14 @@
 //     #total-value-real / #total-pnl-real (знак и цвет по знаку результата);
 //   • loadOpsHistory сливает журнал сделок и журнал выплат в одну таблицу
 //     «новые сверху», фильтры типа/тикера работают (renderOpsList);
+//   • дропдаун уточнения (#ops-subtype-menu): клик по «Сделки» / «Выплаты»
+//     сразу открывает под пилюлей список (Покупка/Продажа, Дивиденд/Купон),
+//     повторный клик по активной пилюле сворачивает/разворачивает его, «Все»
+//     закрывает; выбор подписывается в пилюле («Сделки · Продажа»), выбор,
+//     не относящийся к новому типу, сбрасывается; закрывают выбор пункта,
+//     клик мимо и Escape (с возвратом фокуса пилюле); уточнение складывается
+//     с фильтром тикера и сортировкой; пустой результат под фильтром —
+//     отдельный empty-state, а не «журнал пуст»;
 //   • таблица операций: колонки «операция / дата / тикер / количество / цена /
 //     общая сумма / комментарий», у выплат в количестве и цене — прочерк, в
 //     режиме «Выплаты» этих колонок нет; облигации подписаны именем ISS, как
@@ -53,6 +61,22 @@ function makeEl(extra) {
   }, extra);
 }
 
+// Рабочий classList по Set'у — элементам, чьё состояние «открыт/активен»
+// проверяет код (дропдаун, пилюли фильтра)
+function workingClassList(initial) {
+  const set = new Set(initial || []);
+  return {
+    add: (...c) => c.forEach(x => set.add(x)),
+    remove: (...c) => c.forEach(x => set.delete(x)),
+    toggle(c, force) {
+      const on = force === undefined ? !set.has(c) : !!force;
+      on ? set.add(c) : set.delete(c);
+      return on;
+    },
+    contains: (c) => set.has(c),
+  };
+}
+
 const els = {};
 const ids = [
   // Сводка
@@ -60,7 +84,7 @@ const ids = [
   'total-income', 'total-income-split', 'total-value-real', 'total-pnl-real',
   'total-positions',
   // Лента операций
-  'ops-list', 'ops-symbol-select', 'ops-sort-select',
+  'ops-list', 'ops-symbol-select', 'ops-sort-select', 'ops-subtype-menu',
   // Модалка сделок/выплат
   'deals-modal', 'deals-form', 'income-form', 'deals-tab-seg',
   'deals-symbol-name', 'deals-position-line', 'deal-side-seg', 'deal-side',
@@ -74,6 +98,30 @@ const ids = [
 ];
 for (const id of ids) els[id] = makeEl({ id });
 els.dealsModal = els['deals-modal'];
+// Дропдаун уточнения: класс .open — состояние общего каркаса
+// (makeDropdownController), читается через classList.contains
+els['ops-subtype-menu'].classList = workingClassList();
+
+// Пилюли фильтра типа — как в index.html #ops-type-switch: у «Сделки» и
+// «Выплаты» внутри .ops-type-label (подпись с уточнением), aria-expanded
+// ставит syncOpsSubtypeMenu; фокус после выбора пункта/Escape — на пилюлю
+const focused = [];
+const typeButtons = ['all', 'trade', 'income'].map((t) => {
+  const label = makeEl({ _text: t === 'all' ? 'Все' : t === 'trade' ? 'Сделки' : 'Выплаты' });
+  const attrs = {};
+  const btn = {
+    dataset: { opsType: t },
+    classList: workingClassList(t === 'all' ? ['active'] : []),
+    attrs,
+    offsetLeft: { all: 3, trade: 50, income: 140 }[t],
+    setAttribute: (k, v) => { attrs[k] = String(v); },
+    focus: () => { focused.push(t); },
+    querySelector: (sel) => (sel === '.ops-type-label' ? label : null),
+  };
+  btn.label = label;
+  return btn;
+});
+const pill = (t) => typeButtons.find(b => b.dataset.opsType === t);
 
 const alerts = [];
 const confirms = [];
@@ -91,18 +139,18 @@ const mockIncome = [
   { id: 10, symbol: 'SBER', kind: 'dividend', amount: 500, paid_at: '2026-05-10T00:00:00', note: 'за 1 кв' },
 ];
 
+// Обработчики document (клик мимо дропдауна, Escape) — записываем, чтобы
+// гнать их вручную (fireDoc)
+const docListeners = {};
+const fireDoc = (type, ev) => (docListeners[type] || []).forEach(fn => fn(ev));
+
 const sandbox = {
   console,
   document: {
-    addEventListener() {},
+    addEventListener(type, fn) { (docListeners[type] = docListeners[type] || []).push(fn); },
     querySelectorAll: (selector) => {
-      // Фильтр типа ленты: три кнопки-пилюли, как в разметке
-      if (String(selector).includes('#ops-type-switch')) {
-        return ['all', 'trade', 'income'].map(t => ({
-          dataset: { opsType: t },
-          classList: { toggle() {} },
-        }));
-      }
+      // Фильтр типа ленты: три кнопки-пилюли (typeButtons выше)
+      if (String(selector).includes('#ops-type-switch')) return typeButtons;
       return [];
     },
     getElementById: (id) => els[id] || null,
@@ -131,6 +179,18 @@ const lsStore = {};
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
+// js/utils.js — общий каркас дропдаунов (makeDropdownController,
+// bindDropdownOutsideClose): portfolio.js строит на нём дропдаун уточнения
+// при загрузке. Формататоры utils.js затем подменяем простыми строками —
+// проверки ниже считают на них (заглушки в литерале sandbox utils.js
+// перезаписал бы настоящими реализациями)
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
+Object.assign(sandbox, {
+  formatPriceAuto: (n) => String(n),
+  formatQuantityRu: (n) => String(n),
+  formatPctRu: (n) => String(n),
+  escapeHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;'),
+});
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'portfolio.js'), 'utf8'), sandbox);
 // Перечитывание раздела для теста не нужно — подменяем после загрузки
 sandbox.loadPortfolio = async () => {};
@@ -221,6 +281,138 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
   sandbox.setOpsTypeFilter('all');
   assert((html.match(/class="ops-row"/g) || []).length === 3,
     'фильтр «Все»: все три операции');
+
+  // --- 2b. Дропдаун уточнения (#ops-subtype-menu) ---
+  // Клик по «Сделки» / «Выплаты» сразу открывает под пилюлей список под
+  // текущий тип (направление сделки / вид выплаты); «Все» его закрывает.
+  // Пункты — [значение, подпись], текущий отмечен классом и aria-checked
+  const menu = els['ops-subtype-menu'];
+  const rowCount = () => (els['ops-list'].innerHTML.match(/class="ops-row"/g) || []).length;
+  const isOpen = () => menu.classList.contains('open');
+  const items = () => [...menu.innerHTML.matchAll(/data-ops-subtype="([^"]*)"[^>]*>([^<]*)</g)]
+    .map(m => [m[1], m[2]]);
+  const picked = () => (menu.innerHTML.match(/class="ops-subtype-item selected" data-ops-subtype="([^"]*)"/) || [])[1];
+  const expanded = (t) => pill(t).attrs['aria-expanded'];
+  assert(!isOpen() && menu.innerHTML === ''
+    && expanded('trade') === 'false' && expanded('income') === 'false',
+    'режим «Все»: дропдаун закрыт и без пунктов, обе пилюли свёрнуты (aria-expanded=false)');
+  // Клик по «Сделки» — дропдаун открыт сразу, под самой пилюлей
+  sandbox.setOpsTypeFilter('trade');
+  assert(isOpen() && rowCount() === 2,
+    'клик по «Сделки»: дропдаун открыт сразу, в таблице обе сделки');
+  assert(menu.style.left === '50px', `дропдаун стоит под активной пилюлей (left: ${menu.style.left})`);
+  assert(expanded('trade') === 'true' && expanded('income') === 'false',
+    'aria-expanded: у открытой пилюли true, у соседней false');
+  assert(JSON.stringify(items()) === JSON.stringify([['', 'Все сделки'], ['buy', 'Покупка'], ['sell', 'Продажа']]),
+    `пункты сделок: ${items().map(i => i[1]).join(' / ')}`);
+  assert(picked() === '' && (menu.innerHTML.match(/aria-checked="true"/g) || []).length === 1
+    && pill('trade').label.textContent === 'Сделки',
+    'по умолчанию отмечен «Все сделки», пилюля без уточнения');
+  // Повторный клик по активной пилюле сворачивает дропдаун, ещё один —
+  // разворачивает; фильтр типа при этом на месте
+  sandbox.setOpsTypeFilter('trade');
+  assert(!isOpen() && rowCount() === 2 && expanded('trade') === 'false',
+    'повторный клик по «Сделки»: дропдаун свёрнут, фильтр типа на месте');
+  sandbox.setOpsTypeFilter('trade');
+  assert(isOpen(), 'ещё один клик по «Сделки»: дропдаун развёрнут');
+  // Выбор пункта: фильтр, закрытие, подпись в пилюле, фокус — пилюле
+  sandbox.setOpsSubtypeFilter('sell');
+  assert(rowCount() === 1 && els['ops-list'].innerHTML.includes('Продажа')
+    && !els['ops-list'].innerHTML.includes('Покупка'),
+    '«Сделки» + «Продажа»: только продажа GAZP');
+  assert(!isOpen() && expanded('trade') === 'false', 'выбор пункта закрывает дропдаун');
+  assert(pill('trade').label.textContent === 'Сделки · Продажа',
+    `выбор подписан в пилюле («${pill('trade').label.textContent}»)`);
+  assert(picked() === 'sell', 'в дропдауне отмечен «Продажа»');
+  assert(focused[focused.length - 1] === 'trade', 'фокус возвращён пилюле «Сделки»');
+  sandbox.setOpsSubtypeFilter('buy');
+  assert(rowCount() === 1 && els['ops-list'].innerHTML.includes('Покупка')
+    && !els['ops-list'].innerHTML.includes('Продажа')
+    && pill('trade').label.textContent === 'Сделки · Покупка',
+    '«Сделки» + «Покупка»: только покупка SBER, подпись пилюли обновлена');
+  // Повтор того же пункта — только закрыть дропдаун; пункт чужого типа (вид
+  // выплаты среди сделок — в дропдауне его нет) игнорируется: состояние
+  // и журнал не меняются
+  const logCountSub = logs.length;
+  sandbox.setOpsSubtypeFilter('buy');
+  sandbox.setOpsSubtypeFilter('dividend');
+  sandbox.setOpsSubtypeFilter('nonsense');
+  assert(rowCount() === 1 && els['ops-list'].innerHTML.includes('Покупка')
+    && logs.length === logCountSub,
+    'повторный выбор и пункт чужого типа игнорируются');
+  assert(logs.some(l => l.msg === 'Фильтр истории операций: Продажа'),
+    'выбор пункта пишется в журнал');
+  // Клик мимо группы фильтра закрывает дропдаун (клик по самой группе —
+  // пилюля, пункт — не доходит до закрытия); Escape закрывает и возвращает
+  // фокус активной пилюле
+  sandbox.setOpsTypeFilter('trade');
+  assert(isOpen(), 'подготовка: дропдаун открыт');
+  fireDoc('click', { target: { closest: (sel) => (sel === '.ops-type-filter' ? {} : null) } });
+  assert(isOpen() && expanded('trade') === 'true', 'клик по группе фильтра: дропдаун остаётся открытым');
+  fireDoc('click', { target: { closest: () => null } });
+  assert(!isOpen() && expanded('trade') === 'false', 'клик мимо: дропдаун закрыт, aria-expanded сброшен');
+  sandbox.setOpsTypeFilter('trade');
+  assert(isOpen(), 'подготовка: дропдаун снова открыт');
+  const focusedBeforeEsc = focused.length;
+  fireDoc('keydown', { key: 'Escape' });
+  assert(!isOpen() && expanded('trade') === 'false', 'Escape: дропдаун закрыт, aria-expanded сброшен');
+  assert(focused.length === focusedBeforeEsc + 1 && focused[focused.length - 1] === 'trade',
+    'Escape: фокус возвращён пилюле «Сделки»');
+  fireDoc('keydown', { key: 'Escape' });
+  assert(focused.length === focusedBeforeEsc + 1, 'Escape при закрытом дропдауне: без действий');
+  // Смена типа сбрасывает уточнение: направление сделки к выплатам не
+  // относится — иначе таблица осталась бы пустой; дропдаун переезжает
+  // под новую пилюлю
+  sandbox.setOpsSubtypeFilter('sell');
+  sandbox.setOpsTypeFilter('income');
+  assert(isOpen() && rowCount() === 1 && els['ops-list'].innerHTML.includes('Дивиденд')
+    && pill('income').label.textContent === 'Выплаты' && pill('trade').label.textContent === 'Сделки',
+    'переход к «Выплаты»: дропдаун открыт под новой пилюлей, уточнение сброшено, все выплаты');
+  assert(menu.style.left === '140px' && expanded('income') === 'true' && expanded('trade') === 'false',
+    'дропдаун переехал под «Выплаты», aria-expanded — за ним');
+  assert(JSON.stringify(items()) === JSON.stringify([['', 'Все выплаты'], ['dividend', 'Дивиденд'], ['coupon', 'Купон']]),
+    `пункты выплат: ${items().map(i => i[1]).join(' / ')}`);
+  sandbox.setOpsSubtypeFilter('coupon');
+  assert(rowCount() === 0
+    && els['ops-list'].innerHTML.includes('Под фильтр не попала ни одна операция')
+    && !els['ops-list'].innerHTML.includes('Операций пока нет'),
+    '«Выплаты» + «Купон» (купона в журнале нет): empty-state «под фильтр», а не «журнал пуст»');
+  assert(pill('income').label.textContent === 'Выплаты · Купон', 'пилюля подписана «Выплаты · Купон»');
+  sandbox.setOpsSubtypeFilter('dividend');
+  assert(rowCount() === 1 && els['ops-list'].innerHTML.includes('deleteIncome(10)'),
+    '«Выплаты» + «Дивиденд»: выплата SBER');
+  // Повторный клик по «Выплаты»: выбор сохранён, дропдаун снова открыт
+  sandbox.setOpsTypeFilter('income');
+  assert(isOpen() && picked() === 'dividend' && rowCount() === 1
+    && pill('income').label.textContent === 'Выплаты · Дивиденд',
+    'повторный клик по «Выплаты»: дропдаун открыт, выбор «Дивиденд» сохранён');
+  // Пункт «Все выплаты» снимает уточнение
+  sandbox.setOpsSubtypeFilter('');
+  assert(rowCount() === 1 && picked() === '' && pill('income').label.textContent === 'Выплаты',
+    'пункт «Все выплаты»: уточнение снято, пилюля без подписи');
+  // Уточнение складывается с фильтром тикера: у GAZP покупок нет
+  sandbox.setOpsTypeFilter('trade');
+  sandbox.setOpsSubtypeFilter('buy');
+  els['ops-symbol-select'].value = 'GAZP';
+  sandbox.renderOpsList();
+  assert(rowCount() === 0 && els['ops-list'].innerHTML.includes('Под фильтр не попала ни одна операция'),
+    '«Покупка» + тикер GAZP (там только продажа): пусто под фильтрами');
+  els['ops-symbol-select'].value = '';
+  // Пустой журнал — приглашение записать операцию (не «под фильтр»)
+  vm.runInContext('opsFeed = []', sandbox);
+  sandbox.renderOpsList();
+  assert(els['ops-list'].innerHTML.includes('Операций пока нет')
+    && !els['ops-list'].innerHTML.includes('Под фильтр'),
+    'пустой журнал: приглашение записать операцию, а не «под фильтр»');
+  await sandbox.loadOpsHistory(); // журнал на месте — перечитываем из мока
+  assert(rowCount() === 1 && els['ops-list'].innerHTML.includes('Покупка'),
+    'перечитанный журнал: уточнение «Покупка» по-прежнему действует');
+  // «Все»: дропдаун закрыт и без пунктов, пилюли свёрнуты, показано всё
+  sandbox.setOpsTypeFilter('all');
+  assert(!isOpen() && menu.innerHTML === '' && rowCount() === 3
+    && expanded('trade') === 'false' && expanded('income') === 'false'
+    && pill('trade').label.textContent === 'Сделки',
+    'режим «Все»: дропдаун закрыт и пуст, обе пилюли свёрнуты, все три операции');
 
   // Фильтр тикера: только SBER (покупка + выплата, продажа GAZP скрыта)
   els['ops-symbol-select'].value = 'SBER';
@@ -565,6 +757,57 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
   mockIncome.pop();
   sandbox.lastPortfolioData.positions = sandbox.lastPortfolioData.positions
     .filter(p => p.symbol !== 'SU26249RMFS1');
+
+  // --- 10) Разметка и стили шапки «История операций» ---
+  // Пилюли «Сделки» / «Выплаты» — триггеры дропдауна (aria-haspopup,
+  // aria-expanded, каретка, подпись .ops-type-label); сам дропдаун
+  // #ops-subtype-menu — в группе фильтра за переключателем. Группа прижата
+  // к заголовку: раньше переключатель вставал по центру строки
+  // (space-between трёх детей). Карточки «Позиции» и «История операций»
+  // разведены отступом — без него рамки стояли вплотную и читались как
+  // одна панель
+  const pageHtml = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  const opsHeaderAt = pageHtml.indexOf('id="ops-type-switch"');
+  const groupOpen = pageHtml.lastIndexOf('<div class="ops-type-filter">', opsHeaderAt);
+  const menuAt = pageHtml.indexOf('id="ops-subtype-menu"', opsHeaderAt);
+  const actionsAt = pageHtml.indexOf('table-header-actions ops-header-actions', opsHeaderAt);
+  assert(groupOpen !== -1 && groupOpen < opsHeaderAt && opsHeaderAt < menuAt && menuAt < actionsAt,
+    'index.html: дропдаун — в группе фильтра, за переключателем, до селектов справа');
+  const menuTag = menuAt !== -1 ? pageHtml.slice(pageHtml.lastIndexOf('<div', menuAt), pageHtml.indexOf('>', menuAt) + 1) : '';
+  assert(menuTag.includes('class="ops-subtype-menu"') && menuTag.includes('role="menu"')
+    && !menuTag.includes('open'),
+    `index.html: дропдаун — меню (role=menu), в разметке закрыт («${menuTag.slice(0, 70)}…»)`);
+  const pillTag = (type) => {
+    const at = pageHtml.indexOf(`data-ops-type="${type}"`, opsHeaderAt);
+    return at === -1 ? '' : pageHtml.slice(pageHtml.lastIndexOf('<button', at), pageHtml.indexOf('</button>', at));
+  };
+  for (const type of ['trade', 'income']) {
+    const tag = pillTag(type);
+    assert(tag.includes('aria-haspopup="menu"') && tag.includes('aria-expanded="false"')
+      && tag.includes(`onclick="setOpsTypeFilter('${type}')"`)
+      && tag.includes('<span class="ops-type-label">') && tag.includes('<span class="ops-type-caret" aria-hidden="true">▾</span>'),
+      `index.html: пилюля «${type}» — триггер дропдауна (haspopup, aria-expanded, каретка, подпись)`);
+  }
+  assert(pillTag('all').includes(`onclick="setOpsTypeFilter('all')"`) && !pillTag('all').includes('aria-haspopup'),
+    'index.html: «Все» — обычная пилюля, без дропдауна');
+  assert(/<h3 class="table-title">История операций<\/h3>\s*(?:<!--[\s\S]*?-->\s*)*<div class="ops-type-filter">/.test(pageHtml),
+    'index.html: группа фильтра идёт сразу за заголовком');
+  const cssText = fs.readFileSync(path.join(__dirname, '..', 'css', 'styles.css'), 'utf8');
+  assert(/\.portfolio-kind-switch,\s*\.ops-type-filter\s*\{\s*margin-right:\s*auto;?\s*\}/.test(cssText),
+    'styles.css: группа фильтра прижата к заголовку (margin-right: auto)');
+  assert(/\.ops-type-filter\s*\{\s*position:\s*relative/.test(cssText),
+    'styles.css: группа — positioned-родитель дропдауна (он открывается под пилюлей)');
+  assert(/\.ops-subtype-menu\s*\{[^}]*display:\s*none;[^}]*position:\s*absolute/.test(cssText)
+    && /\.ops-subtype-menu\.open\s*\{\s*display:\s*block/.test(cssText),
+    'styles.css: дропдаун скрыт, класс .open показывает его (общий каркас дропдаунов)');
+  assert(/\.ops-subtype-item\.selected::after\s*\{[^}]*background:\s*var\(--accent\)/.test(cssText),
+    'styles.css: текущий пункт дропдауна отмечен галочкой акцентом');
+  assert(/\.portfolio-table-container \+ \.portfolio-table-container\s*\{\s*margin-top:\s*var\(--space-8\);?\s*\}/.test(cssText),
+    'styles.css: отступ между карточками «Позиции» и «История операций»');
+  assert((cssText.match(/\.portfolio-table-container \+ \.portfolio-table-container\s*\{\s*margin-top:\s*var\(--space-4\)/g) || []).length === 1,
+    'styles.css: на телефоне отступ между карточками — шаг мобильного слоя (16px)');
+  assert(/\.ops-subtype-item\s*\{\s*min-height:\s*40px/.test(cssText),
+    'styles.css: на телефоне пункты дропдауна — 40px тач-таргет');
 
   console.log();
   if (failures) {
