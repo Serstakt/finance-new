@@ -80,6 +80,10 @@ const sandbox = {
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
+// js/utils.js — общий каркас дропдаунов (makeDropdownController): portfolio.js
+// строит на нём дропдаун уточнения при загрузке (в index.html utils.js идёт
+// раньше)
+vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'utils.js'), 'utf8'), sandbox);
 vm.runInContext(fs.readFileSync(path.join(__dirname, '..', 'js', 'portfolio.js'), 'utf8'), sandbox);
 // loadPortfolio перезаписывается portfolio.js — подменяем после загрузки:
 // для теста сохранения перечитывать раздел не нужно

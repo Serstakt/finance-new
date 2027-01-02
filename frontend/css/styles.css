@@ -2453,6 +2453,11 @@ dialog.modal-overlay::backdrop {
   overflow-x: auto;
 }
 
+/* «Позиции» и «История операций» — две карточки таблиц друг под другом.
+   Без отступа их рамки стояли вплотную и читались как одна панель; отступ —
+   тот же, что под сводкой и диаграммами */
+.portfolio-table-container + .portfolio-table-container { margin-top: var(--space-8); }
+
 .table-title {
   font-size: 16px;
   font-weight: 600;
@@ -2471,12 +2476,73 @@ dialog.modal-overlay::backdrop {
 }
 .table-header-row .table-title { margin-bottom: 0; }
 
-/* Фильтр бумаг «Все / Акции / Облигации» (js/portfolio.js
-   setPortfolioKindFilter) в шапке «Позиции». Визуал — тот же пилюльный
-   переключатель, что у режима диаграммы (класс .chart-mode-switch в
-   разметке). auto-отступ съедает свободное место строки: фильтр прижат
-   к заголовку, кнопки справа не разъезжаются по space-between */
-.portfolio-kind-switch { margin-right: auto; }
+/* Фильтры в шапках таблиц — «Все / Акции / Облигации» у «Позиций»
+   (.portfolio-kind-switch) и группа «Все / Сделки / Выплаты» с дропдауном
+   уточнения у «Истории операций» (.ops-type-filter). Визуал — тот же
+   пилюльный переключатель, что у режима диаграммы (класс .chart-mode-switch
+   в разметке). auto-отступ съедает свободное место строки: фильтр прижат
+   к заголовку, кнопки/селекты справа не разъезжаются по space-between
+   (иначе фильтр вставал по центру строки) */
+.portfolio-kind-switch, .ops-type-filter { margin-right: auto; }
+
+/* Группа фильтра «Истории операций»: positioned-родитель дропдауна
+   уточнения — тот открывается под активной пилюлей, отступ слева считает
+   syncOpsSubtypeMenu (js/portfolio.js) от начала группы */
+.ops-type-filter { position: relative; }
+
+/* Пилюли «Сделки» / «Выплаты» — с кареткой списка; подпись (.ops-type-label)
+   несёт выбранное уточнение («Сделки · Продажа»). Зазор между подписью и
+   кареткой уже кнопочного: каретка — часть подписи, не иконка */
+#ops-type-switch .btn-secondary { gap: 4px; }
+.ops-type-caret { flex: none; font-size: 10px; line-height: 1; }
+
+/* Дропдаун уточнения (общий каркас дропдаунов, js/utils.js: класс .open
+   показывает меню). Вид — как меню фильтров «Облигаций» (.bonds-menu):
+   панель, радиус md, тень 2; над липкой шапкой таблицы (z-index 1) */
+.ops-subtype-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 60;
+  min-width: 160px;
+  padding: 6px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-2);
+}
+.ops-subtype-menu.open { display: block; }
+.ops-subtype-item {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  width: 100%;
+  border: none;
+  background: none;
+  text-align: left;
+  color: var(--text);
+  font-size: 13px;
+  font-family: var(--font-main);
+  white-space: nowrap;
+  padding: 7px 10px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.ops-subtype-item:hover { background: var(--hover); }
+/* Текущий пункт — синяя галочка справа (маска, как в меню селектора
+   списков), строка не заливается */
+.ops-subtype-item.selected { font-weight: 600; }
+.ops-subtype-item.selected::after {
+  content: '';
+  flex: none;
+  width: 14px;
+  height: 14px;
+  margin-left: auto;
+  background: var(--accent);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m5 12.5 4.5 4.5L19 7'/%3E%3C/svg%3E") center / 14px no-repeat;
+}
 
 /* Пара кнопок таблицы: главное действие и пересчёт по журналу рядом */
 .table-header-actions {
@@ -6096,6 +6162,10 @@ dialog.modal-overlay::backdrop {
     padding: 0; overflow: visible;
     background: transparent; border: none; border-radius: 0;
   }
+  /* Между «Позициями» и «Историей операций» — шаг секций мобильного слоя
+     (десктопные 32px здесь велики: сама последняя карточка позиции добавляет
+     ещё 10px) */
+  .portfolio-table-container + .portfolio-table-container { margin-top: var(--space-4); }
   .table-header-row { flex-wrap: wrap; row-gap: 10px; margin-bottom: 12px; }
   .table-header-row .table-title { flex: 1 1 auto; }
   /* Кнопки «Добавить позицию» + «Пересчитать по журналу» (группа
@@ -6319,6 +6389,9 @@ dialog.modal-overlay::backdrop {
      группа переносит, длинный вариант обрезается многоточием */
   .ops-header-actions { flex-wrap: wrap; }
   .ops-select { flex: 1 1 130px; max-width: 100%; padding-left: 12px; }
+  /* Дропдаун уточнения под пилюлей: пункты 40px — тач-таргет, как у самих
+     пилюль переключателя */
+  .ops-subtype-item { min-height: 40px; font-size: 14px; }
 }
 
 /* Самые узкие телефоны (≤340px, iPhone SE первого поколения и ровесники):

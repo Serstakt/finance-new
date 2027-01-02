@@ -2005,11 +2005,42 @@ window.deleteIncome = async function(incomeId) {
 
 let opsFeed = [];           // [{type: 'trade'|'income', entry: {…}}]
 let opsFilterType = 'all';  // 'all' | 'trade' | 'income'
+// Уточнение внутри типа — значение пункта дропдауна #ops-subtype-menu: у
+// сделок направление (side), у выплат — вид (kind); '' — все операции типа.
+// В режиме «Все» дропдауна нет, значение сброшено
+let opsSubtype = '';
 let opsLoaded = false;
 // Таблица отрисована, когда снимка портфеля ещё не было (первый вход в
 // раздел: журналы читаются быстрее котировок) — подписи облигаций могли
 // остаться SECID'ами; приход снимка перерисует таблицу (loadPortfolio)
 let opsRenderedWithoutPortfolio = false;
+
+// Варианты дропдауна уточнения по типу фильтра: [значение, подпись]. Первый
+// вариант ('') — все операции типа
+const OPS_SUBTYPE_OPTIONS = {
+  trade: [['', 'Все сделки'], ['buy', 'Покупка'], ['sell', 'Продажа']],
+  income: [['', 'Все выплаты'], ['dividend', 'Дивиденд'], ['coupon', 'Купон']],
+};
+
+// Открытие/закрытие дропдауна — общий каркас (makeDropdownController,
+// js/utils.js). Клик мимо группы фильтра и Escape закрывают через
+// setOpsSubtypeMenuOpen — она же переподписывает aria-expanded у
+// пилюль-триггеров («Сделки», «Выплаты»); триггеров два, поэтому каркасу
+// toggle не передаём
+const opsSubtypeCtrl = window.makeDropdownController({
+  menu: document.getElementById('ops-subtype-menu'),
+});
+window.bindDropdownOutsideClose([{
+  root: '.ops-type-filter',
+  ctrl: { isOpen: () => opsSubtypeCtrl.isOpen(), close: () => setOpsSubtypeMenuOpen(false) },
+}]);
+document.addEventListener('keydown', (e) => {
+  // Escape закрывает дропдаун и возвращает фокус активной пилюле — иначе
+  // он оставался бы на скрытом пункте
+  if (e.key !== 'Escape' || !setOpsSubtypeMenuOpen(false)) return;
+  const pill = opsTypeButton(opsFilterType);
+  if (pill) pill.focus();
+});
 
 // Сортировка ленты: поле + направление в одном значении <select>
 // (#ops-sort-select). По умолчанию — новые сверху; «сначала старые» —
@@ -2182,25 +2213,104 @@ function refreshOpsLabels() {
   if (listEl) listEl.scrollTop = scrollTop;
 }
 
-// Клиентские фильтры поверх полной таблицы: тип (segmented) и тикер (<select>,
-// onchange=renderOpsList в разметке). Портфель выбран на бэкенде
-// (portfolioQuery) — таблицы чужого портфеля в кеше нет
+// Клиентские фильтры поверх полной таблицы: тип (segmented) с уточнением
+// (дропдаун #ops-subtype-menu) и тикер (<select>, onchange=renderOpsList в
+// разметке). Портфель выбран на бэкенде (portfolioQuery) — таблицы чужого
+// портфеля в кеше нет
 function filteredOps() {
   const symbol = (document.getElementById('ops-symbol-select') || {}).value || '';
   return opsFeed.filter(op => {
     if (opsFilterType !== 'all' && op.type !== opsFilterType) return false;
+    if (opsSubtype && (op.type === 'trade' ? op.entry.side : op.entry.kind) !== opsSubtype) return false;
     if (symbol && op.entry.symbol !== symbol) return false;
     return true;
   });
 }
 
+// Пилюля типа (index.html #ops-type-switch [data-ops-type])
+function opsTypeButton(type) {
+  return [...document.querySelectorAll('#ops-type-switch [data-ops-type]')]
+    .find(b => b.dataset.opsType === type) || null;
+}
+
+// Подпись пилюли «Сделки» / «Выплаты» (.ops-type-label): с выбранным
+// уточнением — «Сделки · Продажа», без него — просто «Сделки»
+function opsTypeLabel(type) {
+  const base = type === 'trade' ? 'Сделки' : 'Выплаты';
+  const current = (OPS_SUBTYPE_OPTIONS[type] || []).find(([value]) => value === opsSubtype);
+  return current && current[0] ? `${base} · ${current[1]}` : base;
+}
+
+// Состояние дропдауна под текущий тип: пункты, отметка текущего, подписи
+// пилюль и aria-expanded. Выбор, не относящийся к новому типу (направление
+// сделки среди выплат), сбрасывается на «все» — иначе фильтр оставил бы
+// таблицу пустой. В режиме «Все» пунктов нет
+function syncOpsSubtypeMenu() {
+  const options = OPS_SUBTYPE_OPTIONS[opsFilterType];
+  if (!options || !options.some(([value]) => value === opsSubtype)) opsSubtype = '';
+  const menu = document.getElementById('ops-subtype-menu');
+  if (menu) {
+    menu.innerHTML = (options || []).map(([value, label]) => {
+      const current = value === opsSubtype;
+      return `<button type="button" role="menuitemradio" aria-checked="${current}" class="ops-subtype-item${current ? ' selected' : ''}" data-ops-subtype="${value}" onclick="setOpsSubtypeFilter('${value}')">${label}</button>`;
+    }).join('');
+  }
+  const open = opsSubtypeCtrl.isOpen();
+  document.querySelectorAll('#ops-type-switch [data-ops-type]').forEach(b => {
+    const type = b.dataset.opsType;
+    const label = b.querySelector('.ops-type-label');
+    if (label) label.textContent = opsTypeLabel(type);
+    if (OPS_SUBTYPE_OPTIONS[type]) b.setAttribute('aria-expanded', String(open && type === opsFilterType));
+  });
+}
+
+// Показать/спрятать дропдаун и переподписать пилюли. Открывается он под
+// активной пилюлей: отступ слева — от начала группы (.ops-type-filter,
+// positioned-родитель) до пилюли. Возвращает true, если дропдаун был открыт
+// (закрытие закрытого — false: на этом строится Escape-обработчик)
+function setOpsSubtypeMenuOpen(open) {
+  let wasOpen = true;
+  if (open) {
+    const menu = document.getElementById('ops-subtype-menu');
+    const pill = opsTypeButton(opsFilterType);
+    if (menu && pill) menu.style.left = `${pill.offsetLeft}px`;
+    opsSubtypeCtrl.open();
+  } else {
+    wasOpen = opsSubtypeCtrl.close();
+  }
+  syncOpsSubtypeMenu();
+  return wasOpen;
+}
+
 window.setOpsTypeFilter = function(type) {
   if (!['all', 'trade', 'income'].includes(type)) return;
+  const sameType = type === opsFilterType;
   opsFilterType = type;
   document.querySelectorAll('#ops-type-switch [data-ops-type]').forEach(b => {
     b.classList.toggle('active', b.dataset.opsType === type);
   });
+  // «Сделки» / «Выплаты»: дропдаун уточнения открывается сразу под пилюлей
+  // (повторный клик по активной пилюле сворачивает/разворачивает его),
+  // «Все» — закрывает
+  if (type === 'all') setOpsSubtypeMenuOpen(false);
+  else setOpsSubtypeMenuOpen(sameType ? !opsSubtypeCtrl.isOpen() : true);
   renderOpsList();
+};
+
+// Выбор пункта дропдауна (onclick в пункте): фильтрует ленту в рамках типа,
+// не мешая сортировке и фильтру тикера. Дропдаун закрывает, фокус возвращает
+// пилюле; повторный выбор того же пункта — только закрыть
+window.setOpsSubtypeFilter = function(value) {
+  const options = OPS_SUBTYPE_OPTIONS[opsFilterType];
+  if (!options || !options.some(([v]) => v === value)) return;
+  const changed = value !== opsSubtype;
+  opsSubtype = value;
+  setOpsSubtypeMenuOpen(false);
+  const pill = opsTypeButton(opsFilterType);
+  if (pill) pill.focus();
+  if (!changed) return;
+  renderOpsList();
+  log(`Фильтр истории операций: ${options.find(([v]) => v === value)[1]}`, 'info');
 };
 
 window.renderOpsList = function() {
@@ -2209,7 +2319,12 @@ window.renderOpsList = function() {
   if (!window.lastPortfolioData) opsRenderedWithoutPortfolio = true;
   const ops = sortOps(filteredOps());
   if (!ops.length) {
-    listEl.innerHTML = opsTableHtml(opsMessageRow('Операций пока нет — запишите сделку или выплату в модалке тикера.'));
+    // Журнал пуст — приглашение записать операцию; операции есть, но ни одна
+    // не прошла под фильтры (как «Под фильтр …» у таблицы позиций) — иначе
+    // приглашение выглядело бы пропажей журнала
+    listEl.innerHTML = opsTableHtml(opsMessageRow(opsFeed.length
+      ? 'Под фильтр не попала ни одна операция'
+      : 'Операций пока нет — запишите сделку или выплату в модалке тикера.'));
     return;
   }
   listEl.innerHTML = opsTableHtml(ops.map(opsRowHtml).join(''));
