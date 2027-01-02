@@ -1301,14 +1301,18 @@
                 </table>
             </div>
 
-            <!-- История операций: единая лента всех сделок портфеля (включая
+            <!-- История операций: таблица всех сделок портфеля (включая
                  полностью закрытые тикеры — их строк в таблице позиций уже
                  нет, и раньше их история была недоступна) и полученных
-                 выплат (дивиденды/купоны). Ленту собирает loadOpsHistory
-                 (js/portfolio.js) из двух журналов — сделок
-                 (portfolio_transactions) и выплат (portfolio_income),
-                 фильтры типа/тикера и удаление записей — клиентские.
-                 Клик по тикеру открывает модалку «История сделок» тикера. -->
+                 выплат (дивиденды/купоны). Колонки: операция / дата / тикер /
+                 количество / цена / общая сумма / действия. Таблицу собирает
+                 loadOpsHistory + renderOpsList (js/portfolio.js) из двух
+                 журналов — сделок (portfolio_transactions) и выплат
+                 (portfolio_income); облигации подписаны именем, как в
+                 таблице позиций (journalSymbolLabel). Фильтры типа/тикера,
+                 сортировка и удаление записей — клиентские. Клик по тикеру
+                 открывает модалку «История сделок» тикера. #ops-list —
+                 прокручиваемый контейнер (липкая шапка таблицы). -->
             <div class="portfolio-table-container">
                 <div class="table-header-row">
                     <h3 class="table-title">История операций</h3>
@@ -1353,7 +1357,7 @@
                         </select>
                     </div>
                 </div>
-                <div class="deals-list ops-list" id="ops-list">
+                <div class="ops-list" id="ops-list">
                     <div class="deals-empty">Загрузка...</div>
                 </div>
             </div>
@@ -1641,6 +1645,11 @@
                    title="Целое или дробное число: дробная часть — через запятую (например, 250,5). Точка заменяется на запятую" />
             <label class="alert-field-label" for="deal-date">Дата сделки</label>
             <input type="date" class="modal-input" id="deal-date" required />
+            <!-- Комментарий к сделке («доливка», «стоп») — необязательный;
+                 колонка «Комментарий» таблицы операций (PortfolioTransaction.note) -->
+            <label class="alert-field-label" for="deal-note">Комментарий</label>
+            <input type="text" class="modal-input" id="deal-note" maxlength="200"
+                   placeholder="Необязательно (например, «доливка»)" />
             <div class="alert-error" id="deals-error" style="display: none;"></div>
             <div class="modal-buttons">
                 <button class="modal-btn modal-btn-cancel" onclick="closeDealsModal()" type="button">Отмена</button>
@@ -1712,6 +1721,10 @@
                title="Целое или дробное число: дробная часть — через запятую (например, 250,5)" />
         <label class="alert-field-label" for="txn-edit-date">Дата сделки</label>
         <input type="date" class="modal-input" id="txn-edit-date" required />
+        <!-- Комментарий к сделке: пустое поле при сохранении очищает его -->
+        <label class="alert-field-label" for="txn-edit-note">Комментарий</label>
+        <input type="text" class="modal-input" id="txn-edit-note" maxlength="200"
+               placeholder="Необязательно (например, «доливка»)" />
         <div class="alert-error" id="txn-edit-error" style="display: none;"></div>
         <div class="modal-buttons">
             <button class="modal-btn modal-btn-cancel" onclick="closeTxnEditModal()" type="button">Отмена</button>

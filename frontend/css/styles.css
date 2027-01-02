@@ -2724,14 +2724,16 @@ dialog.modal-overlay::backdrop {
   font-size: 12px;
 }
 
-/* Выплаты (дивиденды/купоны) — те же строки журнала, свои pills:
-   дивиденд зелёный (деньги пришли), купон акцентный (у облигаций он
-   плановый, цветом от сделки надо отличать) */
-.deal-pill--dividend { background: color-mix(in srgb, var(--success) 15%, transparent); color: var(--al-success); }
-.deal-pill--coupon { background: color-mix(in srgb, var(--accent) 18%, transparent); color: var(--accent); }
+/* Выплаты (дивиденды/купон) — один жёлтый (warn) пилюль: выплата — это доход
+   и от сделок (зелёная покупка / красная продажа) отличаться должна, а между
+   собой дивиденд и купон — одно и то же действие, «деньги пришли» */
+.deal-pill--dividend,
+.deal-pill--coupon { background: color-mix(in srgb, var(--warn) 16%, transparent); color: var(--al-warn); }
 
-/* Кликабельный тикер в строках журнала — кнопка в стиле текста: для
-   закрытой бумаги это единственный путь к её модалке «История сделок» */
+/* Кликабельный тикер в строках журналов — кнопка в стиле текста: для
+   закрытой бумаги это единственный путь к её модалке «История сделок».
+   Облигации подписаны именем («ОФЗ 26249»): длинное имя колонку не
+   растягивает — обрезается многоточием, SECID — в title */
 .ops-symbol {
   background: transparent;
   border: none;
@@ -2741,24 +2743,109 @@ dialog.modal-overlay::backdrop {
   color: var(--al-text);
   cursor: pointer;
   flex: none;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   border-bottom: 1px dashed color-mix(in srgb, var(--al-text) 35%, transparent);
 }
 .ops-symbol:hover { color: var(--accent); border-bottom-color: var(--accent); }
 
-/* Заметка выплаты («за 2 квартал») — приглушённая, обрезается: полная —
-   в title строки */
+/* Комментарий в строках журнала модалки (.deals-row): приглушённый,
+   обрезается в одну строку — полная запись в title строки */
 .ops-note {
+  display: block;
+  max-width: 320px;
+  font-size: 11px;
   color: var(--al-text-muted);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* Колонка «Комментарий» таблицы операций: текст того же кегля, что строка,
+   до двух строк с многоточием (полный — в title ячейки); ширина ограничена
+   изнутри — длинный комментарий не расталкивает числовые колонки.
+   На телефоне (раздел «21») — целиком */
+.ops-table td.ops-col-comment {
+  text-align: left;
+  color: var(--muted);
+}
+.ops-table td.ops-col-comment .ops-note {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  max-width: 480px;
+  font-size: 12px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+/* Прочерк в колонках «Количество»/«Цена» у выплат — журналу известна
+   только сумма */
+.ops-dash { color: var(--al-text-muted); }
 
-/* Лента «История операций» на странице (vs 220px у журнала в модалке):
-   выше — она одна показывает всю историю портфеля, включая закрытые
-   тикеры */
-.ops-list { max-height: 340px; }
+/* Таблица «История операций» (js/portfolio.js renderOpsList): каркас —
+   .portfolio-table, как у позиций; прокручивается внутри контейнера
+   (vs 220px у журнала в модалке): она одна показывает всю историю портфеля,
+   включая закрытые тикеры. Шапка липкая — колонки видны при прокрутке */
+.ops-list { max-height: 400px; overflow-y: auto; }
 .ops-list .deals-empty { padding: 12px 0; }
+.ops-table th {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  white-space: nowrap;
+}
+/* Дата, тикер и комментарий — слева (у позиций справа стоит всё, кроме
+   первой колонки); числа и кнопки — справа, табличными цифрами, в одну
+   строку */
+.ops-table th:nth-child(2),
+.ops-table th:nth-child(3),
+.ops-table th.ops-col-comment,
+.ops-table td.ops-col-date,
+.ops-table td.ops-col-symbol { text-align: left; }
+.ops-table th.ops-col-num,
+.ops-table td.ops-col-qty,
+.ops-table td.ops-col-price,
+.ops-table td.ops-col-sum,
+.ops-table td.ops-col-actions { text-align: right; }
+.ops-table td { vertical-align: middle; }
+.ops-table td.ops-col-date,
+.ops-table td.ops-col-qty,
+.ops-table td.ops-col-price,
+.ops-table td.ops-col-sum,
+.ops-table td.ops-col-actions {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.ops-table td.ops-col-date { color: var(--muted); }
+.ops-table td.ops-col-sum { font-weight: 600; }
+/* Кнопки строки — те же карандаш/крестик, что в журнале модалки
+   (.deals-edit / .deals-del), но в рамке — как .btn-icon у позиций */
+.ops-table .deals-edit,
+.ops-table .deals-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  font-size: 12px;
+  border: 1px solid var(--surface-3);
+  color: var(--muted);
+  margin-left: 4px;
+  vertical-align: middle;
+}
+.ops-table .deals-edit:hover {
+  background: color-mix(in srgb, var(--accent) 15%, transparent);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.ops-table .deals-del:hover {
+  background: color-mix(in srgb, var(--danger) 15%, transparent);
+  color: var(--danger);
+  border-color: var(--danger);
+}
+.ops-table td.empty-state { text-align: center; color: var(--muted); padding: 32px; }
 
 /* Селекты шапки «История операций» (сортировка, тикер): компактный
    десктопный вид — тот же шеврон, что у .reports-company-select, но без её
@@ -6160,16 +6247,72 @@ dialog.modal-overlay::backdrop {
   .deals-del { grid-column: 5; grid-row: 1; width: 36px; height: 36px; font-size: 14px; }
   .deals-qty { grid-column: 1 / 4; grid-row: 2; }
   .deals-sum { grid-column: 5; grid-row: 2; justify-self: end; margin-left: 0; }
-  /* Лента «История операций» — на странице, не в диалоге: ограничение
+  /* Комментарий в строке журнала модалки (вкладки «Сделки» и «Выплаты»):
+     третьей строкой, на всю ширину до кнопок; в одну строку с количеством
+     на телефоне не помещается */
+  .deals-row .ops-note { grid-column: 1 / 4; grid-row: 3; max-width: 100%; }
+  /* Таблица «История операций» — на странице, не в диалоге: ограничение
      высоты сохраняем, иначе длинный журнал растянет раздел на экраны.
-     Тикер в строке — колонка 3 (после даты), заметка выплаты — вторая
-     строка, на всю ширину до суммы */
+     Строка → карточка операции (тот же приём, что у позиций: data-label
+     ячеек-чисел ставит renderOpsList, шапку прячем клип-ректом):
+     «пилюля · дата … кнопки», ниже тикер с заметкой, пара «Кол-во / Цена»
+     и общая сумма */
   .ops-list { max-height: 320px; overflow-y: auto; }
-  .ops-symbol {
-    grid-column: 3; grid-row: 1; justify-self: start;
-    max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  .ops-table, .ops-table tbody { display: block; width: 100%; }
+  .ops-table thead {
+    position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
   }
-  .ops-note { grid-column: 1 / 4; grid-row: 2; }
+  .ops-table tr {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 6px 10px;
+    padding: 12px;
+    margin-bottom: 10px;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+  }
+  .ops-table tbody tr:hover { background: var(--surface); }
+  .ops-table td {
+    display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between;
+    gap: 0 6px; min-width: 0;
+    padding: 0; border: none;
+  }
+  .ops-table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted); font-size: 12px; font-weight: 500;
+  }
+  .ops-table td.ops-col-op { grid-column: 1; grid-row: 1; }
+  .ops-table td.ops-col-date { grid-column: 1; grid-row: 2; }
+  /* Кнопки — 36×36 (как в журнале модалки): пальцем легко попасть;
+     прижаты вправо на уровне пилюли и даты */
+  .ops-table td.ops-col-actions {
+    grid-column: 2; grid-row: 1 / span 2;
+    align-items: center; justify-content: flex-end; gap: 4px;
+  }
+  .ops-table .deals-edit, .ops-table .deals-del { width: 36px; height: 36px; margin-left: 0; font-size: 14px; }
+  /* Тикер — под разделителем, на всю ширину карточки */
+  .ops-table td.ops-col-symbol {
+    grid-column: 1 / -1; grid-row: 3;
+    margin-top: 2px; padding-top: 10px; border-top: 1px solid var(--border);
+  }
+  .ops-table td.ops-col-qty { grid-column: 1; grid-row: 4; }
+  .ops-table td.ops-col-price { grid-column: 2; grid-row: 4; }
+  .ops-table td.ops-col-sum { grid-column: 1 / -1; grid-row: 5; font-size: 15px; font-weight: 700; }
+  /* Комментарий — целиком (на десктопе обрезается до двух строк), длинный
+     текст переносится по словам */
+  .ops-table td.ops-col-comment { grid-column: 1 / -1; grid-row: 6; }
+  .ops-table td.ops-col-comment .ops-note {
+    display: block; -webkit-line-clamp: none;
+    max-width: 100%; white-space: normal;
+  }
+  /* Режим «Выплаты» (класс .ops-table--income): ячеек количества и цены
+     нет — сумма поднимается на их строку, комментарий — следом. Правила
+     стоят после общих: та же специфичность, порядок решает */
+  .ops-table--income td.ops-col-sum { grid-row: 4; }
+  .ops-table--income td.ops-col-comment { grid-row: 5; }
+  .ops-table td.empty-state { display: block; text-align: center; padding: 32px 12px; }
   /* Селекты шапки «История операций» (сортировка, тикер): без поля под
      иконку слева (у .portfolio-sort-select оно оставлено под декоративный
      значок), делят строку поровну; на самых узких телефонах переносятся —

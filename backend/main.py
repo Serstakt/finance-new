@@ -947,13 +947,14 @@ async def add_transaction_endpoint(payload: schemas.TransactionCreate):
 
     Покупка доливает в позицию по средневзвешенной цене (позиция
     создаётся при её отсутствии), продажа уменьшает количество — ноль
-    удаляет позицию. 400 — некорректные поля или продажа без позиции.
+    удаляет позицию. note — необязательный комментарий к сделке.
+    400 — некорректные поля или продажа без позиции.
     """
     try:
         return portfolio_service.add_transaction(
             payload.symbol, payload.side, payload.quantity,
             payload.price, payload.traded_at,
-            portfolio_id=payload.portfolio_id
+            portfolio_id=payload.portfolio_id, note=payload.note
         )
     except ValueError as ve:
         raise HTTPException(status_code=400, detail=str(ve))
@@ -975,18 +976,19 @@ async def delete_transaction_endpoint(txn_id: int):
 @app.put("/api/portfolio/transactions/{txn_id}")
 async def update_transaction_endpoint(txn_id: int,
                                       payload: schemas.TransactionUpdate):
-    """Правит запись журнала сделок (side/quantity/price/traded_at,
+    """Правит запись журнала сделок (side/quantity/price/traded_at/note,
     каждое поле опционально) и пересчитывает позицию тикера.
 
     Позиция базового тикера после правки = реплей всех его сделок
     («Пересчитать по журналу», только один тикер): правка покупки меняет
-    среднюю позиции, продажа в ноль удаляет её. Символ не правится.
+    среднюю позиции, продажа в ноль удаляет её. Символ не правится;
+    note пустой строкой очищает комментарий.
     404 — записи нет; 400 — некорректные поля.
     """
     try:
         return portfolio_service.update_transaction(
             txn_id, payload.side, payload.quantity,
-            payload.price, payload.traded_at)
+            payload.price, payload.traded_at, note=payload.note)
     except LookupError:
         raise HTTPException(status_code=404, detail="Сделка не найдена")
     except ValueError as ve:
