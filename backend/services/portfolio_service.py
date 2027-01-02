@@ -65,6 +65,10 @@ class PortfolioTransaction(Base):
     side = Column(String, nullable=False)  # buy | sell
     quantity = Column(Float, nullable=False)
     price = Column(Float, nullable=False)
+    # Комментарий пользователя к сделке («доливка», «стоп») — необязательный,
+    # на расчёты не влияет; показывается в колонке «Комментарий» таблицы
+    # операций. Аналог note у PortfolioIncome.
+    note = Column(String, nullable=True)
     traded_at = Column(DateTime, nullable=False, default=datetime.utcnow, index=True)
     created_at = Column(DateTime, default=datetime.utcnow)
     # Портфель сделки (см. Portfolio). None-фильтр в list_transactions
@@ -121,9 +125,10 @@ def _migrate_multi_portfolio() -> None:
 
     - positions: пересборка с колонкой portfolio_id; все старые строки
       получают 'default' («Портфель РФ»);
-    - portfolio_transactions: просто ADD COLUMN с DEFAULT 'default'
+    - portfolio_transactions: ADD COLUMN с DEFAULT 'default' для portfolio_id
       (SQLite разрешает ADD COLUMN NOT NULL только с константным default —
-      это наш случай);
+      это наш случай) и ADD COLUMN note (комментарий к сделке, NULL у
+      старых записей — «без комментария»);
     - индекс по journal-колонке создаётся отдельно: ALTER TABLE не
       переносит индексы из метаданных SQLAlchemy.
     """
@@ -154,6 +159,8 @@ def _migrate_multi_portfolio() -> None:
                     "ALTER TABLE portfolio_transactions "
                     "ADD COLUMN portfolio_id VARCHAR NOT NULL DEFAULT 'default'"
                 )
+            if tx_cols and "note" not in tx_cols:
+                con.execute("ALTER TABLE portfolio_transactions ADD COLUMN note VARCHAR")
             con.execute(
                 "CREATE INDEX IF NOT EXISTS ix_portfolio_transactions_portfolio_id "
                 "ON portfolio_transactions (portfolio_id)"
@@ -311,6 +318,7 @@ def _txn_to_dict(t: PortfolioTransaction) -> dict:
         "side": t.side,
         "quantity": t.quantity,
         "price": t.price,
+        "note": t.note,
         "traded_at": t.traded_at.isoformat() if t.traded_at else None,
         "created_at": t.created_at.isoformat() if t.created_at else None,
         "portfolio_id": t.portfolio_id,
@@ -707,7 +715,8 @@ def update_position(symbol: str, quantity: float | None = None,
 
 def add_transaction(symbol: str, side: str, quantity: float, price: float,
                     traded_at: datetime | None = None,
-                    portfolio_id: str = DEFAULT_PORTFOLIO_ID) -> dict:
+                    portfolio_id: str = DEFAULT_PORTFOLIO_ID,
+                    note: str | None = None) -> dict:
     """Записывает сделку в журнал и синхронно обновляет позицию (одна транзакция).
 
     Покупка: доливает в позицию по средневзвешенной цене — как add_position;
@@ -717,6 +726,8 @@ def add_transaction(symbol: str, side: str, quantity: float, price: float,
     отражать реальные сделки, а не корректировки несуществующих позиций.
     Позиция и запись журнала живут в одном портфеле (portfolio_id) —
     сделка из модалки одного портфеля не доливает позицию другого.
+    note — необязательный комментарий к сделке (пустая строка = без
+    комментария), на расчёты не влияет.
 
     Raises:
         ValueError: некорректный side, количество/цена <= 0 или продажа
@@ -737,6 +748,7 @@ def add_transaction(symbol: str, side: str, quantity: float, price: float,
         raise ValueError("Цена должна быть больше нуля")
     if traded_at is None:
         traded_at = datetime.utcnow()
+    note = (str(note).strip() or None) if note else None
 
     with get_session() as db:
         position = (db.query(Position)
@@ -767,7 +779,7 @@ def add_transaction(symbol: str, side: str, quantity: float, price: float,
         txn = PortfolioTransaction(portfolio_id=portfolio_id,
                                    symbol=clean_symbol, side=side,
                                    quantity=quantity, price=price,
-                                   traded_at=traded_at)
+                                   note=note, traded_at=traded_at)
         db.add(txn)
         db.commit()
         db.refresh(txn)
@@ -895,13 +907,14 @@ def _sync_position_with_journal(db, portfolio_id: str, symbol: str) -> str | Non
 def update_transaction(txn_id: int, side: str | None = None,
                        quantity: float | None = None,
                        price: float | None = None,
-                       traded_at: datetime | None = None) -> dict:
+                       traded_at: datetime | None = None,
+                       note: str | None = None) -> dict:
     """Правит запись журнала сделок и догоняет позицию тикера журналом.
 
     Поля опциональны (None = не менять): side (buy|sell), quantity, price,
-    traded_at. Символ НЕ правится: перенос истории между тикерами —
-    удалить запись и записать новую (правка символа вслепую разъехалась
-    бы с позициями обоих тикеров).
+    traded_at, note (пустая строка очищает комментарий). Символ НЕ правится:
+    перенос истории между тикерами — удалить запись и записать новую (правка
+    символа вслепую разъехалась бы с позициями обоих тикеров).
 
     Позиция базового тикера после правки = реплей всех его сделок
     (_sync_position_with_journal): та же семантика, что у синхронного
@@ -920,7 +933,8 @@ def update_transaction(txn_id: int, side: str | None = None,
         ValueError: не передано ни одного поля, некорректный side или
             количество/цена <= 0.
     """
-    if side is None and quantity is None and price is None and traded_at is None:
+    if (side is None and quantity is None and price is None
+            and traded_at is None and note is None):
         raise ValueError("Не указаны поля для изменения")
     if side is not None:
         side = (side or "").strip().lower()
@@ -948,6 +962,8 @@ def update_transaction(txn_id: int, side: str | None = None,
             txn.price = price
         if traded_at is not None:
             txn.traded_at = traded_at
+        if note is not None:
+            txn.note = str(note).strip() or None
         db.flush()
         canonical = _sync_position_with_journal(db, txn.portfolio_id, txn.symbol)
         db.commit()

@@ -350,6 +350,13 @@ window.loadPortfolio = async function(opts) {
 
     const data = await response.json();
     window.lastPortfolioData = data;
+    // Имена облигаций из снимка — в запомненные (подписи журналов, см.
+    // journalSymbolLabel): бумага может быть продана, а её история остаётся.
+    // Таблица операций могла отрисоваться раньше снимка (журналы читаются
+    // быстрее котировок) или в снимке появилась новая облигация —
+    // переподписываем её и фильтр тикеров
+    const namesChanged = rememberBondNames(data.positions);
+    if (namesChanged || opsRenderedWithoutPortfolio) refreshOpsLabels();
     renderPortfolio(data);
     updatePortfolioSummary(data);
     renderPortfolioCharts(data);
@@ -736,6 +743,47 @@ function isBondPosition(pos) {
 function positionLabel(pos) {
   const base = positionBaseTicker(pos);
   return (isBondPosition(pos) && pos.name) ? pos.name : base;
+}
+
+// === ПОДПИСИ БУМАГ В ЖУРНАЛАХ (лента «История операций», модалки сделок) ===
+// Журналы (сделки, выплаты) хранят SECID («SU26249RMFS1»), а облигации в
+// таблице позиций подписаны коротким именем ISS («ОФЗ 26249», positionLabel).
+// Лента и модалки берут подпись из снимка портфеля (window.lastPortfolioData),
+// а для бумаг, которых в позициях уже нет (проданная облигация в истории
+// операций), — из запомненных имён: имена запоминаются при каждой загрузке
+// портфеля и переживают перезагрузку страницы (localStorage), иначе закрытая
+// облигация показывалась бы SECID'ом.
+const BOND_NAMES_LS_KEY = 'portfolioBondNames';
+let bondNames = (() => {
+  try {
+    const v = JSON.parse(localStorage.getItem(BOND_NAMES_LS_KEY) || '{}');
+    return (v && typeof v === 'object') ? v : {};
+  } catch (e) { return {}; }
+})();
+
+function rememberBondNames(positions) {
+  let changed = false;
+  (positions || []).forEach(pos => {
+    // name с бэкенда приходит только облигациям — сам факт имени и есть признак
+    if (pos && pos.name && bondNames[pos.symbol] !== pos.name) {
+      bondNames[pos.symbol] = pos.name;
+      changed = true;
+    }
+  });
+  if (changed) {
+    try { localStorage.setItem(BOND_NAMES_LS_KEY, JSON.stringify(bondNames)); } catch (e) { /* приватный режим */ }
+  }
+  return changed;
+}
+
+// Подпись символа журнала: имя облигации («ОФЗ 26249») или сам тикер —
+// та же подпись, что в таблице позиций (positionLabel), для бумаг вне позиций
+// — запомненное имя, для акций — базовый тикер
+function journalSymbolLabel(symbol) {
+  const pos = ((window.lastPortfolioData || {}).positions || [])
+    .find(p => p.symbol === symbol);
+  if (pos) return positionLabel(pos);
+  return bondNames[symbol] || positionBaseTicker({ symbol });
 }
 
 // Отрисовка таблицы позиций
@@ -1684,7 +1732,8 @@ function hideIncomeError() {
 window.openDealsModal = async function(symbol) {
   dealsModalSymbol = symbol;
   const nameEl = document.getElementById('deals-symbol-name');
-  if (nameEl) nameEl.textContent = symbol;
+  // Подпись — как в таблице позиций: облигация именем («ОФЗ 26249»), не SECID
+  if (nameEl) nameEl.textContent = journalSymbolLabel(symbol);
   hideDealsError();
   hideIncomeError();
   setDealsTab('trades'); // модалка всегда открывается на журнале сделок
@@ -1695,6 +1744,8 @@ window.openDealsModal = async function(symbol) {
   if (price) price.value = '';
   const date = document.getElementById('deal-date');
   if (date) date.value = localTodayStr();
+  const dealNote = document.getElementById('deal-note');
+  if (dealNote) dealNote.value = '';
   // Поля вкладки «Выплаты» — к значениям по умолчанию
   setIncomeKind('dividend');
   const amount = document.getElementById('income-amount');
@@ -1750,10 +1801,14 @@ async function loadDealsList() {
       const cls = t.side === 'sell' ? 'sell' : 'buy';
       const label = t.side === 'sell' ? 'Продажа' : 'Покупка';
       const day = (t.traded_at || '').slice(0, 10).split('-').reverse().join('.');
-      return `<div class="deals-row">
+      // Комментарий к сделке — в строку, если есть; полностью — в title
+      const noteHtml = t.note ? `<span class="ops-note">${window.escapeHtml(t.note)}</span>` : '';
+      const rowTitle = t.note ? ` title="${window.escapeHtml(t.note)}"` : '';
+      return `<div class="deals-row"${rowTitle}>
         <span class="deal-pill deal-pill--${cls}">${label}</span>
         <span class="deals-date">${day}</span>
         <span class="deals-qty">${formatQuantityRu(t.quantity)}шт по ${formatPriceAuto(t.price)} ₽</span>
+        ${noteHtml}
         <span class="deals-sum">${formatPriceAuto(t.quantity * t.price)} ₽</span>
         <button type="button" class="deals-edit" onclick="openTxnEditModal(${t.id})" title="Редактировать сделку (количество, цена, дата, направление)">&#9998;</button>
         <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
@@ -1771,6 +1826,7 @@ window.saveDeal = async function() {
   const quantity = parseDecimalField(document.getElementById('deal-quantity').value);
   const price = parseDecimalField(document.getElementById('deal-price').value);
   const dateStr = document.getElementById('deal-date').value;
+  const note = ((document.getElementById('deal-note') || {}).value || '').trim();
 
   if (isNaN(quantity) || quantity <= 0) return showDealsError('Введите количество — положительное число.');
   if (isNaN(price) || price <= 0) return showDealsError('Введите цену сделки — положительное число.');
@@ -1781,7 +1837,8 @@ window.saveDeal = async function() {
     const res = await window.fetchWithTimeout(API_BASE + '/api/portfolio/transactions', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ symbol: dealsModalSymbol, side, quantity, price, traded_at: dateStr, portfolio_id: window.activePortfolioId })
+      body: JSON.stringify({ symbol: dealsModalSymbol, side, quantity, price, traded_at: dateStr,
+        note, portfolio_id: window.activePortfolioId })
     }, 15000);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));
@@ -1929,20 +1986,30 @@ window.deleteIncome = async function(incomeId) {
 };
 
 // === ИСТОРИЯ ОПЕРАЦИЙ (панель раздела: все сделки + выплаты) ===
-// Единая лента двух журналов активного портфеля — сделок
+// Единая таблица двух журналов активного портфеля — сделок
 // (portfolio_transactions) и выплат (portfolio_income). Панель решает
 // главную проблему таблицы позиций: полностью закрытый тикер исчезает
 // из таблицы, и его история была недоступна — здесь он виден, клик по
-// тикеру открывает модалку «История сделок». Лента грузится при входе
+// тикеру открывает модалку «История сделок». Таблица грузится при входе
 // в раздел и перечитывается после изменений журналов (saveDeal/
 // saveIncome/deleteDeal/deleteIncome/пересчёт), авт refresh её не трогает —
 // котировки на историю не влияют.
-// Написания строк повторяют журнал сделок модалки (.deals-row): те же
-// классы, у выплат — свои pills и заметка вместо «Nшт по X ₽».
+// Колонки: операция / дата / тикер / количество / цена / общая сумма /
+// комментарий / действия (карандаш правки и крестик — как в журнале модалки,
+// .deals-row). Количества и цены у выплат нет (журнал хранит только сумму):
+// в режимах «Все» там прочерк, в режиме «Выплаты» колонки скрыты. Комментарий
+// — у сделки и выплаты (note), обрезается, полный текст в title.
+// Тикер подписан как в таблице позиций (journalSymbolLabel): облигации —
+// именем («ОФЗ 26249»), не SECID. На телефоне строка превращается в карточку
+// (styles.css, раздел «21»: подписи колонок — data-label ячеек).
 
 let opsFeed = [];           // [{type: 'trade'|'income', entry: {…}}]
 let opsFilterType = 'all';  // 'all' | 'trade' | 'income'
 let opsLoaded = false;
+// Таблица отрисована, когда снимка портфеля ещё не было (первый вход в
+// раздел: журналы читаются быстрее котировок) — подписи облигаций могли
+// остаться SECID'ами; приход снимка перерисует таблицу (loadPortfolio)
+let opsRenderedWithoutPortfolio = false;
 
 // Сортировка ленты: поле + направление в одном значении <select>
 // (#ops-sort-select). По умолчанию — новые сверху; «сначала старые» —
@@ -1975,14 +2042,15 @@ function opsAmount(op) {
     : (Number(op.entry.amount) || 0);
 }
 
-// Отсортированная копия ленты (исходный opsFeed не трогаем). Даты — isoformat
-// в одном формате, строковое сравнение корректно; тикеры — localeCompare с
-// натуральными числами (ОФЗ 26249 < 29013). Равные значения — новые сверху
+// Отсортированная копия таблицы (исходный opsFeed не трогаем). Даты — isoformat
+// в одном формате, строковое сравнение корректно; тикеры — по подписи, как
+// в колонке (имя облигации, не SECID), localeCompare с натуральными числами
+// (ОФЗ 26249 < 29013). Равные значения — новые сверху
 function sortOps(ops) {
   const [field, dir] = opsSort.split('-');
   const sign = dir === 'desc' ? -1 : 1;
   const key = (op) => field === 'date' ? opsTimestamp(op)
-    : field === 'symbol' ? String(op.entry.symbol)
+    : field === 'symbol' ? journalSymbolLabel(op.entry.symbol)
       : opsAmount(op);
   return [...ops].sort((a, b) => {
     const ka = key(a), kb = key(b);
@@ -2031,7 +2099,7 @@ window.loadOpsHistory = async function() {
   if (!anyOk) {
     // Оба журнала недоступны (сеть/бэкенд) — показываем ошибку
     console.error('Ошибка загрузки истории операций');
-    if (listEl) listEl.innerHTML = '<div class="deals-empty">Не удалось загрузить историю операций</div>';
+    if (listEl) listEl.innerHTML = opsTableHtml(opsMessageRow('Не удалось загрузить историю операций'));
     return;
   }
   // Обе даты — isoformat в одном формате: строковое сравнение даёт
@@ -2045,22 +2113,78 @@ window.loadOpsHistory = async function() {
   renderOpsList();
 };
 
-// Фильтр-селект тикеров — из ленты, включая закрытые бумаги (их нет в
-// таблице позиций). Активный выбор сохраняем, если тикер ещё в ленте
+// Колонки «Количество» и «Цена» показываются везде, кроме режима «Выплаты»:
+// у выплат журнал хранит только сумму — в этом режиме колонки были бы двумя
+// столбцами прочерков. Модификатор .ops-table--income — мобильная сетка
+// строки (styles.css, раздел «21») строится без этих ячеек
+function opsShowsNumbers() {
+  return opsFilterType !== 'income';
+}
+
+// Число колонок таблицы: операция, дата, тикер (+ количество, цена) +
+// общая сумма, комментарий, действия
+function opsColumnCount() {
+  return 3 + (opsShowsNumbers() ? 2 : 0) + 3;
+}
+
+// Каркас таблицы: шапка колонок + tbody с переданными строками. Стили —
+// .portfolio-table (как у позиций: разделы сетки, hover строки, шапка 12px)
+function opsTableHtml(rowsHtml) {
+  const numbers = opsShowsNumbers();
+  return `<table class="portfolio-table ops-table${numbers ? '' : ' ops-table--income'}">
+      <thead>
+        <tr>
+          <th scope="col">Операция</th>
+          <th scope="col">Дата</th>
+          <th scope="col">Тикер</th>
+          ${numbers ? '<th scope="col" class="ops-col-num">Количество</th>\n          <th scope="col" class="ops-col-num">Цена</th>' : ''}
+          <th scope="col" class="ops-col-num">Общ. сумма</th>
+          <th scope="col" class="ops-col-comment">Комментарий</th>
+          <th scope="col" class="ops-col-actions"><span class="visually-hidden">Действия</span></th>
+        </tr>
+      </thead>
+      <tbody>${rowsHtml}</tbody>
+    </table>`;
+}
+
+// Строка-сообщение на всю ширину таблицы (пусто / ошибка загрузки)
+function opsMessageRow(text) {
+  return `<tr><td colspan="${opsColumnCount()}" class="empty-state">${window.escapeHtml(text)}</td></tr>`;
+}
+
+// Фильтр-селект тикеров — из таблицы операций, включая закрытые бумаги (их
+// нет в таблице позиций). Подпись варианта — как в колонке «Тикер»
+// (journalSymbolLabel: имя облигации), значение — символ журнала; сортировка
+// вариантов — по подписи. Активный выбор сохраняем, если тикер ещё в таблице
 function populateOpsSymbolFilter() {
   const select = document.getElementById('ops-symbol-select');
   if (!select) return;
-  const symbols = [...new Set(opsFeed.map(op => op.entry.symbol))].sort();
+  const symbols = [...new Set(opsFeed.map(op => op.entry.symbol))]
+    .sort((a, b) => journalSymbolLabel(a).localeCompare(journalSymbolLabel(b), 'ru',
+      { numeric: true, sensitivity: 'base' }));
   const current = select.value;
   const esc = (s) => window.escapeHtml(s);
   select.innerHTML = '<option value="">Все тикеры</option>'
-    + symbols.map(s => `<option value="${esc(s)}">${esc(s)}</option>`).join('');
+    + symbols.map(s => `<option value="${esc(s)}">${esc(journalSymbolLabel(s))}</option>`).join('');
   if (symbols.includes(current)) select.value = current;
 }
 
-// Клиентские фильтры поверх полной ленты: тип (segmented) и тикер (<select>,
+// Переподписать таблицу операций и фильтр тикеров после прихода снимка
+// портфеля с именами облигаций (loadPortfolio). Фильтры и сортировка —
+// прежние, прокрутка списка сохраняется (innerHTML сбрасывает её)
+function refreshOpsLabels() {
+  if (!opsLoaded) return;
+  opsRenderedWithoutPortfolio = false;
+  const listEl = document.getElementById('ops-list');
+  const scrollTop = listEl ? listEl.scrollTop : 0;
+  populateOpsSymbolFilter();
+  renderOpsList();
+  if (listEl) listEl.scrollTop = scrollTop;
+}
+
+// Клиентские фильтры поверх полной таблицы: тип (segmented) и тикер (<select>,
 // onchange=renderOpsList в разметке). Портфель выбран на бэкенде
-// (portfolioQuery) — ленты чужого портфеля в кеше нет
+// (portfolioQuery) — таблицы чужого портфеля в кеше нет
 function filteredOps() {
   const symbol = (document.getElementById('ops-symbol-select') || {}).value || '';
   return opsFeed.filter(op => {
@@ -2082,44 +2206,71 @@ window.setOpsTypeFilter = function(type) {
 window.renderOpsList = function() {
   const listEl = document.getElementById('ops-list');
   if (!listEl || !opsLoaded) return; // до первого ответа стоит «Загрузка...»
+  if (!window.lastPortfolioData) opsRenderedWithoutPortfolio = true;
   const ops = sortOps(filteredOps());
   if (!ops.length) {
-    listEl.innerHTML = '<div class="deals-empty">Операций пока нет — запишите сделку или выплату в модалке тикера.</div>';
+    listEl.innerHTML = opsTableHtml(opsMessageRow('Операций пока нет — запишите сделку или выплату в модалке тикера.'));
     return;
   }
-  const esc = (s) => window.escapeHtml(s);
-  listEl.innerHTML = ops.map(op => {
-    const t = op.entry;
-    const day = (opsTimestamp(op)).slice(0, 10).split('-').reverse().join('.');
-    // Тикер кликабелен во всех строках: для закрытой бумаги это единственный
-    // путь к её модалке «История сделок»
-    const symbolBtn = `<button type="button" class="ops-symbol" onclick="openDealsModal('${esc(t.symbol)}')" title="История сделок тикера">${esc(t.symbol)}</button>`;
-    if (op.type === 'trade') {
-      const cls = t.side === 'sell' ? 'sell' : 'buy';
-      const label = t.side === 'sell' ? 'Продажа' : 'Покупка';
-      return `<div class="deals-row ops-row">
-        <span class="deal-pill deal-pill--${cls}">${label}</span>
-        <span class="deals-date">${day}</span>
-        ${symbolBtn}
-        <span class="deals-qty">${formatQuantityRu(t.quantity)}шт по ${formatPriceAuto(t.price)} ₽</span>
-        <span class="deals-sum">${formatPriceAuto(t.quantity * t.price)} ₽</span>
-        <button type="button" class="deals-edit" onclick="openTxnEditModal(${t.id})" title="Редактировать сделку (количество, цена, дата, направление)">&#9998;</button>
-        <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
-      </div>`;
-    }
-    const cls = t.kind === 'coupon' ? 'coupon' : 'dividend';
-    const label = t.kind === 'coupon' ? 'Купон' : 'Дивиденд';
-    const noteHtml = t.note ? `<span class="ops-note">${esc(t.note)}</span>` : '<span class="ops-note"></span>';
-    return `<div class="deals-row ops-row"${t.note ? ` title="${esc(t.note)}"` : ''}>
-      <span class="deal-pill deal-pill--${cls}">${label}</span>
-      <span class="deals-date">${day}</span>
-      ${symbolBtn}
-      ${noteHtml}
-      <span class="deals-sum">${formatPriceAuto(t.amount)} ₽</span>
-      <button type="button" class="deals-del" onclick="deleteIncome(${t.id})" title="Удалить запись о выплате">&#10005;</button>
-    </div>`;
-  }).join('');
+  listEl.innerHTML = opsTableHtml(ops.map(opsRowHtml).join(''));
 };
+
+// Строка таблицы операций. Классы .ops-col-* — выравнивание и мобильный
+// слой (data-label ячеек-чисел → подписи в карточке); тикер кликабелен во
+// всех строках: для закрытой бумаги это единственный путь к её модалке
+// «История сделок». Кнопки — те же, что в журнале модалки (.deals-edit /
+// .deals-del), у выплаты правки нет — только крестик. Комментарий (note
+// сделки или выплаты) — отдельная колонка: в ней текст обрезается, полный —
+// в title; без комментария ячейка пустая (на телефоне — без подписи)
+function opsRowHtml(op) {
+  const esc = (s) => window.escapeHtml(s);
+  const t = op.entry;
+  const day = (opsTimestamp(op)).slice(0, 10).split('-').reverse().join('.');
+  const label = journalSymbolLabel(t.symbol);
+  const symbolBtn = `<button type="button" class="ops-symbol" onclick="openDealsModal('${esc(t.symbol)}')" title="${esc(t.symbol === label ? label : `${label} (${t.symbol})`)} — история сделок">${esc(label)}</button>`;
+  const numbers = opsShowsNumbers();
+  const sumCell = (sum) => `<td class="ops-col-sum" data-label="Общ. сумма">${formatPriceAuto(sum)} ₽</td>`;
+  const noteCell = t.note
+    ? `<td class="ops-col-comment" data-label="Комментарий" title="${esc(t.note)}"><span class="ops-note">${esc(t.note)}</span></td>`
+    : '<td class="ops-col-comment"></td>';
+  if (op.type === 'trade') {
+    const cls = t.side === 'sell' ? 'sell' : 'buy';
+    const opLabel = t.side === 'sell' ? 'Продажа' : 'Покупка';
+    return `<tr class="ops-row">
+      <td class="ops-col-op"><span class="deal-pill deal-pill--${cls}">${opLabel}</span></td>
+      <td class="ops-col-date">${day}</td>
+      <td class="ops-col-symbol">${symbolBtn}</td>
+      ${numbers ? `<td class="ops-col-qty" data-label="Количество">${formatQuantityRu(t.quantity)}</td>
+      <td class="ops-col-price" data-label="Цена">${formatPriceAuto(t.price)} ₽</td>` : ''}
+      ${sumCell(t.quantity * t.price)}
+      ${noteCell}
+      <td class="ops-col-actions">
+        <button type="button" class="deals-edit" onclick="openTxnEditModal(${t.id})" title="Редактировать сделку (количество, цена, дата, направление, комментарий)">&#9998;</button>
+        <button type="button" class="deals-del" onclick="deleteDeal(${t.id})" title="Удалить запись из журнала (позиция не изменится)">&#10005;</button>
+      </td>
+    </tr>`;
+  }
+  const cls = t.kind === 'coupon' ? 'coupon' : 'dividend';
+  const opLabel = t.kind === 'coupon' ? 'Купон' : 'Дивиденд';
+  // Количества и цены у выплаты нет — журнал хранит только сумму; в режимах,
+  // где числовые колонки показываются, в них прочерк
+  const dash = '<span class="ops-dash">—</span>';
+  const dashCells = numbers
+    ? `<td class="ops-col-qty" data-label="Количество">${dash}</td>
+      <td class="ops-col-price" data-label="Цена">${dash}</td>`
+    : '';
+  return `<tr class="ops-row">
+    <td class="ops-col-op"><span class="deal-pill deal-pill--${cls}">${opLabel}</span></td>
+    <td class="ops-col-date">${day}</td>
+    <td class="ops-col-symbol">${symbolBtn}</td>
+    ${dashCells}
+    ${sumCell(t.amount)}
+    ${noteCell}
+    <td class="ops-col-actions">
+      <button type="button" class="deals-del" onclick="deleteIncome(${t.id})" title="Удалить запись о выплате">&#10005;</button>
+    </td>
+  </tr>`;
+}
 
 // === ПРАВКА СДЕЛКИ ЖУРНАЛА (карандаш в ленте операций и вкладке «Сделки») ===
 // Модалка правит side/количество/цену/дату записи журнала. Символ не
@@ -2173,12 +2324,13 @@ window.openTxnEditModal = function(txnId) {
   }
   txnEditId = t.id;
   const nameEl = document.getElementById('txn-edit-symbol-name');
-  if (nameEl) nameEl.textContent = t.symbol;
+  if (nameEl) nameEl.textContent = journalSymbolLabel(t.symbol);
   setTxnEditSide(t.side);
   // Числовые поля — с запятой (как вводит пользователь, sanitizeDecimalInput)
   document.getElementById('txn-edit-quantity').value = sanitizeDecimalInput(t.quantity);
   document.getElementById('txn-edit-price').value = sanitizeDecimalInput(t.price);
   document.getElementById('txn-edit-date').value = (t.traded_at || '').slice(0, 10);
+  document.getElementById('txn-edit-note').value = t.note || '';
   hideTxnEditError();
   wireTxnEditModalControls();
   openModal(document.getElementById('txn-edit-modal'));
@@ -2223,6 +2375,8 @@ window.saveTxnEdit = async function() {
   const quantity = parseDecimalField(document.getElementById('txn-edit-quantity').value);
   const price = parseDecimalField(document.getElementById('txn-edit-price').value);
   const dateStr = document.getElementById('txn-edit-date').value;
+  // Комментарий уходит всегда: пустое поле очищает его на бэкенде
+  const note = ((document.getElementById('txn-edit-note') || {}).value || '').trim();
 
   if (isNaN(quantity) || quantity <= 0) return showTxnEditError('Введите количество — положительное число.');
   if (isNaN(price) || price <= 0) return showTxnEditError('Введите цену сделки — положительное число.');
@@ -2233,7 +2387,7 @@ window.saveTxnEdit = async function() {
     const res = await window.fetchWithTimeout(`${API_BASE}/api/portfolio/transactions/${txnEditId}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ side, quantity, price, traded_at: dateStr })
+      body: JSON.stringify({ side, quantity, price, traded_at: dateStr, note })
     }, 15000);
     if (!res.ok) {
       const err = await res.json().catch(() => ({}));

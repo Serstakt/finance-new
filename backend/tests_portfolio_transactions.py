@@ -13,6 +13,8 @@
     (merged_from в ответе, сделка в журнале под её символом); то же
     написание доливает как обычно, без мерджа;
   • журнал отдаётся списком (новые сверху) с фильтром по тикеру;
+  • комментарий к сделке (note) пишется при добавлении, правится отдельно,
+    пустая строка очищает;
   • list_position_symbols отдаёт символы позиций (бейдж «в портфеле»).
 
 Запуск: python -m backend.tests_portfolio_transactions
@@ -154,7 +156,7 @@ check(all(t["traded_at"] >= all_txns[i + 1]["traded_at"] for i, t in enumerate(a
       "журнал отсортирован по времени: новые сверху")
 mine = svc.list_transactions(symbol="MOEX:TESTTXN")
 check(len(mine) == 7 and all(t["symbol"] == "TESTTXN" for t in mine)
-      and set(mine[0]) == {"id", "symbol", "side", "quantity", "price",
+      and set(mine[0]) == {"id", "symbol", "side", "quantity", "price", "note",
                            "traded_at", "created_at", "portfolio_id"},
       "фильтр по тикеру (все сделки TESTTXN, ввод с 'MOEX:' нормализован) "
       "и формат записи (поля словаря)")
@@ -263,6 +265,30 @@ with get_session() as db:
            .filter(PortfolioTransaction.id == edit_id).first())
     check(row.quantity == 8 and row.price == 110 and row.side == "buy",
           "отклонённые правки запись не изменили (8@110 buy)")
+
+# 13. Комментарий к сделке (note): необязательное поле журнала — пишется при
+#     добавлении (пробелы по краям срезаются), возвращается в записи, правится
+#     отдельно от остальных полей, пустая строка очищает; на позицию не влияет.
+noted = svc.add_transaction("TESTTXN", "buy", 1, 300, note="  доливка  ")
+check(noted.get("note") == "доливка", "комментарий записан и обрезан по краям")
+plain = svc.add_transaction("TESTTXN", "buy", 1, 300)
+check("note" in plain and plain.get("note") is None, "без комментария — note = None в ответе")
+upd = svc.update_transaction(noted["id"], note="стоп")
+check(upd.get("note") == "стоп" and upd.get("quantity") == 1 and upd.get("price") == 300,
+      "правка только комментария не трогает количество и цену")
+upd = svc.update_transaction(noted["id"], note="")
+check(upd.get("note") is None, "пустая строка очищает комментарий")
+upd = svc.update_transaction(noted["id"], note="   ")
+check(upd.get("note") is None, "одни пробелы — тоже «без комментария»")
+with get_session() as db:
+    row = db.get(PortfolioTransaction, noted["id"])
+    check(row is not None and row.note is None, "очищенный комментарий сохранён в журнале")
+svc.update_transaction(noted["id"], note="итог")
+with get_session() as db:
+    row = db.get(PortfolioTransaction, noted["id"])
+    listed = [t for t in svc.list_transactions(symbol="TESTTXN") if t["id"] == noted["id"]]
+    check(row is not None and row.note == "итог" and listed and listed[0]["note"] == "итог",
+          "list_transactions отдаёт комментарий записи")
 
 # --- Уборка за собой --------------------------------------------------------
 with get_session() as db:

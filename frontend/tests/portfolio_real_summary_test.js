@@ -1,10 +1,17 @@
 // Регрессионный тест: «реальный итог» раздела ПОРТФЕЛЬ — новые карточки
-// сводки, лента «История операций» и вкладка «Выплаты» модалки «История
+// сводки, таблица «История операций» и вкладка «Выплаты» модалки «История
 // сделок». Прогоняет РЕАЛЬНЫЙ frontend/js/portfolio.js через node:vm:
 //   • updatePortfolioSummary заполняет #total-income / #total-income-split /
 //     #total-value-real / #total-pnl-real (знак и цвет по знаку результата);
-//   • loadOpsHistory сливает журнал сделок и журнал выплат в одну ленту
+//   • loadOpsHistory сливает журнал сделок и журнал выплат в одну таблицу
 //     «новые сверху», фильтры типа/тикера работают (renderOpsList);
+//   • таблица операций: колонки «операция / дата / тикер / количество / цена /
+//     общая сумма / комментарий», у выплат в количестве и цене — прочерк, в
+//     режиме «Выплаты» этих колонок нет; облигации подписаны именем ISS, как
+//     в таблице позиций (journalSymbolLabel, запоминание имён для бумаг вне
+//     позиций);
+//   • комментарий сделки: поле в форме записи сделки (POST) и в модалке
+//     правки (предзаполнение, PUT; пустое поле очищает);
 //   • открытие модалки сбрасывает вкладку на «Сделки», строка позиции
 //     показывает выплаты тикера; setDealsTab('income') переключает формы;
 //   • saveIncome шлёт POST /api/portfolio/income с введёнными полями
@@ -57,13 +64,13 @@ const ids = [
   // Модалка сделок/выплат
   'deals-modal', 'deals-form', 'income-form', 'deals-tab-seg',
   'deals-symbol-name', 'deals-position-line', 'deal-side-seg', 'deal-side',
-  'deal-quantity', 'deal-price', 'deal-date', 'deals-error', 'deals-list',
+  'deal-quantity', 'deal-price', 'deal-date', 'deal-note', 'deals-error', 'deals-list',
   'income-kind-seg', 'income-kind', 'income-amount', 'income-date',
   'income-note', 'income-error', 'income-list',
   // Модалка правки сделки
   'txn-edit-modal', 'txn-edit-form', 'txn-edit-symbol-name',
   'txn-edit-side-seg', 'txn-edit-side', 'txn-edit-quantity',
-  'txn-edit-price', 'txn-edit-date', 'txn-edit-error',
+  'txn-edit-price', 'txn-edit-date', 'txn-edit-note', 'txn-edit-error',
 ];
 for (const id of ids) els[id] = makeEl({ id });
 els.dealsModal = els['deals-modal'];
@@ -74,10 +81,11 @@ const httpCalls = [];
 const logs = [];
 let confirmAnswer = true;
 
-// Лента для мока бэкенда: журнал сделок и журнал выплат
+// Лента для мока бэкенда: журнал сделок и журнал выплат (у продажи GAZP —
+// комментарий «стоп», у покупки SBER его нет)
 const mockTxns = [
-  { id: 1, symbol: 'SBER', side: 'buy', quantity: 10, price: 100, traded_at: '2026-01-15T00:00:00' },
-  { id: 2, symbol: 'GAZP', side: 'sell', quantity: 5, price: 200, traded_at: '2026-03-01T00:00:00' },
+  { id: 1, symbol: 'SBER', side: 'buy', quantity: 10, price: 100, traded_at: '2026-01-15T00:00:00', note: null },
+  { id: 2, symbol: 'GAZP', side: 'sell', quantity: 5, price: 200, traded_at: '2026-03-01T00:00:00', note: 'стоп' },
 ];
 const mockIncome = [
   { id: 10, symbol: 'SBER', kind: 'dividend', amount: 500, paid_at: '2026-05-10T00:00:00', note: 'за 1 кв' },
@@ -113,7 +121,13 @@ const sandbox = {
   Option: class { constructor(text, value) { this.text = text; this.value = value; } },
   setTimeout, clearTimeout,
   JSON, Math, Date, Promise, Number, String, Object, Array, RegExp, Infinity, Set, Map,
+  // localStorage (сортировка ленты, запомненные имена облигаций): Map-заглушка
+  localStorage: {
+    getItem: (k) => (Object.prototype.hasOwnProperty.call(lsStore, k) ? lsStore[k] : null),
+    setItem: (k, v) => { lsStore[k] = String(v); },
+  },
 };
+const lsStore = {};
 sandbox.window = sandbox;
 sandbox.globalThis = sandbox;
 vm.createContext(sandbox);
@@ -205,7 +219,7 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
     && els['ops-list'].innerHTML.includes('Продажа'),
     'фильтр «Сделки»: выплаты скрыты');
   sandbox.setOpsTypeFilter('all');
-  assert((els['ops-list'].innerHTML.match(/deals-row/g) || []).length === 3,
+  assert((html.match(/class="ops-row"/g) || []).length === 3,
     'фильтр «Все»: все три операции');
 
   // Фильтр тикера: только SBER (покупка + выплата, продажа GAZP скрыта)
@@ -214,7 +228,7 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
   const htmlSber = els['ops-list'].innerHTML;
   assert(htmlSber.includes('SBER') && !htmlSber.includes('GAZP'),
     'фильтр тикера: остался только SBER');
-  assert((htmlSber.match(/deals-row/g) || []).length === 2,
+  assert((htmlSber.match(/class="ops-row"/g) || []).length === 2,
     'фильтр тикера: 2 операции SBER');
   els['ops-symbol-select'].value = '';
 
@@ -230,10 +244,26 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
   assert(els['deal-quantity'].value === '' && els['income-amount'].value === ''
     && els['income-date'].value !== '' && els['income-note'].value === '',
     'поля обеих форм сброшены, даты — сегодня');
+  assert(els['deal-note'].value === '', 'открытие модалки: комментарий сделки сброшен');
 
   vm.runInContext('setDealsTab', sandbox)('income');
   assert(els['deals-form'].hidden === true && els['income-form'].hidden === false,
     'setDealsTab(income): формы переключились');
+
+  // --- 3b) saveDeal: POST с введёнными полями, включая комментарий ---
+  vm.runInContext('setDealsTab', sandbox)('trades');
+  els['deal-quantity'].value = '5';
+  els['deal-price'].value = '250,5';
+  els['deal-date'].value = '2026-02-02';
+  els['deal-note'].value = '  доливка  ';
+  httpCalls.length = 0;
+  await sandbox.saveDeal();
+  const dealPost = httpCalls.find(c => c.method === 'POST' && c.url.includes('/api/portfolio/transactions'));
+  assert(!!dealPost, 'POST /api/portfolio/transactions ушёл');
+  const dealBody = dealPost ? JSON.parse(dealPost.body) : {};
+  assert(dealBody.symbol === 'SBER' && dealBody.side === 'buy' && dealBody.quantity === 5
+    && dealBody.price === 250.5 && dealBody.traded_at === '2026-02-02' && dealBody.note === 'доливка',
+    `тело POST сделки с полем note (${JSON.stringify(dealBody)})`);
 
   // --- 4) saveIncome: POST с введёнными полями, запятая → число ---
   els['income-kind'].value = 'coupon';
@@ -305,25 +335,37 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
   assert(els['txn-edit-side'].value === 'sell'
     && els['txn-edit-quantity'].value === '5'
     && els['txn-edit-price'].value === '200'
-    && els['txn-edit-date'].value === '2026-03-01',
+    && els['txn-edit-date'].value === '2026-03-01'
+    && els['txn-edit-note'].value === 'стоп',
     `правка: поля предзаполнены (side=${els['txn-edit-side'].value}, `
     + `${els['txn-edit-quantity'].value}@${els['txn-edit-price'].value}, `
-    + `${els['txn-edit-date'].value})`);
+    + `${els['txn-edit-date'].value}, комментарий «${els['txn-edit-note'].value}»)`);
 
   // 7.3. Сохранение: PUT /api/portfolio/transactions/{id} с введёнными
-  //      полями (запятая → число), в лог «Сделка изменена»
+  //      полями (запятая → число), комментарий уходит всегда (пустое поле
+  //      очищает его на бэкенде), в лог «Сделка изменена»
   els['txn-edit-quantity'].value = '7,5';
   els['txn-edit-price'].value = '195,5';
   els['txn-edit-date'].value = '2026-03-05';
+  els['txn-edit-note'].value = 'доливка';
   await sandbox.saveTxnEdit();
   const put = httpCalls.find(c => c.method === 'PUT' && String(c.url).includes('/api/portfolio/transactions/2'));
   assert(!!put, 'PUT /api/portfolio/transactions/{id} ушёл');
   const putBody = put ? JSON.parse(put.body) : {};
   assert(putBody.side === 'sell' && putBody.quantity === 7.5
-    && putBody.price === 195.5 && putBody.traded_at === '2026-03-05',
-    `тело PUT с введёнными полями (${JSON.stringify(putBody)})`);
+    && putBody.price === 195.5 && putBody.traded_at === '2026-03-05'
+    && putBody.note === 'доливка',
+    `тело PUT с введёнными полями, включая note (${JSON.stringify(putBody)})`);
   assert(logs.some(l => l.msg.includes('Сделка изменена: продажа')),
     'успех: в лог «Сделка изменена: продажа»');
+  // Очищенный комментарий — тоже уходит (пустой строкой)
+  sandbox.openTxnEditModal(2);
+  els['txn-edit-note'].value = '   ';
+  httpCalls.length = 0;
+  await sandbox.saveTxnEdit();
+  const putClear = httpCalls.find(c => c.method === 'PUT' && String(c.url).includes('/api/portfolio/transactions/2'));
+  assert(putClear && JSON.parse(putClear.body).note === '',
+    'очищенный комментарий уходит пустой строкой (бэкенд снимает note)');
 
   // 7.4. Валидация: пустая цена — inline-ошибка, PUT не уходит
   // (модалка переоткрывается: успешный saveTxnEdit её закрыл)
@@ -351,7 +393,7 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
   sandbox.setOpsTypeFilter('all');
   els['ops-symbol-select'].value = '';
   sandbox.renderOpsList();
-  const dates = () => [...els['ops-list'].innerHTML.matchAll(/deals-date">([\d.]+)</g)].map(m => m[1]);
+  const dates = () => [...els['ops-list'].innerHTML.matchAll(/ops-col-date">([\d.]+)</g)].map(m => m[1]);
   const symbols = () => [...els['ops-list'].innerHTML.matchAll(/ops-symbol"[^>]*>([A-Z0-9]+)</g)].map(m => m[1]);
   sandbox.setOpsSort('date-desc');
   assert(JSON.stringify(dates()) === JSON.stringify(['01.06.2026', '10.05.2026', '01.03.2026', '15.01.2026']),
@@ -387,10 +429,147 @@ assert(String(els['total-pnl-real'].className).includes('text-muted'),
   sandbox.setOpsTypeFilter('all');
   sandbox.setOpsSort('date-desc');
 
+  // --- 9) Таблица операций: колонки, прочерки у выплат, подписи облигаций ---
+  // Фикстура: покупка SBER 10@100 (id 1, без комментария), продажа GAZP 5@200
+  // (id 2, комментарий «стоп»), дивиденд SBER 500 ₽ (id 10, заметка «за 1 кв»),
+  // купон SBER 1750,5 (id 11)
+  const tableHtml = els['ops-list'].innerHTML;
+  // 9.1. Шапка — колонки «операция / дата / тикер / количество / цена /
+  //      общая сумма / комментарий» + столбец действий (подпись только для
+  //      скринридера)
+  const head = [...tableHtml.matchAll(/<th[^>]*>(.*?)<\/th>/g)]
+    .map(m => m[1].replace(/<[^>]+>/g, '').trim());
+  assert(JSON.stringify(head) === JSON.stringify(['Операция', 'Дата', 'Тикер', 'Количество', 'Цена', 'Общ. сумма', 'Комментарий', 'Действия']),
+    `шапка таблицы: ${head.join(' / ')}`);
+  // 9.2. Строка сделки: количество, цена и сумма — отдельными ячейками
+  //      (форматеры мока печатают без разрядов: 10, 100 ₽, 1000 ₽);
+  //      комментарий — своей колонкой (у SBER его нет — пустая ячейка)
+  const rowWith = (marker) => tableHtml.match(new RegExp(`<tr class="ops-row">(?:(?!</tr>)[\\s\\S])*?${marker}(?:(?!</tr>)[\\s\\S])*?</tr>`))[0];
+  const buyRow = rowWith('openTxnEditModal\\(1\\)');
+  assert(/ops-col-qty"[^>]*>10</.test(buyRow) && /ops-col-price"[^>]*>100 ₽</.test(buyRow)
+    && /ops-col-sum"[^>]*>1000 ₽</.test(buyRow),
+    'сделка: количество 10, цена 100 ₽, общая сумма 1000 ₽ по колонкам');
+  assert(!buyRow.includes('шт по'), 'сделка: прежнее «Nшт по X ₽» одной строкой ушло');
+  assert(buyRow.includes('<td class="ops-col-comment"></td>'),
+    'сделка без комментария: пустая ячейка (на телефоне — без подписи)');
+  const sellRow = rowWith('openTxnEditModal\\(2\\)');
+  assert(/ops-col-comment" data-label="Комментарий" title="стоп"><span class="ops-note">стоп<\/span>/.test(sellRow),
+    'сделка с комментарием: «стоп» в колонке «Комментарий», полный текст — в title');
+  // 9.3. Строка выплаты: в количестве и цене — прочерк (журнал хранит только
+  //      сумму), комментарий — своей колонкой; правки нет
+  const divRow = rowWith('deleteIncome\\(10\\)');
+  assert(/ops-col-qty"[^>]*><span class="ops-dash">—<\/span><\/td>/.test(divRow)
+    && /ops-col-price"[^>]*><span class="ops-dash">—<\/span><\/td>/.test(divRow)
+    && /ops-col-sum"[^>]*>500 ₽</.test(divRow),
+    'выплата: прочерк в количестве и цене, общая сумма 500 ₽');
+  assert(/ops-col-comment" data-label="Комментарий" title="за 1 кв"><span class="ops-note">за 1 кв<\/span>/.test(divRow),
+    'выплата: комментарий «за 1 кв» в своей колонке, полный текст — в title');
+  assert(!divRow.includes('openTxnEditModal'), 'выплата: карандаша правки нет');
+  // 9.4. data-label числовых ячеек — подписи карточки на телефоне
+  //      (styles.css, раздел «21»)
+  assert(/ops-col-qty" data-label="Количество"/.test(buyRow)
+    && /ops-col-price" data-label="Цена"/.test(buyRow)
+    && /ops-col-sum" data-label="Общ. сумма"/.test(buyRow),
+    'data-label ячеек: подписи колонок в мобильной карточке');
+  // 9.4b. Режим «Выплаты»: колонок «Количество» и «Цена» нет — у выплат там
+  //       всегда прочерк; в строке 6 ячеек, модификатор .ops-table--income
+  //       перестраивает мобильную сетку. «Сделки» и «Все» — как раньше
+  sandbox.setOpsTypeFilter('income');
+  const incomeHtml = els['ops-list'].innerHTML;
+  const incomeHead = [...incomeHtml.matchAll(/<th[^>]*>(.*?)<\/th>/g)].map(m => m[1].replace(/<[^>]+>/g, '').trim());
+  assert(JSON.stringify(incomeHead) === JSON.stringify(['Операция', 'Дата', 'Тикер', 'Общ. сумма', 'Комментарий', 'Действия'])
+    && incomeHtml.includes('class="portfolio-table ops-table ops-table--income"'),
+    `режим «Выплаты»: без колонок количества и цены (${incomeHead.join(' / ')})`);
+  assert(!incomeHtml.includes('ops-col-qty') && !incomeHtml.includes('ops-col-price')
+    && (incomeHtml.match(/<td /g) || []).length === 2 * 6,
+    'режим «Выплаты»: две строки по 6 ячеек, без прочерков');
+  assert(incomeHtml.includes('ops-col-sum" data-label="Общ. сумма">500 ₽'),
+    'режим «Выплаты»: суммы и комментарии на месте');
+  sandbox.setOpsTypeFilter('trade');
+  assert(!els['ops-list'].innerHTML.includes('ops-table--income')
+    && els['ops-list'].innerHTML.includes('<th scope="col" class="ops-col-num">Количество</th>'),
+    'режим «Сделки»: колонки количества и цены вернулись');
+  sandbox.setOpsTypeFilter('all');
+  assert(!els['ops-list'].innerHTML.includes('ops-table--income'), 'режим «Все»: все колонки');
+
+  // 9.5. Облигации подписаны именем ISS, как в таблице позиций: имя — из
+  //      снимка портфеля (pos.name с бэкенда), SECID — в title; фильтр
+  //      тикеров подписан так же, значение — SECID
+  mockIncome.push({ id: 12, symbol: 'SU26249RMFS1', kind: 'coupon', amount: 219.4,
+    paid_at: '2026-12-28T00:00:00', note: 'Купон №3' });
+  sandbox.lastPortfolioData.positions.push({ symbol: 'SU26249RMFS1', quantity: 4, avg_price: 846.94, current_price: 830, name: 'ОФЗ 26249' });
+  await sandbox.loadOpsHistory();
+  const htmlBond = els['ops-list'].innerHTML;
+  assert(htmlBond.includes('title="ОФЗ 26249 (SU26249RMFS1) — история сделок">ОФЗ 26249</button>'),
+    'облигация в таблице — именем («ОФЗ 26249»), SECID — в title');
+  assert(htmlBond.includes('title="SBER — история сделок">SBER</button>'),
+    'акция в таблице — тикером (без дублирования в title)');
+  assert(els['ops-symbol-select'].innerHTML.includes('<option value="SU26249RMFS1">ОФЗ 26249</option>'),
+    'фильтр тикеров: вариант подписан именем, значение — SECID');
+  els['ops-symbol-select'].value = 'SU26249RMFS1';
+  sandbox.renderOpsList();
+  assert((els['ops-list'].innerHTML.match(/class="ops-row"/g) || []).length === 1
+    && els['ops-list'].innerHTML.includes('>ОФЗ 26249</button>'),
+    'фильтр по облигации: одна строка купона, подпись — имя');
+  els['ops-symbol-select'].value = '';
+  await sandbox.openDealsModal('SU26249RMFS1');
+  assert(els['deals-symbol-name'].textContent === 'ОФЗ 26249',
+    `модалка сделки облигации: шапка именем («${els['deals-symbol-name'].textContent}»)`);
+
+  // 9.6. Бумага продана (позиции нет): подпись — запомненное имя
+  //      (rememberBondNames вызывается загрузкой портфеля и пишет в
+  //      localStorage), а не SECID; без запомненного имени — SECID
+  sandbox.lastPortfolioData.positions = sandbox.lastPortfolioData.positions
+    .filter(p => p.symbol !== 'SU26249RMFS1');
+  const labelOf = vm.runInContext('journalSymbolLabel', sandbox);
+  assert(labelOf('SU26249RMFS1') === 'SU26249RMFS1',
+    'вне позиций и без запомненного имени — SECID');
+  vm.runInContext('rememberBondNames', sandbox)([{ symbol: 'SU26249RMFS1', name: 'ОФЗ 26249' }]);
+  assert(lsStore.portfolioBondNames === JSON.stringify({ SU26249RMFS1: 'ОФЗ 26249' }),
+    'имя облигации запомнено в localStorage (переживает перезагрузку)');
+  assert(vm.runInContext('rememberBondNames', sandbox)([{ symbol: 'SU26249RMFS1', name: 'ОФЗ 26249' }]) === false,
+    'повторное запоминание того же имени — без изменений (false)');
+  assert(labelOf('SU26249RMFS1') === 'ОФЗ 26249' && labelOf('GAZP') === 'GAZP',
+    'проданная облигация — запомненным именем, акция — тикером');
+  await sandbox.loadOpsHistory();
+  assert(els['ops-list'].innerHTML.includes('>ОФЗ 26249</button>'),
+    'таблица: проданная облигация по-прежнему подписана именем');
+  // Сортировка «по тикеру» идёт по подписи, как в колонке. ru-коллация:
+  // кириллица раньше латиницы — облигации («ОФЗ 26249») впереди акций
+  // (GAZP, SBER); внутри тикера — новые сверху
+  sandbox.setOpsSort('symbol-asc');
+  const labels = () => [...els['ops-list'].innerHTML.matchAll(/ops-symbol"[^>]*>([^<]+)<\/button>/g)].map(m => m[1]);
+  assert(JSON.stringify(labels()) === JSON.stringify(['ОФЗ 26249', 'GAZP', 'SBER', 'SBER', 'SBER']),
+    `сортировка по тикеру — по подписи (кириллица → латиница): ${labels().join(', ')}`);
+  sandbox.setOpsSort('date-desc');
+
+  // 9.7. Гонка первого входа в раздел: журналы читаются быстрее котировок —
+  //      таблица отрисовалась без снимка портфеля (и без запомненного
+  //      имени — SECID); пришёл снимок с облигацией (loadPortfolio →
+  //      refreshOpsLabels) — таблица и фильтр переподписаны именем
+  const savedSnapshot = sandbox.lastPortfolioData;
+  vm.runInContext('bondNames', sandbox).SU26249RMFS1 = undefined;
+  sandbox.lastPortfolioData = undefined;
+  await sandbox.loadOpsHistory();
+  assert(els['ops-list'].innerHTML.includes('>SU26249RMFS1</button>')
+    && vm.runInContext('opsRenderedWithoutPortfolio', sandbox) === true,
+    'без снимка портфеля: в таблице SECID, флаг «ждёт снимок» поднят');
+  sandbox.lastPortfolioData = { positions: [{ symbol: 'SU26249RMFS1', name: 'ОФЗ 26249' }] };
+  vm.runInContext('refreshOpsLabels', sandbox)();
+  assert(els['ops-list'].innerHTML.includes('>ОФЗ 26249</button>')
+    && vm.runInContext('opsRenderedWithoutPortfolio', sandbox) === false,
+    'снимок пришёл после отрисовки: таблица переподписана именем');
+  assert(els['ops-symbol-select'].innerHTML.includes('>ОФЗ 26249</option>'),
+    'фильтр тикеров переподписан вместе с таблицей');
+  sandbox.lastPortfolioData = savedSnapshot;
+  mockIncome.pop();
+  sandbox.lastPortfolioData.positions = sandbox.lastPortfolioData.positions
+    .filter(p => p.symbol !== 'SU26249RMFS1');
+
   console.log();
   if (failures) {
     console.error(`❌ Провалено проверок: ${failures}`);
     process.exit(1);
   }
-  console.log('✅ Все проверки «реального итога», ленты операций и вкладки выплат (frontend) пройдены');
+  console.log('✅ Все проверки «реального итога», таблицы операций и вкладки выплат (frontend) пройдены');
 })().catch(e => { console.error('CRASH:', e); process.exit(1); });

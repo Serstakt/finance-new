@@ -61,7 +61,8 @@ class TransactionCreate(BaseModel):
     позицию) и попадает в журнал portfolio_transactions — историю в
     разделе «Портфель» и метки на графике watchlist.
     traded_at — дата сделки от формы ('YYYY-MM-DD' или с временем);
-    не передана — считается «сейчас».
+    не передана — считается «сейчас». note — необязательный комментарий
+    к сделке (колонка «Комментарий» таблицы операций).
     """
     symbol: str
     side: str                    # buy | sell
@@ -69,6 +70,7 @@ class TransactionCreate(BaseModel):
     price: float
     traded_at: Optional[datetime] = None
     portfolio_id: str = "default"
+    note: Optional[str] = None
 
 
 class TransactionUpdate(BaseModel):
@@ -77,12 +79,14 @@ class TransactionUpdate(BaseModel):
     Каждое поле опционально (None = не менять). Символ не правится —
     перенос истории между тикерами делается удалением записи и новой
     записью. Позиция тикера после правки пересчитывается реплеем его
-    сделок на бэкенде (журнал — источник истины по истории).
+    сделок на бэкенде (журнал — источник истины по истории). note —
+    пустая строка очищает комментарий.
     """
     side: Optional[str] = None   # buy | sell
     quantity: Optional[float] = None
     price: Optional[float] = None
     traded_at: Optional[datetime] = None
+    note: Optional[str] = None
 
 
 class IncomeCreate(BaseModel):
