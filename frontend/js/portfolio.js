@@ -54,6 +54,17 @@ function pnlSignOf(pnl) {
   return pnl > 0 ? '+' : '';
 }
 
+// Средняя цена — максимум 2 знака после разделителя: средневзвешенное
+// деление даёт длинный «хвост» (2423,7142857), облигационные котировки —
+// 4 знака (99,1234). Исключение — цены дешевле полкопейки (< 0,005):
+// округление до копеек дало бы «0,00 ₽» (дешёвая крипта) — для них
+// остаётся адаптивная точность formatPriceAuto (js/utils.js)
+function formatAvgPrice(price) {
+  const n = Number(price);
+  if (!Number.isFinite(n) || Math.abs(n) < 0.005) return formatPriceAuto(price);
+  return formatPriceAuto(Math.round(n * 100) / 100);
+}
+
 // === ЧИСЛОВЫЕ ПОЛЯ МОДАЛОК: ЗАПЯТАЯ КАК РАЗДЕЛИТЕЛЬ ===
 // Поля количества/цен в модалках портфеля — текстовые с inputmode="decimal"
 // (index.html, input[data-decimal]): type="number" принимает разделитель по
@@ -851,9 +862,10 @@ function renderPortfolio(data) {
       <tr data-symbol="${pos.symbol}">
         <td class="pos-ticker">${tickerCellHtml}</td>
         <td class="pos-qty" data-label="Кол-во">${formatQuantityRu(pos.quantity)}</td>
-        <!-- Цены входа/текущая — с адаптивной точностью (formatPriceAuto):
-             дешёвая крипта при .toFixed(2) показывалась «0,00 ₽» -->
-        <td class="pos-avg" data-label="Средняя"><strong>${formatPriceAuto(pos.avg_price)} ₽</strong></td>
+        <!-- Текущая цена — с адаптивной точностью (formatPriceAuto):
+             дешёвая крипта при .toFixed(2) показывалась «0,00 ₽».
+             Средняя — максимум 2 знака (formatAvgPrice, см. выше) -->
+        <td class="pos-avg" data-label="Средняя"><strong>${formatAvgPrice(pos.avg_price)} ₽</strong></td>
         <td class="pos-price" data-label="Текущая">${formatPriceAuto(pos.current_price)} ₽</td>
         <td class="pos-value" data-label="Стоимость">${formatPriceAuto(pos.quantity * pos.current_price)} ₽</td>
         <!-- Вес без данных — «—», не «0,00%»: ноль здесь означал бы «позиция
@@ -1117,10 +1129,21 @@ function renderBarChart(positions) {
     portfolioBarChart.destroy();
   }
 
+  // Сортировка по величине P&L — по убыванию: прибыль слева/сверху, убытки
+  // в конце. Порядок бэкенда (по добавлению позиций) перемешивал прибыль
+  // и убытки — диаграмма читалась хуже кольца, которое сортируется по доле.
+  // Равные значения сохраняют порядок источника (sort стабилен), позиция
+  // без числа (цена не подтянулась, pnl не конечен) — в конец, как в
+  // sortPortfolioPositions
+  const sorted = [...positions].sort((a, b) => {
+    const pa = Number.isFinite(a.pnl) ? a.pnl : -Infinity;
+    const pb = Number.isFinite(b.pnl) ? b.pnl : -Infinity;
+    return pb - pa;
+  });
   // Подписи — positionLabel (имя ISS у облигаций): ось X читается так же,
   // как колонка «тикер» таблицы позиций
-  const labels = positions.map(positionLabel);
-  const pnlValues = positions.map(p => p.pnl);
+  const labels = sorted.map(positionLabel);
+  const pnlValues = sorted.map(p => p.pnl);
 
   // === ЭТА СТРОКА ОБЯЗАТЕЛЬНА: определяем цвета до их использования ===
   const th = chartTheme();
@@ -1779,7 +1802,7 @@ async function loadDealsList() {
     .find(p => p.symbol === dealsModalSymbol);
   if (lineEl) {
     lineEl.innerHTML = pos
-      ? `Позиция: <b>${formatQuantityRu(pos.quantity)} шт</b> · средняя <b>${formatPriceAuto(pos.avg_price)} ₽</b>`
+      ? `Позиция: <b>${formatQuantityRu(pos.quantity)} шт</b> · средняя <b>${formatAvgPrice(pos.avg_price)} ₽</b>`
         + (pos.income ? ` · выплаты <b>${formatPriceAuto(pos.income)} ₽</b>` : '')
       : 'Позиции нет — покупка её создаст';
   }
